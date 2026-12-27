@@ -65,7 +65,7 @@ Future<void> uygulamayiKur({bool girisli = true}) async {
   HttpOverrides.global = null;
   final port = await _yerelSunucu();
   final gecici = Directory.systemTemp.createTempSync('ekran').path;
-  SharedPreferences.setMockInitialValues({});
+  SharedPreferences.setMockInitialValues({'u::$ben::oyun_sesi': false});
   for (final ch in ['plugins.flutter.io/path_provider', 'xyz.luan/audioplayers', 'xyz.luan/audioplayers.global', 'com.llfbandit.record/messages', 'flutter.baseflow.com/permissions/methods', 'video_compress', 'dev.fluttercommunity.plus/share']) {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(MethodChannel(ch), (_) async => ch.contains('path_provider') ? gecici : null);
   }
@@ -83,6 +83,11 @@ Future<void> uygulamayiKur({bool girisli = true}) async {
   if (icons.existsSync()) await (FontLoader('MaterialIcons')..addFont(icons.readAsBytes().then((b) => ByteData.sublistView(b)))).load();
   final exp = DateTime.now().add(const Duration(days: 30)).millisecondsSinceEpoch ~/ 1000;
   sunucu = ornekSunucu('http://127.0.0.1:$port');
+  final oturum = <String, dynamic>{
+              'access_token': _jwt({'sub': ben, 'exp': exp, 'role': 'authenticated'}), 'token_type': 'bearer', 'expires_in': 2592000, 'expires_at': exp, 'refresh_token': 'x',
+              'user': {'id': ben, 'aud': 'authenticated', 'email': 'ornek@ornek.test', 'created_at': '2026-01-01T00:00:00Z', 'app_metadata': <String, Object>{}, 'user_metadata': {'username': 'senshi'}},
+            };
+  if (girisli) sunucu.oturum = oturum;
   final istemci = sunucu.client();
   FreeSportsApi.fetch = istemci.get;
   await Supabase.initialize(
@@ -94,10 +99,7 @@ Future<void> uygulamayiKur({bool girisli = true}) async {
       detectSessionInUri: false,
       localStorage: _Storage(!girisli
           ? null
-          : jsonEncode({
-              'access_token': _jwt({'sub': ben, 'exp': exp, 'role': 'authenticated'}), 'token_type': 'bearer', 'expires_in': 2592000, 'expires_at': exp, 'refresh_token': 'x',
-              'user': {'id': ben, 'aud': 'authenticated', 'email': 'ornek@ornek.test', 'created_at': '2026-01-01T00:00:00Z', 'app_metadata': <String, Object>{}, 'user_metadata': {'username': 'senshi'}},
-            })),
+          : jsonEncode(oturum)),
     ),
   );
 }

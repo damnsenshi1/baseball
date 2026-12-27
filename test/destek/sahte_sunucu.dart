@@ -13,6 +13,8 @@ class FakeBackend {
   /// Dış siteler: adresin içinde geçen parça → JSON.
   final Map<String, Object> pages;
   final writes = <String>[];
+  /// Oturum yenilenince dönen yanıt.
+  Map<String, dynamic>? oturum;
   (int, Object) Function(String path, Map<String, dynamic> body)? auth;
 
   http.Client client() => MockClient((r) async {
@@ -26,6 +28,8 @@ class FakeBackend {
           final v = auth!(path.substring(9), r.body.isEmpty ? {} : Map<String, dynamic>.from(jsonDecode(r.body) as Map));
           return json(v.$2, v.$1);
         }
+        if (path.startsWith('/auth/v1/token') && oturum != null) return json(oturum);
+        if (path.startsWith('/auth/v1/user') && oturum != null) return json(oturum!['user']);
         if (path.startsWith('/rest/v1/rpc/')) {
           final name = path.split('/').last;
           final body = (r.body.isEmpty ? null : jsonDecode(r.body) as Map<String, dynamic>?) ?? <String, dynamic>{};

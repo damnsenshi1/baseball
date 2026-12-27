@@ -55,3 +55,5 @@ verify_jwt = false
 # Oturum açmadan çağrılır; deneme sınırı kendi içinde.
 [functions.giris]
 verify_jwt = false
+[functions.gunun-sorulari]
+verify_jwt = false

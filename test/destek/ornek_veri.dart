@@ -105,6 +105,12 @@ FakeBackend ornekSunucu(String yerel) {
     'profile_stats': (a) => a['p_user'] == ben
         ? {'posts': 1, 'followers': 1, 'following': 2, 'follows_me': false, 'mutual': <Object>[], 'mutual_count': 0}
         : {'posts': 1, 'followers': 148, 'following': 96, 'follows_me': true, 'mutual': [{'id': 'x1', 'name': 'Ayşe Demir', 'avatar': ''}, {'id': 'x2', 'name': 'Can Aksoy', 'avatar': ''}], 'mutual_count': 5},
+    'quiz_start': (_) => {'round': 'r1', 'questions': [for (var i = 0; i < 3; i++) {'q': '100 metreyi 9,58 saniyede koşan atlet kim?', 'options': ['Tyson Gay', 'Usain Bolt', 'Yohan Blake', 'Carl Lewis'], 'fresh': i < 2, 'today': false}]},
+    'quiz_answer': (a) => {'correct': a['p_choice'] == 'Usain Bolt', 'answer': 'Usain Bolt', 'score': (a['p_index'] as int) + 1, if (a['p_index'] == 2) ...{'done': true, 'bp': 0, 'xp': 16, 'fresh': 2}},
+    'game_start': (_) => 'oturum',
+    'game_finish': (_) => {'bp': 3, 'xp': 18, 'best': 12, 'record': false},
+    'my_game_bests': (_) => [{'game': 'penalti', 'best': 12, 'plays': 5}],
+    'game_board': (_) => [{'place': 1, 'user_id': emre, 'name': 'Emre Mutlu', 'avatar': '', 'score': 17, 'is_me': false}, {'place': 2, 'user_id': ben, 'name': 'Furkan Karakaya', 'avatar': '', 'score': 12, 'is_me': true}],
     'mfa_ok': (_) => true,
     'my_dm_requests': (_) => <Object>[],
     'my_sessions': (_) => [
