@@ -40,7 +40,7 @@ final pendingFollowRequestsProvider = FutureProvider<List<Map<String, dynamic>>>
   return ref.read(socialRepositoryProvider).pendingFollowRequests();
 });
 
-typedef _Person = ({Map<String, dynamic>? profile, ProfileStats stats, Follow follow, bool asked});
+typedef _Person = ({Map<String, dynamic>? profile, ProfileStats stats, Follow follow, bool asked, String team});
 
 final _personProvider = FutureProvider.autoDispose.family<_Person, String>((ref, id) async {
   ref.watch(authScopeProvider);
@@ -51,10 +51,11 @@ final _personProvider = FutureProvider.autoDispose.family<_Person, String>((ref,
     social.getStats(id),
     mine ? Future.value('none') : social.followState(id),
     mine ? Future.value(false) : social.hasIncomingFollowRequest(id),
+    mine ? Future.value('') : Supabase.instance.client.from('user_favorite_teams').select('team').eq('user_id', id).order('created_at', ascending: true).limit(1).then((x) => '${x.firstOrNull?['team'] ?? ''}', onError: (_) => ''),
   ]);
   final follow = switch (r[2]) { 'following' => Follow.following, 'requested' => Follow.requested, _ => Follow.none };
   if (!mine) ref.read(followsProvider.notifier).set(id, follow);
-  return (profile: r[0] as Map<String, dynamic>?, stats: r[1]! as ProfileStats, follow: follow, asked: r[3]! as bool);
+  return (profile: r[0] as Map<String, dynamic>?, stats: r[1]! as ProfileStats, follow: follow, asked: r[3]! as bool, team: r[4]! as String);
 });
 
 /// Alt menüdeki kendi profilin.
@@ -104,7 +105,7 @@ class ProfileView extends ConsumerWidget {
     final avatar = pick(me?.avatarUrl, s('avatar_url')), cover = pick(me?.coverUrl, s('cover_url'));
     final card = [
       (label: 'Spor', value: pick(me?.mainSport, s('main_sport'))),
-      (label: 'Mevki', value: pick(me?.position, s('position'))),
+      (label: 'Takım', value: pick(me?.favoriteTeams.firstOrNull, data.team)),
       (label: 'Şehir', value: pick(me?.city, s('city'))),
     ].where((x) => x.value.isNotEmpty).toList();
     final badge = storeItemById(s('team_badge'));
@@ -547,7 +548,7 @@ class _Highlights extends ConsumerWidget {
     return SizedBox(
       height: 104,
       child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.only(top: 12), children: [
-        item('Hikâye ekle', ColoredBox(color: c.primary, child: Icon(Icons.add_a_photo_outlined, color: c.onPrimary)), () => context.push('/story/create')),
+        item('Hikâye ekle', DecoratedBox(decoration: BoxDecoration(color: c.primary, shape: BoxShape.circle), child: SizedBox.expand(child: Icon(Icons.add_a_photo_outlined, color: c.onPrimary))), () => context.push('/story/create')),
         for (final h in list)
           item(
             '${h['title']}',

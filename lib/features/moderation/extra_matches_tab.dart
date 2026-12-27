@@ -54,12 +54,17 @@ class _ExtraMatchesTabState extends ConsumerState<ExtraMatchesTab> {
     }
   }
 
-  Future<void> _set(Map<String, dynamic> m, Map<String, dynamic> v) => _do(() => _t.update(v).eq('id', m['id']).select('id').single());
+  Future<void> _set(Map<String, dynamic> m, Map<String, dynamic> v) => _do(() => _update(m, v));
+
+  Future<void> _update(Map<String, dynamic> m, Map<String, dynamic> v) async {
+    final done = await _t.update(v).eq('id', m['id']).select('id');
+    if (done.isEmpty) throw StateError('maç güncellenmedi');
+  }
 
   Future<void> _edit([Map<String, dynamic>? m]) async {
     final v = await showModalBottomSheet<Map<String, dynamic>>(context: context, isScrollControlled: true, useSafeArea: true, builder: (_) => _Form(row: m));
     if (v == null) return;
-    await _do(() => m == null ? _t.insert(v) : _t.update(v).eq('id', m['id']).select('id').single());
+    await _do(() => m == null ? _t.insert(v) : _update(m, v));
   }
 
   @override

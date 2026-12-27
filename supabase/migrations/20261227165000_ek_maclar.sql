@@ -21,7 +21,6 @@ grant select, insert, update, delete on public.extra_matches to authenticated;
 grant all on public.extra_matches to service_role;
 create policy extra_matches_read on public.extra_matches for select to authenticated using (true);
 create policy extra_matches_staff on public.extra_matches for all to authenticated using ((select public.is_admin())) with check ((select public.is_admin()));
-create policy mfa_gate on public.extra_matches as restrictive for all to authenticated using ((select public.mfa_ok())) with check ((select public.mfa_ok()));
 
 -- Dakika, devrenin başladığı andan hesaplanır.
 create or replace function public.extra_match_touch() returns trigger language plpgsql set search_path = public as $$

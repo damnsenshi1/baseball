@@ -138,7 +138,7 @@ class _StoryComposerState extends ConsumerState<StoryComposerScreen> {
           onTap: () => Navigator.pop(s, value),
           child: Ink(
             decoration: BoxDecoration(color: Theme.of(s).colorScheme.surfaceContainerLow, borderRadius: BorderRadius.circular(16)),
-            child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(icon, size: 30, color: Palet.cream), const SizedBox(height: 8), FittedBox(child: Text(label, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)))]),
+            child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(icon, size: 30, color: Theme.of(s).colorScheme.primary), const SizedBox(height: 8), FittedBox(child: Text(label, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)))]),
           ),
         );
     final v = await showModalBottomSheet<String>(
@@ -454,14 +454,14 @@ class _StoryComposerState extends ConsumerState<StoryComposerScreen> {
     void add(Offset o) {
       final list = p.strokes.last['p'] as List<double>;
       final x = double.parse((o.dx / size.width).toStringAsFixed(4)), y = double.parse((o.dy / size.height).toStringAsFixed(4));
-      if (list.length > 1500 || list.length >= 2 && (list[list.length - 2] - x).abs() + (list.last - y).abs() < .006) return;
+      if (list.length > 600 || list.length >= 2 && (list[list.length - 2] - x).abs() + (list.last - y).abs() < .006) return;
       setState(() => list.addAll([x, y]));
     }
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onPanStart: (d) {
-        if (p.strokes.length >= 60) return;
+        if (p.strokes.length >= 40) return;
         p.strokes.add({'c': _pen, 'w': _penWidth, 'p': <double>[]});
         add(d.localPosition);
       },

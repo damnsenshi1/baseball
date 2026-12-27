@@ -53,9 +53,35 @@ void main() {
     expect(find.text('Fenerbahçe'), findsWidgets);
     await dokun(t, find.text('Maçı başlat').first, kez: 20);
     expect(sunucu.tables['extra_matches']!.first['phase'], 'h1');
+    await resim(t, 'pencere-mac-canli');
     await dokun(t, find.byTooltip('Fenerbahçe gol').first, kez: 20);
     expect(sunucu.tables['extra_matches']!.first['away_score'], 1);
     sunucu.tables['extra_matches']!.first.addAll({'phase': 'pre', 'away_score': 0});
+  });
+  deneme('hikâye düzenleyici: yazı, çizim, çıkartma', '/story/create', (t) async {
+    await dokun(t, find.byTooltip('Yazı hikâyesi'));
+    await t.enterText(find.byType(TextField).first, 'Bugün maç var');
+    await t.pump();
+    await dokun(t, find.text('Tamam'));
+    expect(find.text('Bugün maç var'), findsWidgets);
+    await resim(t, 'pencere-hikaye-duzenle');
+    await dokun(t, find.byTooltip('Çiz'));
+    final g = await t.startGesture(const Offset(90, 200));
+    for (var i = 1; i < 16; i++) {
+      await g.moveBy(Offset(11, i.isEven ? 14 : -10));
+      await t.pump();
+    }
+    await g.up();
+    await t.pump();
+    await resim(t, 'pencere-hikaye-cizim');
+    await dokun(t, find.text('Tamam'));
+    await dokun(t, find.byTooltip('Çıkartma ekle'));
+    await resim(t, 'pencere-hikaye-cikartma');
+    await dokun(t, find.text('Etiket'));
+    await t.enterText(find.byType(TextField).last, 'derbi');
+    await t.pump();
+    await dokun(t, find.text('Ekle').last);
+    expect(find.text('#derbi'), findsWidgets);
   });
   deneme('mağaza ürünü açılır', '/store', (t) async {
     await dokun(t, find.text('Ateş Serisi'));
