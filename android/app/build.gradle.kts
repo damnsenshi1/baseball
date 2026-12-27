@@ -31,9 +31,20 @@ android {
         }
     }
 
+    // Yayın imzası yalnız derleme makinesinde, ortam değişkeninden gelir.
+    val keyFile = System.getenv("BASEBALL_KEYSTORE")
+    if (keyFile != null) {
+        signingConfigs.create("release") {
+            storeFile = file(keyFile)
+            storePassword = System.getenv("BASEBALL_KEY_PASSWORD")
+            keyAlias = "baseball"
+            keyPassword = System.getenv("BASEBALL_KEY_PASSWORD")
+        }
+    }
+
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (keyFile != null) "release" else "debug")
             isMinifyEnabled = false
             isShrinkResources = false
         }

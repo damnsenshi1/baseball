@@ -1,5 +1,5 @@
-name: Deneme APK
-# Elle başlatılır. Mağaza imzası hazır olana kadar deneme anahtarıyla imzalanır.
+name: APK
+# Elle başlatılır. IMZA gizli alanı yoksa durur; farklı imzalı APK çıkmasın.
 on: workflow_dispatch
 permissions: { contents: write }
 jobs:
@@ -9,6 +9,15 @@ jobs:
     env: { GH_TOKEN: "${{ github.token }}" }
     steps:
       - uses: actions/checkout@v4
+      - name: İmza anahtarı
+        env: { IMZA: "${{ secrets.IMZA }}" }
+        run: |
+          [ -n "$IMZA" ] || { echo "::error::IMZA gizli alanı boş"; exit 1; }
+          IMZA=$(printf %s "$IMZA" | tr -d '[:space:]')
+          echo "::add-mask::${IMZA%%:*}"
+          printf %s "${IMZA#*:}" | base64 -d > "$RUNNER_TEMP/imza.p12"
+          echo "BASEBALL_KEYSTORE=$RUNNER_TEMP/imza.p12" >> "$GITHUB_ENV"
+          echo "BASEBALL_KEY_PASSWORD=${IMZA%%:*}" >> "$GITHUB_ENV"
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - uses: subosito/flutter-action@v2
@@ -17,7 +26,13 @@ jobs:
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - run: flutter test
       - run: flutter build apk --release --target-platform android-arm64,android-arm
-      - run: |
+      - name: İmzayı denetle ve yayınla
+        run: |
+          apk=build/app/outputs/flutter-apk/app-release.apk
+          tool=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
+          got=$("$tool" verify --print-certs "$apk" | sed -nE 's/.*SHA-256 digest: *//p' | head -1)
+          [ "$got" = "c7bf1b030ead453825a1453e142d3cfc816cac3cf193c53f13f67c063664a62a" ] || { echo "::error::İmza beklenen anahtarla değil: $got"; exit 1; }
           v=$(sed -nE 's/^version: *([^+]+).*/\1/p' pubspec.yaml)
-          cp build/app/outputs/flutter-apk/app-release.apk "BASEBALL-$v.apk"
-          gh release create "v$v-deneme.${{ github.run_number }}" "BASEBALL-$v.apk" --prerelease --target "$GITHUB_SHA" --title "BASEBALL $v deneme" --notes "Yeni sunucuya bağlı deneme sürümü. Eski uygulama önce kaldırılmalı."
+          cp "$apk" "BASEBALL-$v.apk"
+          sha256sum "BASEBALL-$v.apk"; stat -c '%s bayt' "BASEBALL-$v.apk"
+          gh release create "v$v" "BASEBALL-$v.apk" --target "$GITHUB_SHA" --title "BASEBALL $v" --notes "SHA-256: $(sha256sum "BASEBALL-$v.apk" | cut -d' ' -f1)"
