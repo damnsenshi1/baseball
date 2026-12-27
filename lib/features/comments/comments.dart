@@ -206,6 +206,7 @@ class _CommentsViewState extends ConsumerState<CommentsView> {
       builder: (s) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           if (c.body.isNotEmpty) ListTile(leading: const Icon(Icons.copy_rounded), title: const Text('Kopyala'), onTap: () => Navigator.pop(s, 'copy')),
+          if (c.hidden && !mine) ListTile(leading: const Icon(Icons.visibility_outlined), title: const Text('Yorumu herkese göster'), onTap: () => Navigator.pop(s, 'approve')),
           if (mine) ListTile(leading: const Icon(Icons.edit_outlined), title: const Text('Düzenle'), onTap: () => Navigator.pop(s, 'edit')),
           if (!mine) ListTile(leading: Icon(Icons.flag_outlined, color: red), title: Text('Şikâyet et', style: TextStyle(color: red)), onTap: () => Navigator.pop(s, 'report')),
           if (mine || widget.item.userId == me) ListTile(leading: Icon(Icons.delete_outline_rounded, color: red), title: Text('Sil', style: TextStyle(color: red)), onTap: () => Navigator.pop(s, 'delete')),
@@ -219,6 +220,13 @@ class _CommentsViewState extends ConsumerState<CommentsView> {
       case 'copy':
         await Clipboard.setData(ClipboardData(text: c.body));
         if (mounted) showMessage(context, 'Yorum kopyalandı.');
+      case 'approve':
+        try {
+          await ref.read(socialRepositoryProvider).approveComment(c.id);
+          await n.reload();
+        } catch (_) {
+          if (mounted) showMessage(context, 'Yorum gösterilemedi. Tekrar dene.');
+        }
       case 'delete':
         if (!await n.remove(c) && mounted) showMessage(context, 'Yorum silinemedi. Tekrar dene.');
       case 'edit':
@@ -264,12 +272,24 @@ class _CommentsViewState extends ConsumerState<CommentsView> {
                 ),
               ];
             }
-            final roots = [for (final x in all) if (x.parentId.isEmpty) x]..sort((a, b) => (b.createdAt ?? DateTime(0)).compareTo(a.createdAt ?? DateTime(0)));
+            final me = Supabase.instance.client.auth.currentUser?.id;
+            // Yazan kişi yorumunun gizlendiğini bilmez; gönderi sahibi ayrı bölümde görür.
+            final held = [for (final x in all) if (x.hidden && x.userId != me) x];
+            final roots = [for (final x in all) if (x.parentId.isEmpty && !held.contains(x)) x]..sort((a, b) => (b.createdAt ?? DateTime(0)).compareTo(a.createdAt ?? DateTime(0)));
             final replies = <String, List<CommentItem>>{};
             for (final x in all) {
-              if (x.parentId.isNotEmpty) (replies[x.parentId] ??= []).add(x);
+              if (x.parentId.isNotEmpty && !held.contains(x)) (replies[x.parentId] ??= []).add(x);
             }
             return [
+              if (held.isNotEmpty)
+                SliverToBoxAdapter(
+                  child: ExpansionTile(
+                    leading: const Icon(Icons.visibility_off_outlined),
+                    title: Text('Gizlenen yorumlar (${held.length})'),
+                    subtitle: const Text('Bunları yalnızca sen görüyorsun.'),
+                    children: [for (final x in held) _tile(x)],
+                  ),
+                ),
               SliverPadding(
                 padding: const EdgeInsets.only(top: 6, bottom: 16),
                 sliver: SliverList.builder(

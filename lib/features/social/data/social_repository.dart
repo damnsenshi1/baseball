@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/qa/qa_diagnostics.dart';
 import '../../auth/data/account_switcher.dart';
+import '../../../core/media/media_name.dart';
 
 final socialRepositoryProvider = Provider<SocialRepository>(
   (ref) => SocialRepository(),
@@ -12,7 +13,12 @@ final socialRepositoryProvider = Provider<SocialRepository>(
 
 class ProfileStats {
   final int posts, followers, following;
-  const ProfileStats({this.posts = 0, this.followers = 0, this.following = 0});
+  final bool followsMe;
+
+  /// Takip ettiklerinden bu kişiyi takip edenler: ilk birkaçı ve toplam.
+  final List<({String id, String name, String avatar})> mutual;
+  final int mutualCount;
+  const ProfileStats({this.posts = 0, this.followers = 0, this.following = 0, this.followsMe = false, this.mutual = const [], this.mutualCount = 0});
 }
 
 class SocialUser {
@@ -63,11 +69,15 @@ class CommentItem {
     this.likeCount = 0,
     this.likedByMe = false,
     this.createdAt,
+    this.hidden = false,
   });
+
+  /// Süzgeçte takıldı ya da kısıtlı birinden; yalnızca yazan ve gönderi sahibi görür.
+  final bool hidden;
 
   CommentItem withLike(bool liked, int count) => CommentItem(
         id: id, userId: userId, author: author, username: username, avatarUrl: avatarUrl, body: body,
-        parentId: parentId, mediaUrl: mediaUrl, mediaType: mediaType, likeCount: count, likedByMe: liked, createdAt: createdAt,
+        parentId: parentId, mediaUrl: mediaUrl, mediaType: mediaType, likeCount: count, likedByMe: liked, createdAt: createdAt, hidden: hidden,
       );
 }
 
@@ -80,14 +90,15 @@ class SocialRepository {
   }
 
   Future<ProfileStats> getStats(String id) async {
-    final r = await Future.wait([
-      _client.from('posts').count(CountOption.exact).eq('user_id', id).eq('is_hidden', false),
-      _client.from('follows').count(CountOption.exact).eq('following_id', id),
-      _client.from('follows').count(CountOption.exact).eq('follower_id', id),
-    ]);
-    return ProfileStats(posts: r[0], followers: r[1], following: r[2]);
+    final r = Map<String, dynamic>.from(await _client.rpc('profile_stats', params: {'p_user': id}) as Map);
+    int n(String k) => (r[k] as num?)?.toInt() ?? 0;
+    return ProfileStats(
+      posts: n('posts'), followers: n('followers'), following: n('following'), followsMe: r['follows_me'] == true, mutualCount: n('mutual_count'),
+      mutual: [for (final x in (r['mutual'] as List?) ?? const []) (id: '${x['id']}', name: '${x['name'] ?? ''}', avatar: '${x['avatar'] ?? ''}')], //
+    );
   }
 
+  Future<void> approveComment(String id) => _client.rpc('approve_comment', params: {'p_id': id});
   Future<ProfileStats> getMyStats() => getStats(_userId);
   Future<Set<String>> getMyBookmarks() async {
     final rows = await _client
@@ -313,7 +324,7 @@ class SocialRepository {
     final rows = List<Map<String, dynamic>>.from(
       await _client
               .from('comments')
-              .select('id,user_id,content,parent_id,media_url,media_type,created_at')
+              .select('id,user_id,content,parent_id,media_url,media_type,created_at,hidden_reason')
               .eq('post_id', postId)
               .order('created_at')
           as List,
@@ -349,6 +360,7 @@ class SocialRepository {
         mediaType: (r['media_type'] ?? 'text').toString(),
         likeCount: counts[cid]??0,
         likedByMe: mine.contains(cid),
+        hidden: r['hidden_reason'] != null,
         createdAt: DateTime.tryParse((r['created_at'] ?? '').toString()),
       );
     }).toList();
@@ -359,7 +371,7 @@ class SocialRepository {
     final v = text.trim();
     if (v.isEmpty && media==null) return;
     String mediaUrl='';
-    if(media!=null){final path='$_userId/comments/${DateTime.now().millisecondsSinceEpoch}.${mediaExt.replaceAll('.','')}';await _client.storage.from('post-media').uploadBinary(path,media,fileOptions:const FileOptions(upsert:false));mediaUrl=_client.storage.from('post-media').getPublicUrl(path);}
+    if(media!=null){final path='$_userId/comments/${mediaName()}.${mediaExt.replaceAll('.','')}';await _client.storage.from('post-media').uploadBinary(path,media,fileOptions:const FileOptions(upsert:false));mediaUrl=_client.storage.from('post-media').getPublicUrl(path);}
     final r = await _client
         .from('comments')
         .insert({'post_id': postId, 'user_id': _userId, 'content': v, if(parentId.isNotEmpty)'parent_id':parentId,if(mediaUrl.isNotEmpty)'media_url':mediaUrl,'media_type':mediaUrl.isEmpty?'text':mediaType})

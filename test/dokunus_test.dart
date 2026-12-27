@@ -83,6 +83,36 @@ void main() {
     await dokun(t, find.text('Ekle').last);
     expect(find.text('#derbi'), findsWidgets);
   });
+  testWidgets('mesaj isteği kabul edilir', (t) async {
+    final eski = sunucu.rpc['my_dm_requests']!;
+    sunucu.rpc['my_dm_requests'] = (_) => [emre];
+    await ekranAc(t, '/messages');
+    expect(find.text('Mesaj istekleri'), findsOneWidget);
+    await dokun(t, find.text('Mesaj istekleri'));
+    await resim(t, 'pencere-istekler');
+    await ekranAc(t, '/messages/$emre', yazi: 1.3);
+    await resim(t, 'pencere-istek-sohbet');
+    expect(find.text('Kabul et'), findsOneWidget);
+    await dokun(t, find.text('Kabul et'), kez: 20);
+    expect(sunucu.tables['dm_accepted']!.last['peer_id'], emre);
+    expect(find.text('Mesaj yaz'), findsOneWidget);
+    sunucu.rpc['my_dm_requests'] = eski;
+  });
+  deneme('gizli kelime eklenir', '/settings/privacy', (t) async {
+    await dokun(t, find.text('Gizli kelimeler'), kez: 20);
+    await t.enterText(find.byType(TextField).first, 'spoiler, Kötü');
+    await t.pump();
+    await dokun(t, find.byTooltip('Ekle'));
+    expect(sunucu.tables['comment_filters']!.last['words'], ['spoiler', 'kötü']);
+    await resim(t, 'pencere-gizli-kelime');
+  });
+  deneme('kişi kısıtlanır', '/user/$emre', (t) async {
+    await dokun(t, find.byIcon(Icons.more_horiz_rounded).first);
+    await resim(t, 'pencere-profil-menu');
+    await dokun(t, find.text('Kısıtla'));
+    expect(sunucu.tables['user_restrictions']!.last['target_id'], emre);
+    sunucu.tables['user_restrictions']!.clear();
+  });
   deneme('mağaza ürünü açılır', '/store', (t) async {
     await dokun(t, find.text('Ateş Serisi'));
     expect(find.text('100 puana al'), findsOneWidget);

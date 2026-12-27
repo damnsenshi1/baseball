@@ -102,6 +102,15 @@ FakeBackend ornekSunucu(String yerel) {
   }, rpc: {
     'feed_meta': (a) => [for (final id in a['p_ids'] as List) {'post_id': id, 'likes': id == post(1) ? 128 : id == post(2) ? 25 : 3, 'comments': id == post(2) ? 3 : id == post(1) ? 12 : 0, 'reposts': id == post(2) ? 4 : 0, 'liked': id == post(1), 'reposted': false, 'saved': id == post(2)}],
     'username_available': (_) => true,
+    'profile_stats': (a) => a['p_user'] == ben
+        ? {'posts': 1, 'followers': 1, 'following': 2, 'follows_me': false, 'mutual': <Object>[], 'mutual_count': 0}
+        : {'posts': 1, 'followers': 148, 'following': 96, 'follows_me': true, 'mutual': [{'id': 'x1', 'name': 'Ayşe Demir', 'avatar': ''}, {'id': 'x2', 'name': 'Can Aksoy', 'avatar': ''}], 'mutual_count': 5},
+    'mfa_ok': (_) => true,
+    'my_dm_requests': (_) => <Object>[],
+    'my_sessions': (_) => [
+      {'id': 's1', 'created_at': ago(const Duration(days: 3)), 'last_seen': ago(const Duration(minutes: 1)), 'agent': 'Dart/3.9', 'is_current': true},
+      {'id': 's2', 'created_at': ago(const Duration(days: 9)), 'last_seen': ago(const Duration(days: 2)), 'agent': 'Dart/3.9', 'is_current': false},
+    ],
     'my_referral_code': (_) => 'A7F3C21E',
     'community_counts': (_) => [{'community_id': 'k1', 'members': 2}, {'community_id': 'k2', 'members': 14}],
     'my_founding_fan': (_) => {'founder': false},

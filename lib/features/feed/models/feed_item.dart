@@ -97,5 +97,9 @@ class FeedItem {
     this.repostCount = 0,
     this.isReposted = false,
     this.isSaved = false,
+    this.likesHidden = false,
   });
+
+  /// Sahibi beğeni sayısını gizlemiş.
+  final bool likesHidden;
 }

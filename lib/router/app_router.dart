@@ -21,6 +21,7 @@ import '../screens/messages_screens.dart';
 import '../features/appearance/appearance_screen.dart';
 import '../features/reels/reels_screen.dart';
 import '../features/privacy/privacy_settings.dart';
+import '../features/privacy/security_screen.dart';
 import '../features/match_rooms/match_room_screen.dart';
 import '../features/communities/communities_screen.dart';
 import '../features/communities/community_detail_screen.dart';
@@ -96,6 +97,9 @@ final routerProvider = Provider<GoRouter>(
         path: '/settings/privacy',
         builder: (_, __) => const PrivacySettingsScreen(),
       ),
+      GoRoute(path: '/settings/security', builder: (_, __) => const SecurityScreen()),
+      GoRoute(path: '/settings/email', builder: (_, __) => const EmailChangeScreen()),
+      GoRoute(path: '/mfa', builder: (_, __) => const MfaScreen()),
       GoRoute(
         path: '/settings/permissions',
         builder: (_, __) => const PermissionsScreen(),

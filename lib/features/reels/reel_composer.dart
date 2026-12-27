@@ -25,6 +25,7 @@ import '../live_scores/match_data.dart' show fullDate;
 import '../shared/models/sport_category.dart';
 import '../social/data/social_repository.dart';
 import '../v23/v23_social_repository.dart';
+import '../../core/media/media_name.dart';
 
 /// Kısa video paylaşma.
 class ReelComposerScreen extends ConsumerStatefulWidget {
@@ -125,7 +126,7 @@ class _ReelComposerState extends ConsumerState<ReelComposerScreen> {
     task?.check();
     var cover = '';
     if (v.cover != null) {
-      final path = '$uid/kapak-${DateTime.now().microsecondsSinceEpoch}.jpg';
+      final path = '$uid/kapak-${mediaName()}.jpg';
       final bucket = Supabase.instance.client.storage.from('post-media');
       try {
         await bucket.uploadBinary(path, v.cover!, fileOptions: const FileOptions(contentType: 'image/jpeg'));

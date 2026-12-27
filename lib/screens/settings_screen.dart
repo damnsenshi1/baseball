@@ -56,6 +56,7 @@ class SettingsScreen extends ConsumerWidget {
         SettingRow('Görünüm', value: switch (s.themeMode) { ThemeMode.dark => 'Koyu', ThemeMode.system => 'Telefonla aynı', _ => 'Açık' }, onTap: () => go('/settings/appearance')),
         SettingRow('Bildirimler', value: s.notifications ? 'Açık' : 'Kapalı', onTap: () => go('/settings/notifications')),
         SettingRow('Gizlilik ve engellenenler', onTap: () => go('/settings/privacy')),
+        SettingRow('Güvenlik ve oturumlar', onTap: () => go('/settings/security')),
         SettingRow('Sporlarım ve takımlarım', value: '${follows + me.favoriteTeams.length}', onTap: () => go('/sports-following')),
         SettingRow('Telefon izinleri', onTap: () => go('/settings/permissions')),
         SettingRow('Yardım ve destek', onTap: () => go('/support-center')),
@@ -145,6 +146,16 @@ class _AccountState extends ConsumerState<AccountScreen> {
         if (mounted) context.go('/home');
       }, 'Hesaba geçilemedi. O hesapla yeniden giriş yapman gerekiyor.');
 
+  Future<void> _freeze() async {
+    if (!await askConfirm(context, title: 'Hesabın dondurulsun mu?', text: 'Profilin, gönderilerin, hikâyelerin ve yorumların kimseye görünmez. Hiçbir şey silinmez, yeniden giriş yapınca geri gelir.', yes: 'Dondur')) return;
+    await _run(() async {
+      final c = Supabase.instance.client;
+      await c.from('profiles').update({'frozen_at': DateTime.now().toUtc().toIso8601String()}).eq('id', c.auth.currentUser!.id);
+      await ref.read(authRepositoryProvider).signOut(everywhere: true);
+      if (mounted) context.go('/auth');
+    }, 'Hesap dondurulamadı. Bağlantını kontrol edip tekrar dene.');
+  }
+
   Future<void> _delete() async {
     if (!await askConfirm(context, title: 'Hesabın silinsin mi?', text: 'Profilin, gönderilerin, mesajların ve takipçilerin kalıcı olarak silinir. Bu işlem geri alınamaz.', yes: 'Hesabımı sil', danger: true)) return;
     await _run(() async {
@@ -165,7 +176,7 @@ class _AccountState extends ConsumerState<AccountScreen> {
         child: ListView(children: [
           if (_busy) const LinearProgressIndicator(),
           SettingRow('Profili düzenle', onTap: () => context.push('/profile-edit')),
-          SettingRow('E-posta', note: Supabase.instance.client.auth.currentUser?.email ?? 'Kayıtlı e-posta yok', trailing: const SizedBox.shrink()),
+          SettingRow('E-posta', note: Supabase.instance.client.auth.currentUser?.email ?? 'Kayıtlı e-posta yok', onTap: () => context.push('/settings/email').then((_) => mounted ? setState(() {}) : null)),
           SettingRow('Şifreyi değiştir', note: 'E-postana bir kod göndeririz.', onTap: _password),
           const SectionTitle('Bu telefondaki diğer hesaplar'),
           for (final a in others)
@@ -188,6 +199,7 @@ class _AccountState extends ConsumerState<AccountScreen> {
             if (context.mounted) context.push('/auth');
           }),
           const SizedBox(height: 24),
+          SettingRow('Hesabımı dondur', note: 'Profilin ve paylaşımların gizlenir. Yeniden girince açılır.', onTap: _freeze),
           SettingRow('Hesabımı sil', danger: true, onTap: _delete),
         ]),
       ),

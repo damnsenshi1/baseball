@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'media_name.dart';
 
 String _contentType(String ext) => switch (ext.toLowerCase()) {
   'mp4' => 'video/mp4',
@@ -29,7 +30,7 @@ Future<String> uploadXFileToStorage({
   final user = client.auth.currentUser;
   if (user == null) throw const AuthException('Kullanıcı oturumu bulunamadı.');
   final ext = extension.replaceAll('.', '').toLowerCase();
-  final path = '${folder.trim().isEmpty ? user.id : folder}/${DateTime.now().microsecondsSinceEpoch}.$ext';
+  final path = '${folder.trim().isEmpty ? user.id : folder}/${mediaName()}.$ext';
   await client.storage.from(bucket).upload(
     path,
     nativeFile,

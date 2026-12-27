@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../auth/data/account_switcher.dart';
 import '../moderation/report_service.dart';
 import '../moderation/sanction_guard.dart';
+import '../../core/media/media_name.dart';
 
 class Story {
   const Story({
@@ -91,7 +92,7 @@ class StoriesRepository {
     var url = imageUrl;
     if (imageBytes != null) {
       final ext = imageExtension.replaceAll('.', '').toLowerCase();
-      final path = '$uid/stories/${DateTime.now().microsecondsSinceEpoch}.$ext';
+      final path = '$uid/stories/${mediaName()}.$ext';
       final type = switch (ext) { 'png' => 'image/png', 'webp' => 'image/webp', 'gif' => 'image/gif', _ => 'image/jpeg' };
       await _client.storage.from('post-media').uploadBinary(path, imageBytes, fileOptions: FileOptions(upsert: false, contentType: type));
       url = _client.storage.from('post-media').getPublicUrl(path);

@@ -104,6 +104,12 @@ begin
 end $$;
 revoke all on function public.filter_comment() from public, anon, authenticated;
 create trigger filter_comment before insert or update on public.comments for each row execute function public.filter_comment();
+create or replace function public.is_frozen(p_user uuid) returns boolean language sql stable security definer set search_path = public as $$
+  select exists(select 1 from profiles where id = p_user and frozen_at is not null)
+$$;
+revoke all on function public.is_frozen(uuid) from public, anon;
+grant execute on function public.is_frozen(uuid) to authenticated, service_role;
+create policy comments_not_frozen on public.comments as restrictive for select to authenticated using (user_id = auth.uid() or not public.is_frozen(user_id));
 create policy comments_not_hidden on public.comments as restrictive for select to authenticated using (
   hidden_reason is null or user_id = auth.uid() or public.is_staff() or exists(select 1 from public.posts p where p.id = post_id and p.user_id = auth.uid()));
 create or replace function public.approve_comment(p_id uuid) returns void language plpgsql security definer set search_path = public as $$
@@ -217,6 +223,21 @@ $$;
 revoke all on function public.my_sessions() from public, anon;
 revoke all on function public.end_session(uuid) from public, anon;
 grant execute on function public.my_sessions(), public.end_session(uuid) to authenticated;
+
+-- Beğeni sayısını gizleyen kişinin gönderilerinde sayı yalnızca kendisine gider (null: gizli).
+create or replace function public.feed_meta(p_ids uuid[])
+returns table(post_id uuid, likes bigint, comments bigint, reposts bigint, liked boolean, reposted boolean, saved boolean)
+language sql stable security invoker set search_path = public as $$
+  select x.id,
+    case when exists(select 1 from posts p join profiles o on o.id = p.user_id where p.id = x.id and o.hide_likes and o.id <> auth.uid()) then null
+      else (select count(*) from post_likes l where l.post_id = x.id) end,
+    (select count(*) from comments c where c.post_id = x.id),
+    (select count(*) from post_reposts r where r.post_id = x.id),
+    exists(select 1 from post_likes l where l.post_id = x.id and l.user_id = auth.uid()),
+    exists(select 1 from post_reposts r where r.post_id = x.id and r.user_id = auth.uid()),
+    exists(select 1 from post_bookmarks b where b.post_id = x.id and b.user_id = auth.uid())
+  from unnest(p_ids[1:100]) as x(id)
+$$;
 
 -- 7) İki adımlı girişi açan kişinin hesabına, ikinci adım geçilmeden veri verilmez.
 create or replace function public.mfa_ok() returns boolean language sql stable security definer set search_path = public as $$

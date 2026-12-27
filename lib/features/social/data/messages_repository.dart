@@ -6,12 +6,19 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../auth/data/account_switcher.dart';
 import '../../../core/session/user_prefs.dart';
+import '../../../core/media/media_name.dart';
 
 final messagesRepositoryProvider = Provider<MessagesRepository>((ref) => MessagesRepository());
 final conversationsProvider = FutureProvider<List<ConversationPreview>>((ref) {
   ref.watch(authScopeProvider);
   ref.watch(dmChangesProvider);
   return ref.read(messagesRepositoryProvider).conversations();
+});
+/// Henüz kabul etmediğin kişiler. Mesajları "Mesaj istekleri" bölümünde durur.
+final dmRequestsProvider = FutureProvider<Set<String>>((ref) async {
+  ref.watch(authScopeProvider);
+  ref.watch(dmChangesProvider);
+  return ref.read(messagesRepositoryProvider).requests();
 });
 final archivedConversationsProvider = FutureProvider<Set<String>>((ref) async {
   ref.watch(authScopeProvider);
@@ -120,6 +127,10 @@ class MessagesRepository {
     }
     return out;
   }
+
+  Future<Set<String>> requests() async => {for (final x in (await _c.rpc('my_dm_requests') as List?) ?? const []) x is Map ? '${x.values.first}' : '$x'};
+
+  Future<void> accept(String other) => _c.from('dm_accepted').upsert({'user_id': uid, 'peer_id': other}, onConflict: 'user_id,peer_id', ignoreDuplicates: true);
 
   Future<List<ConversationPreview>> conversations() async {
     final rows = List<Map<String, dynamic>>.from(
@@ -237,16 +248,16 @@ class MessagesRepository {
     return {for (final p in paths) p: _signed['$uid|$p']?.url ?? ''};
   }
 
-  Future<ThreadData> thread(String other) async {
+  Future<ThreadData> thread(String other, {bool markRead = true}) async {
     final rows = await _c
         .from('direct_messages')
-        .select('id,sender_id,receiver_id,body,media_url,media_type,duration_ms,is_read,created_at')
+        .select('id,sender_id,receiver_id,body,media_url,media_type,duration_ms,is_read,receipt,created_at')
         .or('and(sender_id.eq.$uid,receiver_id.eq.$other),and(sender_id.eq.$other,receiver_id.eq.$uid)')
         .order('created_at', ascending: false)
         .limit(400);
     rows.sort((a, b) => '${a['created_at']}'.compareTo('${b['created_at']}'));
 
-    if (rows.any((r) => r['receiver_id'] == uid && r['is_read'] != true)) await markThreadRead(other);
+    if (markRead && rows.any((r) => r['receiver_id'] == uid && r['is_read'] != true)) await markThreadRead(other);
     final cutoffs = await _conversationCutoffs();
     final cutoff = cutoffs[other];
     final msgs = <DirectMessage>[];
@@ -299,7 +310,7 @@ class MessagesRepository {
           mediaUrl: open((r['media_url'] ?? '').toString()),
           mediaType: (r['media_type'] ?? 'text').toString(),
           durationMs: (r['duration_ms'] as num?)?.toInt() ?? 0,
-          read: r['is_read'] == true,
+          read: r['receipt'] == true,
           createdAt: createdAt,
         ),
       );
@@ -331,7 +342,7 @@ class MessagesRepository {
 
     String url = '';
     if (media != null) {
-      final path = '$uid/${DateTime.now().millisecondsSinceEpoch}.${ext.replaceAll('.', '')}';
+      final path = '$uid/${mediaName()}.${ext.replaceAll('.', '')}';
       await _c.storage.from('message-media').uploadBinary(path, media, fileOptions: FileOptions(upsert: false, contentType: _type(ext)));
       url = _c.storage.from('message-media').getPublicUrl(path);
     }
@@ -520,6 +531,7 @@ final unreadMessagesProvider = FutureProvider<int>((ref) async {
   final c = Supabase.instance.client;
   final uid = c.auth.currentUser?.id;
   if (uid == null) return 0;
-  final rows = await c.from('direct_messages').select('id,body').eq('receiver_id', uid).eq('is_read', false).limit(300);
-  return rows.where((x) => !'${x['body']}'.startsWith('::react::') && !MessagesRepository._isQaBody('${x['body']}')).length;
+  final rows = await c.from('direct_messages').select('id,body,sender_id').eq('receiver_id', uid).eq('is_read', false).limit(300);
+  final waiting = rows.isEmpty ? const <String>{} : await ref.watch(dmRequestsProvider.future);
+  return rows.where((x) => !waiting.contains(x['sender_id']) && !'${x['body']}'.startsWith('::react::') && !MessagesRepository._isQaBody('${x['body']}')).length;
 });

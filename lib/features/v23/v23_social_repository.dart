@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 import '../auth/data/account_switcher.dart';
+import '../../core/media/media_name.dart';
 
 class V23SocialRepository {
   final SupabaseClient c = Supabase.instance.client;
@@ -180,7 +181,7 @@ class V23SocialRepository {
   Future<String> uploadDraftMedia(Uint8List bytes,String extension) async {
     if(uid.isEmpty)throw const AuthException('Oturum yok');
     final ext=extension.toLowerCase().replaceAll('.','');
-    final path='$uid/drafts/${DateTime.now().millisecondsSinceEpoch}.${ext.isEmpty?'bin':ext}';
+    final path='$uid/drafts/${mediaName()}.${ext.isEmpty?'bin':ext}';
     final type=switch(ext){'mp4'=>'video/mp4','mov'=>'video/quicktime','webm'=>'video/webm','m4v'=>'video/x-m4v','png'=>'image/png','webp'=>'image/webp','gif'=>'image/gif',_=>'image/jpeg'};
     await c.storage.from('post-media').uploadBinary(path,bytes,fileOptions:FileOptions(upsert:false,contentType:type));
     return c.storage.from('post-media').getPublicUrl(path);
