@@ -7,7 +7,7 @@ import '../../features/v23/v23_social_repository.dart';
 import '../design/bb.dart';
 
 /// Bir sporcu seçtirir; profil satırını döndürür.
-Future<Map<String, dynamic>?> showPeoplePicker(BuildContext context, WidgetRef ref, {String title = 'Sporcu seç', String hint = 'Ad ya da kullanıcı adı'}) =>
+Future<Map<String, dynamic>?> showPeoplePicker(BuildContext context, WidgetRef ref, {String title = 'Kişi seç', String hint = 'Ad ya da kullanıcı adı'}) =>
     showModalBottomSheet<Map<String, dynamic>>(context: context, isScrollControlled: true, builder: (_) => _PeoplePicker(title: title, hint: hint));
 
 class _PeoplePicker extends ConsumerStatefulWidget {
@@ -59,7 +59,7 @@ class _PeoplePickerState extends ConsumerState<_PeoplePicker> {
                         builder: (_, s) {
                           if (s.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
                           if (s.hasError) return EmptyNote(text: 'Arama yapılamadı.', action: 'Tekrar dene', onAction: _run);
-                          if (s.data!.isEmpty) return const EmptyNote(text: 'Bu adda bir sporcu yok.');
+                          if (s.data!.isEmpty) return const EmptyNote(text: 'Bu adda biri yok.');
                           return ListView(children: [
                             for (final p in s.data!)
                               Builder(builder: (_) {

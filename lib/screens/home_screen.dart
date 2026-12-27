@@ -220,7 +220,7 @@ class _FeedPageState extends ConsumerState<FeedPage> {
                       SliverFillRemaining(
                         hasScrollBody: false,
                         child: tab == FeedTab.following
-                            ? EmptyNote(title: 'Takip ettiklerin burada', text: 'Sporcuları takip et, gönderileri buraya düşsün.', action: 'Sporcu bul', onAction: () => context.push('/people'))
+                            ? EmptyNote(title: 'Takip ettiklerin burada', text: 'İnsanları takip et, gönderileri buraya düşsün.', action: 'Kişi bul', onAction: () => context.push('/people'))
                             : sport != SportCategory.all
                                 ? EmptyNote(text: '${sport.title} için henüz gönderi yok.', action: 'İlkini paylaş', onAction: () => context.push('/create'))
                                 : EmptyNote(title: 'İlk paylaşımı sen yap', text: 'Antrenmanını, maçını ya da bir fotoğrafını paylaş.', action: 'Gönderi paylaş', onAction: () => context.push('/create')),

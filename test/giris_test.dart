@@ -23,12 +23,12 @@ void main() {
     await t.pump();
     await t.tap(find.text('Giriş yap'));
     await bekle(t, 10);
-    expect(find.text('E-postanı onayla'), findsOneWidget);
+    expect(find.text('Hesabını doğrula'), findsOneWidget);
     expect(istek, contains('resend'));
     await t.enterText(find.byType(TextField), '123456');
-    await t.ensureVisible(find.text('Onayla'));
+    await t.ensureVisible(find.text('Doğrula'));
     await t.pump();
-    await t.tap(find.text('Onayla'));
+    await t.tap(find.text('Doğrula'));
     await bekle(t, 6);
     expect(find.textContaining('Kod yanlış'), findsOneWidget);
     await resim(t, 'giris-kod');

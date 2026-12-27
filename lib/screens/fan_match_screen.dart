@@ -33,16 +33,16 @@ class _FanMatchState extends ConsumerState<FanMatchScreen> {
   Widget build(BuildContext context) {
     final c = Theme.of(context).colorScheme, t = Theme.of(context).textTheme;
     return Scaffold(
-      appBar: PageHeader(title: 'Eş sporcu', actions: [TextButton(onPressed: () => context.push('/fan-matches'), child: const Text('Eşleşmelerim'))]),
+      appBar: PageHeader(title: 'Tanış', actions: [TextButton(onPressed: () => context.push('/fan-matches'), child: const Text('Eşleşmelerim'))]),
       body: ref.watch(fanMatchCandidatesProvider).when(
             loading: () => const Center(child: CircularProgressIndicator()),
-            error: (_, __) => EmptyNote(text: 'Sporcular yüklenemedi.', action: 'Tekrar dene', onAction: () => ref.invalidate(fanMatchCandidatesProvider)),
+            error: (_, __) => EmptyNote(text: 'Kişiler yüklenemedi.', action: 'Tekrar dene', onAction: () => ref.invalidate(fanMatchCandidatesProvider)),
             data: (all) {
               final list = [for (final u in all) if (!_gone.contains(u.id)) u];
               if (list.isEmpty) {
                 return EmptyNote(
                   title: 'Şimdilik bu kadar',
-                  text: 'Yeni sporcular katıldıkça burada görünür. Spor ve takımlarını doldurursan sana daha uygun kişiler çıkar.',
+                  text: 'Yeni sporseverler katıldıkça burada görünür. Spor ve takımlarını doldurursan sana daha uygun kişiler çıkar.',
                   action: 'Sporlarımı düzenle',
                   onAction: () => context.push('/sports-following'),
                 );
@@ -98,7 +98,7 @@ class FanMatchesScreen extends ConsumerWidget {
               loading: () => const Center(child: CircularProgressIndicator()),
               error: (_, __) => EmptyNote(text: 'Eşleşmeler yüklenemedi.', action: 'Tekrar dene', onAction: () => ref.invalidate(fanMatchesProvider)),
               data: (list) => list.isEmpty
-                  ? const EmptyNote(title: 'Henüz eşleşme yok', text: 'İkiniz de tanışmak isterseniz sporcu burada görünür.')
+                  ? const EmptyNote(title: 'Henüz eşleşme yok', text: 'İkiniz de tanışmak isterseniz karşındaki burada görünür.')
                   : ListView(children: [
                       for (final u in list)
                         ListTile(

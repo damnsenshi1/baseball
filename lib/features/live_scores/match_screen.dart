@@ -25,6 +25,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
   Timer? _timer;
   bool _reveal = false;
   late EspnEvent _event = widget.event ??
+      FreeSportsApi.known(widget.id) ??
       EspnEvent(id: widget.id, name: '', shortName: '', home: '', away: '', homeScore: '', awayScore: '', status: '', live: false, league: widget.league, competition: FreeSportsApi.footballCompetitions.where((c) => c.slug == widget.league).firstOrNull?.label ?? widget.league.toUpperCase());
 
   MatchKey get _key => (sport: widget.sport, league: widget.league, id: widget.id);
@@ -50,6 +51,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
   Widget build(BuildContext context) {
     final async = ref.watch(matchSummaryProvider(_key));
     final data = async.valueOrNull ?? const <String, dynamic>{};
+    if (_event.home.isEmpty) _event = FreeSportsApi.known(widget.id) ?? _event;
     final e = _event = FreeSportsApi.latest(refreshEvent(data, _event));
     final spoiler = ref.watch(appSettingsProvider.select((s) => s.spoilerMode)) && !_reveal && (e.live || e.completed);
     final stats = parseStats(data, e, sport: widget.sport);
@@ -59,7 +61,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
       ('Olaylar', _Moments(event: e, moments: moments)),
       ('İstatistik', _Stats(event: e, stats: stats)),
       if (_soccer || lineups.isNotEmpty) ('Kadrolar', _Lineups(lineups: lineups)),
-      if (_soccer) ('Puan durumu', _Standings(league: widget.league, event: e)),
+      if (_soccer && widget.league != FreeSportsApi.extraLeague && !widget.id.startsWith('tsdb-')) ('Puan durumu', _Standings(league: widget.league, event: e)),
     ];
     Widget wait(Widget child) => async.isLoading && data.isEmpty
         ? const Center(child: CircularProgressIndicator())

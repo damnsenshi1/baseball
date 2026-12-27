@@ -2,6 +2,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:camera/camera.dart' show availableCameras;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -172,6 +173,10 @@ class QaLabService {
     QaCase('FINAL • UEFA eleme kapsamı',uefaQualifierCoverageR9),
     QaCase('FINAL • Haber kaynak politikası',newsSourcePolicyR9),
     QaCase('Canlı skor API',liveApi),
+    QaCase('1.4 Bizim takımların maçları',turkishMatches),
+    QaCase('1.4 Lig ve kupa kaynakları',competitionSources),
+    QaCase('1.4 Hikâye kamerası',storyCamera),
+    QaCase('Hazırlık: şarkı arşivi erişimi',songArchive),
   ];
 
   Future<QaResult> auth()=>guard('Oturum / Auth',()async{
@@ -1737,6 +1742,38 @@ class QaLabService {
     final j=jsonDecode(r.body); final n=j is Map<String,dynamic> && j['events'] is List?(j['events'] as List).length:0;
     return QaResult('Canlı skor API',QaStatus.pass,'ESPN erişilebilir • $n etkinlik.');
   },hint:'İnternet/API endpoint veya parse katmanı kontrol edilmeli.');
+
+  Future<QaResult> turkishMatches()=>guard('1.4 Bizim takımların maçları',()async{
+    final now=DateTime.now();
+    final extra=await FreeSportsApi.extraMatches(now,now.add(const Duration(days:60)));
+    final next=await FreeSportsApi.nextTurkish(DateTime(now.year,now.month,now.day));
+    final logos=await FreeSportsApi.turkishLogos();
+    final first=next.isEmpty?'yok':'${next.first.home} – ${next.first.away}';
+    return QaResult('1.4 Bizim takımların maçları',next.isNotEmpty&&logos.isNotEmpty?QaStatus.pass:QaStatus.warning,'Elle eklenen=${extra.length}, sıradaki=${next.length} ($first), logo=${logos.length}');
+  },hint:'extra_matches tablosu ya da maç kaynağı okunamadı.');
+
+  Future<QaResult> competitionSources()=>guard('1.4 Lig ve kupa kaynakları',()async{
+    final bad=<String>[];
+    await Future.wait([
+      for(final x in FreeSportsApi.footballCompetitions)
+        http.get(Uri.parse('https://site.api.espn.com/apis/site/v2/sports/soccer/${x.slug}/scoreboard')).timeout(const Duration(seconds:12)).then((r){if(r.statusCode!=200)bad.add('${x.label} (${r.statusCode})');},onError:(_){bad.add(x.label);}),
+    ]);
+    final cup=await FreeSportsApi.turkishCup().then((x)=>'${x.length} maç',onError:(_)=>'okunamadı');
+    return QaResult('1.4 Lig ve kupa kaynakları',bad.isEmpty?QaStatus.pass:QaStatus.warning,'Açılmayan: ${bad.isEmpty?'yok':bad.join(', ')}. Türkiye Kupası ikinci kaynak: $cup');
+  });
+
+  Future<QaResult> storyCamera()=>guard('1.4 Hikâye kamerası',()async{
+    final list=await availableCameras();
+    final cam=await Permission.camera.status,mic=await Permission.microphone.status;
+    return QaResult('1.4 Hikâye kamerası',list.isNotEmpty&&cam.isGranted&&mic.isGranted?QaStatus.pass:QaStatus.warning,'Kamera=${list.length}, kamera izni=${cam.isGranted?'var':'yok'}, mikrofon izni=${mic.isGranted?'var':'yok'}',hint:'İzin yoksa hikâye ekranını bir kez aç.');
+  });
+
+  Future<QaResult> songArchive()=>guard('Hazırlık: şarkı arşivi erişimi',()async{
+    final r=await http.get(Uri.parse('https://api.openverse.org/v1/audio/?q=rock&license_type=commercial,modification&page_size=5')).timeout(const Duration(seconds:15));
+    final j=r.statusCode==200?jsonDecode(r.body):null;
+    final list=j is Map&&j['results'] is List?j['results'] as List:const [];
+    return QaResult('Hazırlık: şarkı arşivi erişimi',list.isNotEmpty?QaStatus.pass:QaStatus.warning,'HTTP ${r.statusCode}, bulunan=${j is Map?j['result_count']:0}, ilk=${list.isEmpty?'yok':'${list.first['title']} / ${list.first['creator']} / ${list.first['license']}'}');
+  });
 
   Future<void> playNotificationTest()=>LocalNotifications.showQaTest();
 }

@@ -45,9 +45,9 @@ const storeCatalog = <StoreItemSpec>[
   StoreItemSpec(id:'gs_theme',name:'Galatasaray maç günü',type:'Takım',price:220,icon:Icons.shield_rounded,desc:'Kırmızı-sarı maç günü paketi.',sport:'Futbol',label:'GS',colors:[Color(0xffa90432),Color(0xffffb511)]),
   StoreItemSpec(id:'bjk_theme',name:'Beşiktaş maç günü',type:'Takım',price:220,icon:Icons.shield_rounded,desc:'Siyah-beyaz görünüm.',sport:'Futbol',label:'BJK',colors:[Color(0xff0a0a0a),Color(0xff777777)]),
 
-  StoreItemSpec(id:'fb_badge',name:'Lacivert-Sarı Takım Rozeti',type:'Takım Logosu',price:95,icon:Icons.shield_rounded,desc:'Profilinde ve sporcu kartında görünür.',sport:'Futbol',label:'FB',colors:[Color(0xff071a52),Color(0xffffd500)]),
-  StoreItemSpec(id:'gs_badge',name:'Kırmızı-Sarı Takım Rozeti',type:'Takım Logosu',price:95,icon:Icons.shield_rounded,desc:'Profilinde ve sporcu kartında görünür.',sport:'Futbol',label:'GS',colors:[Color(0xffa90432),Color(0xffffb511)]),
-  StoreItemSpec(id:'bjk_badge',name:'Siyah-Beyaz Takım Rozeti',type:'Takım Logosu',price:95,icon:Icons.shield_rounded,desc:'Profilinde ve sporcu kartında görünür.',sport:'Futbol',label:'BJK',colors:[Color(0xff050505),Color(0xffb8b8b8)]),
+  StoreItemSpec(id:'fb_badge',name:'Lacivert-Sarı Takım Rozeti',type:'Takım Logosu',price:95,icon:Icons.shield_rounded,desc:'Profilinde ve kartında görünür.',sport:'Futbol',label:'FB',colors:[Color(0xff071a52),Color(0xffffd500)]),
+  StoreItemSpec(id:'gs_badge',name:'Kırmızı-Sarı Takım Rozeti',type:'Takım Logosu',price:95,icon:Icons.shield_rounded,desc:'Profilinde ve kartında görünür.',sport:'Futbol',label:'GS',colors:[Color(0xffa90432),Color(0xffffb511)]),
+  StoreItemSpec(id:'bjk_badge',name:'Siyah-Beyaz Takım Rozeti',type:'Takım Logosu',price:95,icon:Icons.shield_rounded,desc:'Profilinde ve kartında görünür.',sport:'Futbol',label:'BJK',colors:[Color(0xff050505),Color(0xffb8b8b8)]),
   StoreItemSpec(id:'football_badge',name:'Futbol Kulübü Rozeti',type:'Takım Logosu',price:70,icon:Icons.sports_soccer_rounded,desc:'Kulüp bağımsız futbol rozeti. Profil kimliğine spor vurgusu ekler.',sport:'Futbol',label:'FC',colors:[Color(0xff064e3b),Color(0xff22c55e)]),
   StoreItemSpec(id:'basketball_badge',name:'Basketbol Kulübü Rozeti',type:'Takım Logosu',price:70,icon:Icons.sports_basketball_rounded,desc:'Basketbol taraftar kimliğinde kullanılabilen kulüp rozeti.',sport:'Basketbol',label:'BC',colors:[Color(0xff7c2d12),Color(0xfffb923c)]),
 

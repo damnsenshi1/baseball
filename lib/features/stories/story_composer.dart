@@ -1,25 +1,31 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:photo_manager/photo_manager.dart' show AssetEntity;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:video_player/video_player.dart';
 
 import '../../core/design/bb.dart';
 import '../../core/location/location_picker.dart';
 import '../../core/media/local_video_controller.dart';
-import '../../core/media/post_media_view.dart' show looksLikeVideoUrl;
 import '../../core/media/upload_queue.dart';
 import '../../core/media/video_prepare.dart';
 import '../../core/media/xfile_upload.dart';
 import '../../core/music/music_picker.dart';
 import '../../core/music/music_service.dart';
 import '../../core/social/people_picker.dart';
+import '../../core/system_bars.dart';
+import '../../providers/user_provider.dart';
+import '../feed/create_post_screen.dart' show CreateModeBar;
 import '../live_scores/match_card.dart' show matchFromJson, pickMatch;
 import '../live_scores/match_data.dart' show clockLabel;
 import 'stories_providers.dart';
+import 'story_camera.dart';
+import 'story_gallery.dart';
 import 'story_overlay.dart';
 
 class _Page {
@@ -27,7 +33,8 @@ class _Page {
   final XFile? file;
   final Uint8List? bytes;
   final bool video;
-  int background = 0;
+  int background = 0, filter = 0;
+  final strokes = <Map<String, dynamic>>[];
   final overlays = <StoryOverlay>[];
   MusicTrack? music;
   double scale = 1, x = 0, y = 0;
@@ -45,39 +52,30 @@ class _StoryComposerState extends ConsumerState<StoryComposerScreen> {
   int _i = 0;
   bool _finished = false;
   StoryOverlay? _dragging;
-  bool _overTrash = false;
+  bool _overTrash = false, _drawing = false, _filters = false;
+  int _pen = 0xFFFDECCD;
+  double _penWidth = .015;
 
   _Page get _page => _pages[_i];
 
-  Future<void> _add(List<XFile> files) async {
+  Future<void> _addAssets(List<AssetEntity> list) async {
     final add = <_Page>[];
-    for (final f in files) {
-      final video = (f.mimeType ?? '').startsWith('video') || looksLikeVideoUrl(f.name);
-      add.add(_Page(file: f, bytes: video ? null : await f.readAsBytes(), video: video));
+    for (final a in list) {
+      final f = await storyFileOf(a);
+      if (f != null) add.add(_Page(file: f.file, bytes: f.bytes, video: f.video));
     }
-    if (add.isEmpty || !mounted) return;
+    if (!mounted) return;
+    if (add.length < list.length) showMessage(context, 'Bazı dosyalar açılamadı.');
+    if (add.isEmpty) return;
     setState(() {
       _pages.addAll(add);
       _i = _pages.length - add.length;
     });
   }
 
-  Future<void> _gallery() async => _add(await ImagePicker().pickMultipleMedia(imageQuality: 88, maxWidth: 1440, maxHeight: 2560, limit: 10));
-
-  Future<void> _camera() async {
-    final v = await showModalBottomSheet<String>(
-      context: context,
-      builder: (s) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          ListTile(leading: const Icon(Icons.photo_camera_outlined), title: const Text('Fotoğraf çek'), onTap: () => Navigator.pop(s, 'photo')),
-          ListTile(leading: const Icon(Icons.videocam_outlined), title: const Text('Video çek'), subtitle: const Text('En fazla 60 saniye'), onTap: () => Navigator.pop(s, 'video')),
-          const SizedBox(height: 8),
-        ]),
-      ),
-    );
-    if (v == null) return;
-    final f = v == 'photo' ? await ImagePicker().pickImage(source: ImageSource.camera, imageQuality: 88, maxWidth: 1440) : await ImagePicker().pickVideo(source: ImageSource.camera, maxDuration: const Duration(seconds: 60));
-    if (f != null) await _add([f]);
+  Future<void> _gallery() async {
+    final list = await showStoryGallery(context);
+    if (list != null && mounted) await _addAssets(list);
   }
 
   Future<void> _textPage() async {
@@ -92,6 +90,7 @@ class _StoryComposerState extends ConsumerState<StoryComposerScreen> {
   void _removePage(int i) => setState(() {
         _pages.removeAt(i);
         _i = _pages.isEmpty ? 0 : _i.clamp(0, _pages.length - 1);
+        _drawing = _filters = false;
       });
 
   Future<void> _text([StoryOverlay? edit]) async {
@@ -133,29 +132,52 @@ class _StoryComposerState extends ConsumerState<StoryComposerScreen> {
     _put(StoryOverlay(kind: 'music', text: m.artist.isEmpty ? m.title : '${m.title}, ${m.artist}'));
   }
 
-  Future<void> _more() async {
+  Future<void> _stickers() async {
+    Widget tile(BuildContext s, IconData icon, String label, String value) => InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: () => Navigator.pop(s, value),
+          child: Ink(
+            decoration: BoxDecoration(color: Theme.of(s).colorScheme.surfaceContainerLow, borderRadius: BorderRadius.circular(16)),
+            child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(icon, size: 30, color: Theme.of(s).colorScheme.primary), const SizedBox(height: 8), FittedBox(child: Text(label, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)))]),
+          ),
+        );
     final v = await showModalBottomSheet<String>(
       context: context,
       builder: (s) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          ListTile(leading: const Icon(Icons.location_on_outlined), title: const Text('Konum'), onTap: () => Navigator.pop(s, 'place')),
-          ListTile(leading: const Icon(Icons.scoreboard_outlined), title: const Text('Maç skoru'), onTap: () => Navigator.pop(s, 'match')),
-          ListTile(leading: const Icon(Icons.add_photo_alternate_outlined), title: const Text('Başka fotoğraf ya da video'), onTap: () => Navigator.pop(s, 'media')),
-          const SizedBox(height: 8),
-        ]),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: GridView.count(crossAxisCount: 3, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 1.15, children: [
+            tile(s, Icons.scoreboard_outlined, 'Maç skoru', 'match'),
+            tile(s, Icons.alternate_email_rounded, 'Kişi', 'person'),
+            tile(s, Icons.location_on_outlined, 'Konum', 'place'),
+            tile(s, Icons.music_note_outlined, 'Müzik', 'music'),
+            tile(s, Icons.tag_rounded, 'Etiket', 'tag'),
+            tile(s, Icons.fitness_center_rounded, 'Antrenman', 'workout'),
+          ]),
+        ),
       ),
     );
     if (!mounted || v == null) return;
-    if (v == 'media') return _gallery();
-    if (v == 'place') {
-      final p = await showLocationPicker(context);
-      if (p != null && mounted) _put(StoryOverlay(kind: 'location', text: p.label));
-      return;
+    switch (v) {
+      case 'person':
+        await _person();
+      case 'music':
+        await _musicPick();
+      case 'workout':
+        await _workout();
+      case 'tag':
+        final t = await askText(context, title: 'Etiket', hint: 'süperlig', yes: 'Ekle', max: 30);
+        final tag = (t ?? '').replaceAll(RegExp(r'[^A-Za-z0-9_ğüşöçıİĞÜŞÖÇ]'), '');
+        if (tag.isNotEmpty && mounted) _put(StoryOverlay(kind: 'hashtag', text: '#$tag'));
+      case 'place':
+        final p = await showLocationPicker(context);
+        if (p != null && mounted) _put(StoryOverlay(kind: 'location', text: p.label));
+      case 'match':
+        final m = await pickMatch(context);
+        if (m == null || !mounted) return;
+        final e = matchFromJson(m);
+        _put(StoryOverlay(kind: 'match', text: '${e.home} – ${e.away}', data: {'sport': m['sport'], 'league': e.league, 'id': e.id, 'home': e.home, 'away': e.away, 'score': e.started ? '${e.homeScore} – ${e.awayScore}' : clockLabel(e.date)}));
     }
-    final m = await pickMatch(context);
-    if (m == null || !mounted) return;
-    final e = matchFromJson(m);
-    _put(StoryOverlay(kind: 'match', text: '${e.home} – ${e.away}', data: {'sport': m['sport'], 'league': e.league, 'id': e.id, 'home': e.home, 'away': e.away, 'score': e.live || e.completed ? '${e.homeScore} – ${e.awayScore}' : clockLabel(e.date)}));
   }
 
   /// Ekran hemen kapanır; her sayfa sırayla arka planda paylaşılır.
@@ -193,7 +215,12 @@ class _StoryComposerState extends ConsumerState<StoryComposerScreen> {
               musicLabel: p.music?.title ?? '',
               audioUrl: p.music?.audioUrl ?? '',
               audioTitle: p.music?.title ?? '',
-              editorOverlays: [if (p.file == null) {'kind': 'background', 'color': p.background}, for (final o in p.overlays) o.toJson()],
+              editorOverlays: [
+                if (p.file == null) {'kind': 'background', 'color': p.background},
+                if (p.filter > 0) {'kind': 'filter', 'color': p.filter},
+                if (p.strokes.isNotEmpty) {'kind': 'draw', 'strokes': p.strokes},
+                for (final o in p.overlays) o.toJson(),
+              ],
               mediaScale: p.scale,
               mediaX: p.x,
               mediaY: p.y,
@@ -230,57 +257,47 @@ class _StoryComposerState extends ConsumerState<StoryComposerScreen> {
         onPopInvokedWithResult: (did, _) {
           if (!did) _exit();
         },
-        child: Theme(
-          data: appTheme(Brightness.dark),
-          child: Scaffold(
-            backgroundColor: Palet.nightDeep,
-            resizeToAvoidBottomInset: false,
-            body: SafeArea(child: _pages.isEmpty ? _startView() : _editor()),
+        child: AnnotatedRegion<SystemUiOverlayStyle>(
+          value: systemBars(Brightness.dark),
+          child: Theme(
+            data: appTheme(Brightness.dark),
+            child: Scaffold(
+              backgroundColor: Colors.black,
+              resizeToAvoidBottomInset: false,
+              body: SafeArea(
+                child: _pages.isEmpty
+                    ? StoryCamera(
+                        onClose: _exit,
+                        onText: _textPage,
+                        onFile: (f, {required video}) async {
+                          final bytes = video ? null : await f.readAsBytes();
+                          if (!mounted) return;
+                          setState(() {
+                            _pages.add(_Page(file: f, bytes: bytes, video: video));
+                            _i = _pages.length - 1;
+                          });
+                        },
+                        onAssets: _addAssets,
+                        onMode: (i) => context.pushReplacement(CreateModeBar.routes[i]),
+                      )
+                    : _editor(),
+              ),
+            ),
           ),
         ),
       );
 
-  Widget _startView() {
-    Widget choice(IconData icon, String title, String text, VoidCallback tap) => Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: Material(
-            color: Palet.nightCard,
-            borderRadius: BorderRadius.circular(18),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: tap,
-              child: Padding(
-                padding: const EdgeInsets.all(18),
-                child: Row(children: [
-                  Icon(icon, size: 34, color: Palet.cream),
-                  const SizedBox(width: 18),
-                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(title, style: display(24, color: Palet.nightText)), Text(text, style: const TextStyle(fontSize: 15, color: Palet.nightMuted))])),
-                ]),
-              ),
-            ),
-          ),
-        );
-    return Column(children: [
-      Row(children: [
-        IconButton(tooltip: 'Kapat', onPressed: _exit, icon: const Icon(Icons.close_rounded, size: 28)),
-        Text('Hikâye ekle', style: display(28, color: Palet.nightText)),
-      ]),
-      Expanded(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: Column(children: [
-              choice(Icons.photo_library_outlined, 'Galeri', 'Fotoğraf ve video, en fazla 10', _gallery),
-              choice(Icons.photo_camera_outlined, 'Kamera', 'Şimdi çek', _camera),
-              choice(Icons.title_rounded, 'Yazı', 'Renkli zemin üzerine yaz', _textPage),
-              const SizedBox(height: 8),
-              const Text('Hikâyen 24 saat sonra kaybolur, arşivinde kalır.', textAlign: TextAlign.center, style: TextStyle(color: Palet.nightMuted, fontSize: 15)),
-            ]),
-          ),
+  Widget _tool(IconData icon, String tip, VoidCallback tap, {bool on = false, String label = ''}) => IconButton(
+        tooltip: tip,
+        onPressed: tap,
+        icon: Container(
+          width: 44,
+          height: 44,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(color: on ? Palet.cream : const Color(0x73000000), shape: BoxShape.circle),
+          child: label.isEmpty ? Icon(icon, color: on ? Palet.navy : Colors.white, size: 25) : Text(label, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700)),
         ),
-      ),
-    ]);
-  }
+      );
 
   Widget _editor() {
     final p = _page;
@@ -290,11 +307,12 @@ class _StoryComposerState extends ConsumerState<StoryComposerScreen> {
           child: AspectRatio(
             aspectRatio: 9 / 16,
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(22),
               child: LayoutBuilder(builder: (context, box) {
                 final size = box.biggest;
                 return Stack(fit: StackFit.expand, children: [
                   KeyedSubtree(key: ObjectKey(p), child: _media(p, size)),
+                  if (p.strokes.isNotEmpty) IgnorePointer(child: CustomPaint(painter: StoryDrawing(p.strokes))),
                   for (final o in p.overlays)
                     PlacedOverlay(
                       overlay: o,
@@ -317,22 +335,33 @@ class _StoryComposerState extends ConsumerState<StoryComposerScreen> {
                         onTap: o.kind == 'text' ? () => _text(o) : null,
                       ),
                     ),
-                  Positioned(
-                    left: 6,
-                    top: 6,
-                    child: IconButton(tooltip: 'Kapat', onPressed: _exit, icon: CircleAvatar(radius: 21, backgroundColor: Colors.black.withValues(alpha: .55), child: const Icon(Icons.close_rounded, color: Colors.white))),
-                  ),
-                  if (p.file == null)
-                    Positioned(
-                      right: 6,
-                      top: 6,
-                      child: IconButton(
-                        tooltip: 'Zemin rengi',
-                        onPressed: () => setState(() => p.background = (p.background + 1) % storyBackgrounds.length),
-                        icon: CircleAvatar(radius: 21, backgroundColor: Colors.white, child: CircleAvatar(radius: 17, backgroundColor: storyBackgrounds[(p.background + 1) % storyBackgrounds.length])),
+                  if (_drawing) _pad(p, size),
+                  if (_dragging == null) ...[
+                    Positioned(left: 6, top: 6, child: _tool(_drawing ? Icons.undo_rounded : Icons.close_rounded, _drawing ? 'Son çizgiyi geri al' : 'Kapat', _drawing ? () => setState(() => p.strokes.isEmpty ? null : p.strokes.removeLast()) : _back)),
+                    if (_drawing)
+                      Positioned(right: 8, top: 8, child: FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(0, 42)), onPressed: () => setState(() => _drawing = false), child: const Text('Tamam')))
+                    else
+                      Positioned(
+                        right: 6,
+                        top: 6,
+                        child: Column(children: [
+                          _tool(Icons.title_rounded, 'Yazı ekle', _text, label: 'Aa'),
+                          _tool(Icons.emoji_emotions_outlined, 'Çıkartma ekle', _stickers),
+                          _tool(Icons.music_note_rounded, 'Müzik ekle', _musicPick, on: p.music != null),
+                          _tool(Icons.draw_outlined, 'Çiz', () => setState(() => (_drawing = true, _filters = false))),
+                          if (p.file == null)
+                            IconButton(
+                              tooltip: 'Zemin rengi',
+                              onPressed: () => setState(() => p.background = (p.background + 1) % storyBackgrounds.length),
+                              icon: CircleAvatar(radius: 21, backgroundColor: Colors.white, child: CircleAvatar(radius: 17, backgroundColor: storyBackgrounds[(p.background + 1) % storyBackgrounds.length])),
+                            )
+                          else
+                            _tool(Icons.auto_awesome_rounded, 'Görünüm', () => setState(() => _filters = !_filters), on: _filters || p.filter > 0),
+                        ]),
                       ),
-                    ),
-                  if (_dragging != null)
+                    if (_drawing) Positioned(left: 0, right: 0, bottom: 10, child: _pens()),
+                    if (_filters && !_drawing) Positioned(left: 0, right: 0, bottom: 10, child: _filterStrip(p)),
+                  ] else
                     Align(
                       alignment: const Alignment(0, .93),
                       child: IgnorePointer(child: CircleAvatar(radius: _overTrash ? 30 : 24, backgroundColor: _overTrash ? Palet.red : Colors.black54, child: const Icon(Icons.delete_outline_rounded, color: Colors.white))),
@@ -343,63 +372,146 @@ class _StoryComposerState extends ConsumerState<StoryComposerScreen> {
           ),
         ),
       ),
-      if (_pages.length > 1)
-        SizedBox(
-          height: 58,
-          child: ListView.builder(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-            itemCount: _pages.length,
-            itemBuilder: (_, i) {
-              final x = _pages[i];
-              return Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: GestureDetector(
-                  onTap: () => setState(() => _i = i),
-                  onLongPress: () => _removePage(i),
-                  child: Container(
-                    width: 38,
-                    decoration: BoxDecoration(
-                      color: storyBackgrounds[x.background],
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: i == _i ? Palet.cream : Colors.white30, width: i == _i ? 2.5 : 1),
-                      image: x.bytes == null ? null : DecorationImage(image: ResizeImage(MemoryImage(x.bytes!), width: 120), fit: BoxFit.cover),
-                    ),
-                    child: x.video ? const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 20) : null,
+      SizedBox(
+        height: 60,
+        child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.fromLTRB(12, 9, 12, 0), children: [
+          for (final (i, x) in _pages.indexed)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: GestureDetector(
+                onTap: () => setState(() => (_i = i, _drawing = false)),
+                onLongPress: () => _removePage(i),
+                child: Container(
+                  width: 38,
+                  decoration: BoxDecoration(
+                    color: storyBackgrounds[x.background],
+                    borderRadius: BorderRadius.circular(9),
+                    border: Border.all(color: i == _i ? Palet.cream : Colors.white30, width: i == _i ? 2.5 : 1),
+                    image: x.bytes == null ? null : DecorationImage(image: ResizeImage(MemoryImage(x.bytes!), width: 120), fit: BoxFit.cover),
                   ),
+                  child: x.video ? const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 20) : null,
                 ),
-              );
-            },
-          ),
-        ),
-      Row(children: [
-        for (final (icon, label, tap) in [
-          (Icons.title_rounded, 'Yazı', () => _text()),
-          (Icons.alternate_email_rounded, 'Kişi', _person),
-          (Icons.monitor_heart_outlined, 'Antrenman', _workout),
-          (Icons.music_note_outlined, 'Müzik', _musicPick),
-          (Icons.add_circle_outline_rounded, 'Daha çok', _more),
-        ])
-          Expanded(
-            child: InkWell(
-              onTap: tap,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 2),
-                child: Column(children: [Icon(icon, color: Palet.nightText, size: 25), const SizedBox(height: 3), FittedBox(child: Text(label, style: const TextStyle(color: Palet.nightText, fontSize: 14, fontWeight: FontWeight.w600)))]),
               ),
             ),
-          ),
-      ]),
+          if (_pages.length < 10)
+            Semantics(
+              button: true,
+              label: 'Başka fotoğraf ya da video ekle',
+              child: GestureDetector(onTap: _gallery, child: Container(width: 38, decoration: BoxDecoration(borderRadius: BorderRadius.circular(9), border: Border.all(color: Colors.white38)), child: const Icon(Icons.add_rounded, color: Colors.white))),
+            ),
+        ]),
+      ),
       Padding(
-        padding: const EdgeInsets.fromLTRB(12, 2, 12, 10),
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
         child: Row(children: [
-          Expanded(child: OutlinedButton(style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8)), onPressed: () => _share(close: true), child: const FittedBox(child: Text('Yakın arkadaşlar')))),
-          const SizedBox(width: 10),
-          Expanded(child: FilledButton(style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8)), onPressed: () => _share(close: false), child: const FittedBox(child: Text('Hikâyene ekle')))),
+          Expanded(child: _to(Avatar(name: _myName, url: ref.watch(userProfileProvider).avatarUrl, size: 28), 'Hikâyen', () => _share(close: false))),
+          const SizedBox(width: 8),
+          Expanded(child: _to(const CircleAvatar(radius: 14, backgroundColor: Color(0xFF1F7A3D), child: Icon(Icons.star_rounded, size: 18, color: Colors.white)), 'Yakın arkadaşlar', () => _share(close: true))),
+          const SizedBox(width: 8),
+          Semantics(
+            button: true,
+            label: 'Hikâyende paylaş',
+            child: Material(color: Palet.cream, shape: const CircleBorder(), clipBehavior: Clip.antiAlias, child: InkWell(onTap: () => _share(close: false), child: const SizedBox.square(dimension: 50, child: Icon(Icons.arrow_forward_rounded, color: Palet.navy, size: 27)))),
+          ),
         ]),
       ),
     ]);
   }
+
+  String get _myName {
+    final me = ref.read(userProfileProvider);
+    return me.displayName.isEmpty ? me.username : me.displayName;
+  }
+
+  /// Tek sayfada kapat, kameraya döner.
+  Future<void> _back() async {
+    final p = _page;
+    final touched = p.overlays.isNotEmpty || p.strokes.isNotEmpty;
+    if (_pages.length > 1 || touched && !await askConfirm(context, title: 'Bu sayfa silinsin mi?', yes: 'Sil', danger: true)) {
+      if (_pages.length > 1) await _exit();
+      return;
+    }
+    if (mounted) _removePage(_i);
+  }
+
+  Widget _to(Widget icon, String label, VoidCallback tap) => Material(
+        color: const Color(0xFF1C2733),
+        borderRadius: BorderRadius.circular(25),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: tap,
+          child: SizedBox(
+            height: 50,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [icon, const SizedBox(width: 7), Flexible(child: FittedBox(child: Text(label, style: const TextStyle(color: Colors.white, fontSize: 15.5, fontWeight: FontWeight.w600))))]),
+            ),
+          ),
+        ),
+      );
+
+  Widget _pad(_Page p, Size size) {
+    void add(Offset o) {
+      final list = p.strokes.last['p'] as List<double>;
+      final x = double.parse((o.dx / size.width).toStringAsFixed(4)), y = double.parse((o.dy / size.height).toStringAsFixed(4));
+      if (list.length > 600 || list.length >= 2 && (list[list.length - 2] - x).abs() + (list.last - y).abs() < .006) return;
+      setState(() => list.addAll([x, y]));
+    }
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onPanStart: (d) {
+        if (p.strokes.length >= 40) return;
+        p.strokes.add({'c': _pen, 'w': _penWidth, 'p': <double>[]});
+        add(d.localPosition);
+      },
+      onPanUpdate: (d) => p.strokes.isEmpty ? null : add(d.localPosition),
+    );
+  }
+
+  Widget _pens() => Column(mainAxisSize: MainAxisSize.min, children: [
+        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          for (final w in const [.008, .015, .032])
+            IconButton(
+              tooltip: 'Kalem kalınlığı',
+              onPressed: () => setState(() => _penWidth = w),
+              icon: Container(width: 40, height: 40, alignment: Alignment.center, decoration: BoxDecoration(shape: BoxShape.circle, color: _penWidth == w ? Colors.white : const Color(0x73000000)), child: CircleAvatar(radius: 3 + w * 300, backgroundColor: _penWidth == w ? Palet.navy : Colors.white)),
+            ),
+        ]),
+        FittedBox(
+          child: Row(children: [
+            for (final x in _TextEditorState._colors)
+              GestureDetector(
+                onTap: () => setState(() => _pen = x),
+                child: Padding(padding: const EdgeInsets.all(6), child: CircleAvatar(radius: 17, backgroundColor: x == _pen ? Colors.white : Colors.white38, child: CircleAvatar(radius: x == _pen ? 13 : 15, backgroundColor: Color(x)))),
+              ),
+          ]),
+        ),
+      ]);
+
+  Widget _filterStrip(_Page p) => SizedBox(
+        height: 96,
+        child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 12), children: [
+          for (final (i, f) in storyFilters.indexed)
+            GestureDetector(
+              onTap: () => setState(() => p.filter = i),
+              child: Padding(
+                padding: const EdgeInsets.only(right: 10),
+                child: Column(children: [
+                  Container(
+                    width: 62,
+                    height: 62,
+                    clipBehavior: Clip.antiAlias,
+                    decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: i == p.filter ? Palet.cream : Colors.white54, width: i == p.filter ? 3 : 1)),
+                    child: storyFiltered(i, p.bytes == null ? const ColoredBox(color: Color(0xFF2E7D4F), child: Icon(Icons.play_arrow_rounded, color: Colors.white)) : Image.memory(p.bytes!, fit: BoxFit.cover, cacheWidth: 160)),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(f.$1, style: const TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w600, shadows: [Shadow(blurRadius: 6)])),
+                ]),
+              ),
+            ),
+        ]),
+      );
 
   Widget _media(_Page p, Size size) {
     if (p.file == null) return GestureDetector(onTap: _text, child: ColoredBox(color: storyBackgrounds[p.background]));
@@ -411,7 +523,7 @@ class _StoryComposerState extends ConsumerState<StoryComposerScreen> {
         onChanged: () => setState(() {}),
         child: Transform.translate(
           offset: Offset(p.x * size.width, p.y * size.height),
-          child: Transform.scale(scale: p.scale, child: p.video ? _LocalVideo(file: p.file!) : Image.memory(p.bytes!, fit: BoxFit.cover, gaplessPlayback: true)),
+          child: Transform.scale(scale: p.scale, child: storyFiltered(p.filter, p.video ? _LocalVideo(file: p.file!) : Image.memory(p.bytes!, fit: BoxFit.cover, gaplessPlayback: true))),
         ),
       ),
     );

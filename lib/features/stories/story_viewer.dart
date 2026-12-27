@@ -411,11 +411,11 @@ class _PersonStoriesState extends ConsumerState<_PersonStories> with SingleTicke
               offset: Offset(s.mediaX * box.maxWidth, s.mediaY * box.maxHeight),
               child: Transform.scale(
                 scale: s.mediaScale,
-                child: s.isVideo
+                child: storyFiltered((s.editorOverlays.where((o) => o['kind'] == 'filter').firstOrNull?['color'] as num? ?? 0).toInt(), s.isVideo
                     ? (v == null
                         ? Center(child: _failed ? const Text('Video açılamadı.', style: TextStyle(color: Colors.white)) : const CircularProgressIndicator(color: Colors.white70))
                         : FittedBox(fit: BoxFit.cover, clipBehavior: Clip.hardEdge, child: SizedBox(width: v.value.size.width, height: v.value.size.height, child: VideoPlayer(v))))
-                    : CachedNetworkImage(imageUrl: s.imageUrl, fit: BoxFit.cover, placeholder: (_, __) => const Center(child: CircularProgressIndicator(color: Colors.white70)), errorWidget: (_, __, ___) => const Center(child: Text('Fotoğraf açılamadı.', style: TextStyle(color: Colors.white)))),
+                    : CachedNetworkImage(imageUrl: s.imageUrl, fit: BoxFit.cover, placeholder: (_, __) => const Center(child: CircularProgressIndicator(color: Colors.white70)), errorWidget: (_, __, ___) => const Center(child: Text('Fotoğraf açılamadı.', style: TextStyle(color: Colors.white))))),
               ),
             ),
           ),
@@ -437,6 +437,8 @@ class _PersonStoriesState extends ConsumerState<_PersonStories> with SingleTicke
               ),
             ),
         ]),
+        for (final o in s.editorOverlays)
+          if (o['kind'] == 'draw' && o['strokes'] is List) IgnorePointer(child: CustomPaint(painter: StoryDrawing([for (final x in o['strokes'] as List) if (x is Map) Map<String, dynamic>.from(x)]))),
         for (final o in s.editorOverlays.map(StoryOverlay.from))
           if (o.kind != 'background' && o.text.isNotEmpty || o.data.isNotEmpty)
             PlacedOverlay(

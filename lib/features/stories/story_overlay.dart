@@ -6,7 +6,7 @@ import '../../core/design/bb.dart';
 class StoryOverlay {
   StoryOverlay({required this.kind, required this.text, this.data = const {}, this.x = .5, this.y = .5, this.scale = 1, this.rotation = 0, this.color = 0xFFFFFFFF, this.filled = false});
 
-  /// text, mention, workout, location, music, match, hashtag
+  /// text, mention, workout, location, music, match, hashtag, draw
   final String kind;
   String text;
   Map<String, dynamic> data;
@@ -30,6 +30,51 @@ class StoryOverlay {
   }
 
   Map<String, dynamic> toJson() => {'kind': kind, 'text': text, if (data.isNotEmpty) 'data': data, 'x': x, 'y': y, 'scale': scale, 'rotation': rotation, 'color': color, 'filled': filled};
+}
+
+/// Hazır görünümler. Sıra değişmez; hikâyede numarası saklanır.
+const storyFilters = <(String, List<double>?)>[
+  ('Doğal', null),
+  ('Stadyum', [1.18, 0, 0, 0, -14, 0, 1.14, 0, 0, -12, 0, 0, 1.24, 0, -6, 0, 0, 0, 1, 0]),
+  ('Akşam', [1.16, .08, 0, 0, 8, .02, 1.02, 0, 0, 0, 0, 0, .84, 0, -4, 0, 0, 0, 1, 0]),
+  ('Serin', [.9, 0, .04, 0, 0, 0, 1.02, .04, 0, 2, .02, .06, 1.16, 0, 8, 0, 0, 0, 1, 0]),
+  ('Siyah beyaz', [.33, .59, .11, 0, 0, .33, .59, .11, 0, 0, .33, .59, .11, 0, 0, 0, 0, 0, 1, 0]),
+  ('Eski', [.62, .42, .12, 0, 8, .3, .66, .12, 0, 4, .22, .34, .48, 0, 0, 0, 0, 0, 1, 0]),
+  ('Canlı', [1.36, -.18, -.06, 0, 0, -.1, 1.3, -.08, 0, 0, -.08, -.16, 1.36, 0, 0, 0, 0, 0, 1, 0]),
+];
+
+Widget storyFiltered(int filter, Widget child) {
+  final m = storyFilters[filter.clamp(0, storyFilters.length - 1)].$2;
+  return m == null ? child : ColorFiltered(colorFilter: ColorFilter.matrix(m), child: child);
+}
+
+/// Parmakla çizim. Noktalar 0–1 arası, kalınlık tuval genişliğinin oranıdır.
+class StoryDrawing extends CustomPainter {
+  const StoryDrawing(this.strokes);
+  final List<Map<String, dynamic>> strokes;
+  @override
+  void paint(Canvas canvas, Size size) {
+    for (final s in strokes) {
+      final p = [for (final v in s['p'] as List? ?? const []) (v as num).toDouble()];
+      if (p.length < 2) continue;
+      final paint = Paint()
+        ..color = Color((s['c'] as num?)?.toInt() ?? 0xFFFFFFFF)
+        ..strokeWidth = ((s['w'] as num?)?.toDouble() ?? .015) * size.width
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..style = PaintingStyle.stroke;
+      final path = Path()..moveTo(p[0] * size.width, p[1] * size.height);
+      if (p.length == 2) path.lineTo(p[0] * size.width + .1, p[1] * size.height);
+      for (var i = 2; i + 3 < p.length; i += 2) {
+        path.quadraticBezierTo(p[i] * size.width, p[i + 1] * size.height, (p[i] + p[i + 2]) / 2 * size.width, (p[i + 1] + p[i + 3]) / 2 * size.height);
+      }
+      if (p.length >= 4) path.lineTo(p[p.length - 2] * size.width, p[p.length - 1] * size.height);
+      canvas.drawPath(path, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(StoryDrawing old) => true;
 }
 
 const storyBackgrounds = [Palet.navy, Palet.cream, Color(0xFF8E1F18), Color(0xFF1F5B3A), Color(0xFF14181F), Color(0xFFE9EEF3)];

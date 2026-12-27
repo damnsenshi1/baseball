@@ -260,7 +260,7 @@ class PostsRepository {
     int n(String k) => (meta[k] as num?)?.toInt() ?? 0;
     final username = s(profile['username']);
     final name = s(profile['display_name']);
-    final author = name.isNotEmpty ? name : (username.isNotEmpty ? username : 'BASEBALL sporcusu');
+    final author = name.isNotEmpty ? name : (username.isNotEmpty ? username : 'BASEBALL üyesi');
     final created = DateTime.tryParse(s(post['created_at']));
     final media = s(post['media_url']);
     final all = [for (final u in (post['media_urls'] as List?) ?? const []) u.toString()];

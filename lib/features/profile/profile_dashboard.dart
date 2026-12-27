@@ -40,7 +40,7 @@ final pendingFollowRequestsProvider = FutureProvider<List<Map<String, dynamic>>>
   return ref.read(socialRepositoryProvider).pendingFollowRequests();
 });
 
-typedef _Person = ({Map<String, dynamic>? profile, ProfileStats stats, Follow follow, bool asked});
+typedef _Person = ({Map<String, dynamic>? profile, ProfileStats stats, Follow follow, bool asked, String team});
 
 final _personProvider = FutureProvider.autoDispose.family<_Person, String>((ref, id) async {
   ref.watch(authScopeProvider);
@@ -51,10 +51,11 @@ final _personProvider = FutureProvider.autoDispose.family<_Person, String>((ref,
     social.getStats(id),
     mine ? Future.value('none') : social.followState(id),
     mine ? Future.value(false) : social.hasIncomingFollowRequest(id),
+    mine ? Future.value('') : Supabase.instance.client.from('user_favorite_teams').select('team').eq('user_id', id).order('created_at', ascending: true).limit(1).then((x) => '${x.firstOrNull?['team'] ?? ''}', onError: (_) => ''),
   ]);
   final follow = switch (r[2]) { 'following' => Follow.following, 'requested' => Follow.requested, _ => Follow.none };
   if (!mine) ref.read(followsProvider.notifier).set(id, follow);
-  return (profile: r[0] as Map<String, dynamic>?, stats: r[1]! as ProfileStats, follow: follow, asked: r[3]! as bool);
+  return (profile: r[0] as Map<String, dynamic>?, stats: r[1]! as ProfileStats, follow: follow, asked: r[3]! as bool, team: r[4]! as String);
 });
 
 /// Alt menüdeki kendi profilin.
@@ -104,7 +105,7 @@ class ProfileView extends ConsumerWidget {
     final avatar = pick(me?.avatarUrl, s('avatar_url')), cover = pick(me?.coverUrl, s('cover_url'));
     final card = [
       (label: 'Spor', value: pick(me?.mainSport, s('main_sport'))),
-      (label: 'Mevki', value: pick(me?.position, s('position'))),
+      (label: 'Takım', value: pick(me?.favoriteTeams.firstOrNull, data.team)),
       (label: 'Şehir', value: pick(me?.city, s('city'))),
     ].where((x) => x.value.isNotEmpty).toList();
     final badge = storeItemById(s('team_badge'));
@@ -177,7 +178,8 @@ class ProfileView extends ConsumerWidget {
                     Positioned(
                       left: 16,
                       bottom: 0,
-                      child: Container(
+                      child: Stack(children: [
+                        Container(
                         padding: const EdgeInsets.all(4),
                         decoration: BoxDecoration(shape: BoxShape.circle, color: c.surface),
                         child: Container(
@@ -193,6 +195,19 @@ class ProfileView extends ConsumerWidget {
                           ),
                         ),
                       ),
+                        if (_mine)
+                          Positioned(
+                            right: 0,
+                            bottom: 0,
+                            child: IconButton(
+                              tooltip: 'Hikâye ekle',
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+                              onPressed: () => context.push('/story/create'),
+                              icon: Container(width: 34, height: 34, decoration: BoxDecoration(color: c.primary, shape: BoxShape.circle, border: Border.all(color: c.surface, width: 3)), child: Icon(Icons.add_rounded, size: 22, color: c.onPrimary)),
+                            ),
+                          ),
+                      ]),
                     ),
                     Positioned(
                       right: 16,
@@ -221,7 +236,7 @@ class ProfileView extends ConsumerWidget {
                     if (bio.isNotEmpty)
                       RichBody(bio, collapsedLines: 4)
                     else if (_mine)
-                      GestureDetector(onTap: () => context.push('/profile-edit'), child: Text('Kendini ve spor hayatını kısaca anlat.', style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: c.onSurfaceVariant))),
+                      GestureDetector(onTap: () => context.push('/profile-edit'), child: Text('Kendini kısaca anlat.', style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: c.onSurfaceVariant))),
                     if (data.asked) _RequestBox(userId: userId, onDone: refresh),
                     if (_mine) const _Requests(),
                     const SizedBox(height: 14),
@@ -248,7 +263,7 @@ class ProfileView extends ConsumerWidget {
                         ),
                       )
                     else if (_mine)
-                      SizedBox(width: double.infinity, child: OutlinedButton(onPressed: () => context.push('/profile-edit'), child: const Text('Sporunu ve mevkini ekle'))),
+                      SizedBox(width: double.infinity, child: OutlinedButton(onPressed: () => context.push('/profile-edit'), child: const Text('En sevdiğin sporu ekle'))),
                     const SizedBox(height: 14),
                     Row(children: [
                       _Stat(stats.posts, 'Gönderi', null),
@@ -504,7 +519,6 @@ class _Highlights extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final list = ref.watch(highlightsProvider).valueOrNull ?? const <Map<String, dynamic>>[];
-    if (list.isEmpty) return const SizedBox.shrink();
     final me = ref.watch(userProfileProvider);
     final c = Theme.of(context).colorScheme;
     Future<void> open(Map<String, dynamic> h) async {
@@ -534,6 +548,7 @@ class _Highlights extends ConsumerWidget {
     return SizedBox(
       height: 104,
       child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.only(top: 12), children: [
+        item('Hikâye ekle', DecoratedBox(decoration: BoxDecoration(color: c.primary, shape: BoxShape.circle), child: SizedBox.expand(child: Icon(Icons.add_a_photo_outlined, color: c.onPrimary))), () => context.push('/story/create')),
         for (final h in list)
           item(
             '${h['title']}',
@@ -542,7 +557,7 @@ class _Highlights extends ConsumerWidget {
                 : CachedNetworkImage(imageUrl: '${h['cover_url'] ?? h['preview_url']}', fit: BoxFit.cover, memCacheWidth: 200, errorWidget: (_, __, ___) => const Icon(Icons.auto_awesome_outlined)),
             () => open(h),
           ),
-        item('Yeni', const Icon(Icons.add_rounded, size: 28), () => context.push('/highlights')),
+        item('Öne çıkar', const Icon(Icons.add_rounded, size: 28), () => context.push('/highlights')),
       ]),
     );
   }

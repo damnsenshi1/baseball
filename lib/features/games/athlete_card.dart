@@ -46,7 +46,7 @@ class AthleteCardScreen extends ConsumerWidget {
     final facts = [('Spor', me.mainSport), ('Mevki', me.position), ('Şehir', me.city), ('Takım', me.favoriteTeams.take(2).join(', '))].where((x) => x.$2.isNotEmpty);
     Widget number(int v, String l) => Expanded(child: Column(children: [Text(compactCount(v), style: display(30, color: Palet.navy)), Text(l, style: const TextStyle(fontSize: 14, color: Palet.navy))]));
     return Scaffold(
-      appBar: const PageHeader(title: 'Sporcu kartım'),
+      appBar: const PageHeader(title: 'BASEBALL kartım'),
       body: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 28), children: [
         RepaintBoundary(
           key: _key,
@@ -92,7 +92,7 @@ class AthleteCardScreen extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: 18),
-        FilledButton(onPressed: () => _shareImage(context, _key, 'BASEBALL sporcu kartım: @${me.username}\n$appDownloadUrl'), child: const Text('Kartımı paylaş')),
+        FilledButton(onPressed: () => _shareImage(context, _key, 'BASEBALL kartım: @${me.username}\n$appDownloadUrl'), child: const Text('Kartımı paylaş')),
         const SizedBox(height: 10),
         SettingRow('Rozet', value: badge?.name ?? 'Seç', onTap: () => context.push('/store')),
         SettingRow('Koleksiyon kartı', value: card?.name ?? 'Seç', onTap: () => context.push('/store')),
@@ -258,7 +258,7 @@ class _ReferralState extends State<ReferralScreen> {
                   ]),
                 ),
                 const SizedBox(height: 14),
-                FilledButton(onPressed: () => Share.share('Sporcuların buluştuğu BASEBALL’a gel. Davet kodum: $code\n$appDownloadUrl'), child: const Text('Daveti gönder')),
+                FilledButton(onPressed: () => Share.share('Sporseverlerin buluştuğu BASEBALL’a gel. Davet kodum: $code\n$appDownloadUrl'), child: const Text('Daveti gönder')),
                 TextButton(
                   onPressed: () {
                     Clipboard.setData(ClipboardData(text: code));
