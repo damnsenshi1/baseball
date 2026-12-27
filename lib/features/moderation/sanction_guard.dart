@@ -57,7 +57,7 @@ class SanctionGuard {
     final action = (sanction['action'] ?? '').toString().toLowerCase();
     final reason = (sanction['reason'] ?? '').toString().trim();
     final end = DateTime.tryParse((sanction['ends_at'] ?? '').toString());
-    final until = end == null ? '' : ' • ${end.toLocal()} tarihine kadar';
+    final until = end == null ? '' : ' (${end.toLocal().day}.${end.toLocal().month}.${end.toLocal().year} tarihine kadar)';
 
     final label = switch (action) {
       'mute' => 'Hesabın geçici olarak susturuldu',
@@ -66,7 +66,7 @@ class SanctionGuard {
       _ => 'Bu işlem şu anda kullanılamıyor',
     };
     throw SanctionWriteException(
-      '$label$until${reason.isEmpty ? '' : ' • Sebep: $reason'}',
+      '$label$until${reason.isEmpty ? '' : '. Neden: $reason'}',
       action: action,
     );
   }

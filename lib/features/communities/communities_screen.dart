@@ -2,6 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:go_router/go_router.dart';
+
+import '../../core/design/bb.dart';
+import '../../core/social/share_sheet.dart' show appDownloadUrl;
+import '../auth/data/account_switcher.dart';
 import '../moderation/sanction_guard.dart';
 
 class CommunityRepository {
@@ -11,34 +15,26 @@ class CommunityRepository {
   Future<List<Map<String,dynamic>>> list() async {
     final rows = await c.from('communities').select('id,name,slug,description,sport,team,created_by,created_at,is_hidden,is_private,avatar_url,cover_url').order('created_at', ascending:false).limit(100);
     final out = List<Map<String,dynamic>>.from(rows);
-    final creatorIds = out.map((x) => x['created_by']?.toString() ?? '').where((x) => x.isNotEmpty).toSet().toList();
-    final creatorRows = creatorIds.isEmpty ? const <dynamic>[] : await c.from('profiles').select('id,display_name,username,avatar_url').inFilter('id', creatorIds);
-    final creators = {for (final p in creatorRows) p['id'].toString(): Map<String,dynamic>.from(p)};
+    if (out.isEmpty) return out;
+    final ids = [for (final x in out) x['id']];
+    final (counts, mine) = await (
+      c.rpc('community_counts', params: {'p_ids': ids}).then((r) => {for (final m in r as List) '${m['community_id']}': m['members']}).catchError((_) => <String, dynamic>{}),
+      c.from('community_members').select('community_id,role,status').eq('user_id', uid).inFilter('community_id', ids),
+    ).wait;
+    final me = {for (final m in mine) '${m['community_id']}': m};
     for (final x in out) {
-      try {
-        final members = await c.from('community_members').select('user_id,role,status').eq('community_id',x['id']);
-        final memberList = members.cast<Map<String, dynamic>>();
-        x['members_count']=memberList.where((m)=>m['status']=='active').length;
-        final mine=memberList.where((m)=>m['user_id']==uid).toList();
-        x['my_role']=mine.isEmpty?'':(mine.first['role']??'member').toString();
-        x['my_status']=mine.isEmpty?'':(mine.first['status']??'').toString();
-        final creator=creators[x['created_by']?.toString()] ?? const <String,dynamic>{};
-        x['creator_name']=(creator['display_name']??creator['username']??'BASEBALL kullanıcısı').toString();
-      } catch (_) { x['members_count']=0; x['my_role']=''; x['my_status']=''; }
+      x['members_count'] = counts['${x['id']}'] ?? 0;
+      x['my_role'] = '${me['${x['id']}']?['role'] ?? ''}';
+      x['my_status'] = '${me['${x['id']}']?['status'] ?? ''}';
     }
     return out;
   }
 
-  Future<void> create({required String name,required String slug,required String description,required String sport,required bool isPrivate,required bool hidden}) async {
+  Future<String> create({required String name,required String slug,required String description,required String sport,required bool isPrivate,required bool hidden}) async {
     if(uid.isEmpty) {
       throw Exception('Oturum bulunamadı.');
     }
-    try {
-      await c.rpc('create_community_safe', params:{'p_name':name,'p_slug':slug,'p_description':description,'p_sport':sport,'p_is_private':isPrivate,'p_is_hidden':hidden});
-    } catch (_) {
-      final row=await c.from('communities').insert({'name':name,'slug':slug,'description':description,'sport':sport,'created_by':uid,'is_private':isPrivate,'is_hidden':hidden}).select('id').single();
-      await c.from('community_members').upsert({'community_id':row['id'],'user_id':uid,'role':'owner','status':'active'},onConflict:'community_id,user_id');
-    }
+    return '${await c.rpc('create_community_safe', params: {'p_name': name, 'p_slug': slug, 'p_description': description, 'p_sport': sport, 'p_is_private': isPrivate, 'p_is_hidden': hidden})}';
   }
 
   Future<void> join(Map<String,dynamic> x) async {
@@ -105,258 +101,178 @@ class CommunityRepository {
   Future<void> declineInvite(String id)async{await c.rpc('decline_community_invite',params:{'p_invite':id});}
 }
 final communityRepositoryProvider=Provider((ref)=>CommunityRepository());
-final communitiesProvider=FutureProvider<List<Map<String,dynamic>>>((ref)=>ref.read(communityRepositoryProvider).list());
-final communityInvitesProvider=FutureProvider<List<Map<String,dynamic>>>((ref)=>ref.read(communityRepositoryProvider).incomingInvites());
+final communitiesProvider=FutureProvider<List<Map<String,dynamic>>>((ref){ref.watch(authScopeProvider);return ref.read(communityRepositoryProvider).list();});
+final communityInvitesProvider=FutureProvider<List<Map<String,dynamic>>>((ref){ref.watch(authScopeProvider);return ref.read(communityRepositoryProvider).incomingInvites();});
 
-class CommunitiesScreen extends ConsumerStatefulWidget{const CommunitiesScreen({super.key});@override ConsumerState<CommunitiesScreen> createState()=>_CommunitiesState();}
-class _CommunitiesState extends ConsumerState<CommunitiesScreen>{String q='';
- @override
- Widget build(BuildContext context) {
-   final data = ref.watch(communitiesProvider);
-   final width = MediaQuery.sizeOf(context).width;
-   final cols = width > 1150 ? 3 : width > 720 ? 2 : 1;
 
-   return Scaffold(
-     appBar: AppBar(
-       title: const Text('Topluluklar', style: TextStyle(fontWeight: FontWeight.w900)),
-       actions: [
-         Consumer(builder:(context,rr,_){
-           final invites=rr.watch(communityInvitesProvider);
-           final count=invites.valueOrNull?.length??0;
-           return Badge(isLabelVisible:count>0,label:Text('$count'),child:IconButton(tooltip:'Davetler',onPressed:()=>_invites(context),icon:const Icon(Icons.mark_email_unread_outlined)));
-         }),
-         FilledButton.icon(
-           onPressed: () => _create(context),
-           icon: const Icon(Icons.add_rounded),
-           label: const Text('Topluluk kur'),
-         ),
-         const SizedBox(width: 12),
-       ],
-     ),
-     body: RefreshIndicator(
-       onRefresh: () async { ref.invalidate(communitiesProvider); },
-       child: CustomScrollView(
-         slivers: [
-           SliverToBoxAdapter(
-             child: Padding(
-               padding: const EdgeInsets.fromLTRB(18, 10, 18, 12),
-               child: Container(
-                 padding: const EdgeInsets.all(22),
-                 decoration: BoxDecoration(
-                   gradient: LinearGradient(colors: [Theme.of(context).colorScheme.primary.withValues(alpha: .18), Theme.of(context).colorScheme.tertiary.withValues(alpha: .06)]),
-                   borderRadius: BorderRadius.circular(26),
-                   border: Border.all(color: Theme.of(context).colorScheme.outlineVariant.withValues(alpha: .72)),
-                 ),
-                 child: Column(
-                   crossAxisAlignment: CrossAxisAlignment.start,
-                   children: [
-                     const Text('Kendi tribününü kur.', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900)),
-                     const SizedBox(height: 6),
-                     const Text('Açık veya özel topluluk kur; üyeleri ve tartışmaları yönet.'),
-                     const SizedBox(height: 16),
-                     TextField(
-                       onChanged: (v) => setState(() => q = v),
-                       decoration: const InputDecoration(
-                         prefixIcon: Icon(Icons.search_rounded),
-                         hintText: 'Topluluk, spor veya @kısa ad ara…',
-                       ),
-                     ),
-                   ],
-                 ),
-               ),
-             ),
-           ),
-           ...data.when<List<Widget>>(
-             loading: () => const [
-               SliverFillRemaining(child: Center(child: CircularProgressIndicator())),
-             ],
-             error: (e, _) => [
-               SliverFillRemaining(child: Center(child: Text('Topluluklar yüklenemedi: $e'))),
-             ],
-             data: (all) {
-               final query = q.trim().toLowerCase();
-               final items = all.where((x) {
-                 final search = '${x['name']} ${x['slug']} ${x['sport']}'.toLowerCase();
-                 return query.isEmpty || search.contains(query);
-               }).toList();
+const communitySports = ['Genel', 'Futbol', 'Basketbol', 'Voleybol', 'Beyzbol', 'Tenis', 'Koşu ve atletizm', 'Yüzme', 'Bisiklet', 'Fitness', 'Dövüş sporları', 'Motor sporları', 'E-spor', 'Diğer'];
 
-               if (items.isEmpty) {
-                 return const [
-                   SliverFillRemaining(
-                     child: Center(child: Text('Henüz topluluk yok. İlk topluluğu sen kur.')),
-                   ),
-                 ];
-               }
-
-               return [
-                 SliverPadding(
-                   padding: const EdgeInsets.all(18),
-                   sliver: SliverGrid.builder(
-                     gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                       crossAxisCount: cols,
-                       crossAxisSpacing: 12,
-                       mainAxisSpacing: 12,
-                       mainAxisExtent: 210,
-                     ),
-                     itemCount: items.length,
-                     itemBuilder: (_, i) => _CommunityCard(
-                       x: items[i],
-                       refresh: () => ref.invalidate(communitiesProvider),
-                     ),
-                   ),
-                 ),
-               ];
-             },
-           ),
-         ],
-       ),
-     ),
-   );
- }
-
- Future<void> _invites(BuildContext context) async {
-   await showModalBottomSheet<void>(context:context,isScrollControlled:true,showDragHandle:true,builder:(sheet)=>Consumer(builder:(context,rr,_){
-     final data=rr.watch(communityInvitesProvider);
-     return SafeArea(child:SizedBox(height:MediaQuery.sizeOf(sheet).height*.65,child:data.when(loading:()=>const Center(child:CircularProgressIndicator()),error:(e,_)=>Center(child:Text('Davetler yüklenemedi: $e')),data:(items)=>items.isEmpty?const Center(child:Text('Bekleyen topluluk davetin yok.')):ListView.separated(padding:const EdgeInsets.all(14),itemCount:items.length,separatorBuilder:(_,__)=>const SizedBox(height:8),itemBuilder:(_,i){
-       final x=items[i],community=(x['community'] as Map?)??const{},inviter=(x['inviter'] as Map?)??const{},avatar=(community['avatar_url']??'').toString();
-       return Card(
-         child: ListTile(
-           leading: CircleAvatar(
-             backgroundImage: avatar.isEmpty ? null : NetworkImage(avatar),
-             child: avatar.isEmpty ? const Icon(Icons.groups_outlined) : null,
-           ),
-           title: Text(
-             (community['name'] ?? 'Topluluk').toString(),
-             style: const TextStyle(fontWeight: FontWeight.w900),
-           ),
-           subtitle: Text(
-             '${(inviter['display_name'] ?? inviter['username'] ?? 'Bir kullanıcı')} seni davet etti.',
-           ),
-           trailing: Wrap(
-             spacing: 6,
-             children: [
-               IconButton.filledTonal(
-                 tooltip: 'Reddet',
-                 onPressed: () async {
-                   await rr.read(communityRepositoryProvider).declineInvite(x['id'].toString());
-                   rr.invalidate(communityInvitesProvider);
-                 },
-                 icon: const Icon(Icons.close_rounded),
-               ),
-               FilledButton(
-                 onPressed: () async {
-                   await rr.read(communityRepositoryProvider).acceptInvite(x['id'].toString());
-                   rr.invalidate(communityInvitesProvider);
-                   rr.invalidate(communitiesProvider);
-                   if (sheet.mounted) {
-                     Navigator.pop(sheet);
-                   }
-                   if (context.mounted) context.push('/communities/${x['community_id']}');
-                 },
-                 child: const Text('Kabul'),
-               ),
-             ],
-           ),
-         ),
-       );
-     }))));
-   }));
- }
-
- Future<void> _create(BuildContext context) async {
-   final name = TextEditingController();
-   final slug = TextEditingController();
-   final desc = TextEditingController();
-   String sport = 'Futbol';
-   bool priv = false;
-   bool hidden = false;
-   try {
-     final ok = await showDialog<bool>(
-       context: context,
-       builder: (dialog) => StatefulBuilder(
-         builder: (dialog, setDialogState) => AlertDialog(
-           title: const Text('Yeni topluluk'),
-           content: SizedBox(
-             width: 520,
-             child: SingleChildScrollView(
-               child: Column(
-                 mainAxisSize: MainAxisSize.min,
-                 children: [
-                   TextField(controller: name, decoration: const InputDecoration(labelText: 'Topluluk adı', prefixIcon: Icon(Icons.groups_rounded))),
-                   const SizedBox(height: 10),
-                   TextField(controller: slug, decoration: const InputDecoration(labelText: 'Kısa ad', prefixText: '@', hintText: 'ornek-tribun')),
-                   const SizedBox(height: 10),
-                   TextField(controller: desc, minLines: 3, maxLines: 5, decoration: const InputDecoration(labelText: 'Açıklama')),
-                   const SizedBox(height: 10),
-                   DropdownButtonFormField<String>(
-                     initialValue: sport,
-                     items: ['Futbol','Basketbol','Voleybol','F1','Tenis','Baseball','E-Spor','Fitness & Bodybuilding','Dövüş Sporları','UFC / MMA','Kick Boks','Motor Sporları','Ralli / WRC','Motocross','Olimpiyatlar','Bilardo','Golf','Yüzme','Atletizm','Bisiklet','Spor Anime & Manga','Genel']
-                         .map((item) => DropdownMenuItem(value: item, child: Text(item)))
-                         .toList(),
-                     onChanged: (value) => setDialogState(() => sport = value ?? sport),
-                     decoration: const InputDecoration(labelText: 'Kategori'),
-                   ),
-                   SwitchListTile(
-                     contentPadding: EdgeInsets.zero,
-                     value: priv,
-                     onChanged: (value) => setDialogState(() => priv = value),
-                     title: const Text('Özel topluluk'),
-                     subtitle: const Text('Katılım yönetici onayı ister.'),
-                   ),
-                   SwitchListTile(
-                     contentPadding: EdgeInsets.zero,
-                     value: hidden,
-                     onChanged: priv ? (value) => setDialogState(() => hidden = value) : null,
-                     title: const Text('Keşfette gizle'),
-                     subtitle: const Text('Özel topluluğu yalnız üyeler/kurucu görür.'),
-                   ),
-                 ],
-               ),
-             ),
-           ),
-           actions: [
-             TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Vazgeç')),
-             FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Topluluğu kur')),
-           ],
-         ),
-       ),
-     );
-     if (ok != true || !context.mounted) {
-       return;
-     }
-     final cleanName = name.text.trim();
-     if (cleanName.length < 3) {
-       ScaffoldMessenger.of(context).showSnackBar(
-         const SnackBar(content: Text('Topluluk adı en az 3 karakter olmalı.')),
-       );
-       return;
-     }
-     final cleanSlug = (slug.text.trim().isEmpty ? cleanName : slug.text)
-         .toLowerCase()
-         .replaceAll(RegExp(r'[^a-z0-9çğıöşü]+'), '-')
-         .replaceAll(RegExp(r'^-|-$'), '');
-     try {
-       await ref.read(communityRepositoryProvider).create(
-         name: cleanName,
-         slug: cleanSlug,
-         description: desc.text.trim(),
-         sport: sport,
-         isPrivate: priv,
-         hidden: hidden,
-       );
-       ref.invalidate(communitiesProvider);
-     } catch (e) {
-       if (context.mounted) {
-         ScaffoldMessenger.of(context).showSnackBar(
-           SnackBar(content: Text('Topluluk oluşturulamadı: $e')),
-         );
-       }
-     }
-   } finally {
-     name.dispose();
-     slug.dispose();
-     desc.dispose();
-   }
- }
+class CommunitiesScreen extends ConsumerStatefulWidget {
+  const CommunitiesScreen({super.key});
+  @override
+  ConsumerState<CommunitiesScreen> createState() => _CommunitiesState();
 }
-class _CommunityCard extends ConsumerWidget{const _CommunityCard({required this.x,required this.refresh});final Map<String,dynamic>x;final VoidCallback refresh;@override Widget build(BuildContext context,WidgetRef ref){final repo=ref.read(communityRepositoryProvider),owner=x['created_by']==repo.uid,joined=(x['my_status']??'')=='active',pending=(x['my_status']??'')=='pending',private=x['is_private']==true;return Card(clipBehavior:Clip.antiAlias,child:InkWell(onTap:()=>context.push('/communities/${x['id']}'),child:Padding(padding:const EdgeInsets.all(17),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Row(children:[CircleAvatar(radius:25,backgroundImage:(x['avatar_url']??'').toString().isEmpty?null:NetworkImage((x['avatar_url']??'').toString()),child:(x['avatar_url']??'').toString().isEmpty?Icon(private?Icons.lock_rounded:Icons.groups_rounded):null),const SizedBox(width:10),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text((x['name']??'Topluluk').toString(),maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontWeight:FontWeight.w900,fontSize:17)),Text('@${x['slug']} • ${x['sport']}',style:Theme.of(context).textTheme.bodySmall),Text('Kurucu: ${x['creator_name']??'—'}',maxLines:1,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.labelSmall)])),if(owner)PopupMenuButton<String>(onSelected:(v)async{if(v=='delete'){await repo.delete(x['id'].toString());refresh();}},itemBuilder:(_)=>const[PopupMenuItem(value:'delete',child:Text('Topluluğu sil'))])]),const SizedBox(height:12),Text((x['description']??'').toString().isEmpty?'İlk tartışmayı başlat.':x['description'],maxLines:2,overflow:TextOverflow.ellipsis),const Spacer(),Row(children:[Icon(private?Icons.lock_outline:Icons.public,size:16),const SizedBox(width:5),Text(private?'Özel':'Herkese açık'),const SizedBox(width:10),const Icon(Icons.people_outline,size:16),const SizedBox(width:4),Text('${x['members_count']??0}'),const Spacer(),if(owner)const Chip(label:Text('KURUCU'))else if(pending)const Chip(avatar:Icon(Icons.schedule_rounded,size:16),label:Text('İSTEK GÖNDERİLDİ'))else if(joined)OutlinedButton(onPressed:()async{await repo.leave(x['id'].toString());refresh();},child:const Text('Ayrıl'))else FilledButton.tonal(onPressed:()async{await repo.join(x);refresh();if(context.mounted&&private)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Katılım isteğin gönderildi.')));},child:Text(private?'Katılım iste':'Katıl'))])]))));}}
+
+class _CommunitiesState extends ConsumerState<CommunitiesScreen> {
+  String _q = '';
+  final _busy = <String>{};
+
+  Future<void> _run(String id, Future<void> Function() job, [String done = '']) async {
+    if (!_busy.add(id)) return;
+    setState(() {});
+    try {
+      await job();
+      if (mounted && done.isNotEmpty) showMessage(context, done);
+    } catch (_) {
+      if (mounted) showMessage(context, 'İşlem tamamlanamadı. Bağlantını kontrol et.');
+    }
+    ref.invalidate(communitiesProvider);
+    ref.invalidate(communityInvitesProvider);
+    if (mounted) setState(() => _busy.remove(id));
+  }
+
+  Future<void> _create() async {
+    final id = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => const _CreateCommunity()));
+    if (id == null || id.isEmpty) return;
+    ref.invalidate(communitiesProvider);
+    if (mounted) context.push('/communities/$id');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final repo = ref.read(communityRepositoryProvider);
+    final invites = ref.watch(communityInvitesProvider).valueOrNull ?? const <Map<String, dynamic>>[];
+    return Scaffold(
+      appBar: PageHeader(title: 'Topluluklar', actions: [IconButton(tooltip: 'Topluluk kur', onPressed: _create, icon: const Icon(Icons.add_rounded, size: 28))]),
+      body: ref.watch(communitiesProvider).when(
+            skipLoadingOnReload: true,
+            skipLoadingOnRefresh: true,
+            loading: () => const Center(child: CircularProgressIndicator()),
+            error: (_, __) => EmptyNote(text: 'Topluluklar yüklenemedi.', action: 'Tekrar dene', onAction: () => ref.invalidate(communitiesProvider)),
+            data: (all) {
+              bool joined(Map<String, dynamic> x) => x['my_status'] == 'active' || x['created_by'] == repo.uid;
+              final q = _q.toLowerCase();
+              final list = [for (final x in all) if (q.isEmpty || '${x['name']} ${x['slug']} ${x['sport']}'.toLowerCase().contains(q)) x];
+              final mine = [for (final x in list) if (joined(x)) x], other = [for (final x in list) if (!joined(x)) x];
+              return RefreshIndicator(
+                onRefresh: () async {
+                  ref.invalidate(communitiesProvider);
+                  ref.invalidate(communityInvitesProvider);
+                },
+                child: ListView(padding: const EdgeInsets.only(bottom: 28), children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                    child: TextField(textInputAction: TextInputAction.search, decoration: const InputDecoration(hintText: 'Topluluk ya da spor ara', prefixIcon: Icon(Icons.search_rounded)), onChanged: (v) => setState(() => _q = v.trim())),
+                  ),
+                  if (invites.isNotEmpty) const SectionTitle('Davetlerin'),
+                  for (final i in invites) _invite(i, repo),
+                  if (mine.isNotEmpty) const SectionTitle('Toplulukların'),
+                  for (final x in mine) _tile(x),
+                  if (other.isNotEmpty) const SectionTitle('Katılabileceklerin'),
+                  for (final x in other) _tile(x, join: () => _run('${x['id']}', () => repo.join(x), x['is_private'] == true ? 'Katılma isteğin gönderildi.' : '${x['name']} topluluğuna katıldın.')),
+                  if (list.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 60),
+                      child: q.isNotEmpty ? const EmptyNote(text: 'Bu adda bir topluluk yok.') : EmptyNote(title: 'İlk topluluğu sen kur', text: 'Takımını, kulübünü ya da antrenman grubunu bir araya getir.', action: 'Topluluk kur', onAction: _create),
+                    ),
+                ]),
+              );
+            },
+          ),
+    );
+  }
+
+  Widget _tile(Map<String, dynamic> x, {VoidCallback? join}) {
+    final private = x['is_private'] == true, waiting = x['my_status'] == 'pending';
+    return ListTile(
+      minTileHeight: 76,
+      leading: Avatar(name: '${x['name']}', url: '${x['avatar_url'] ?? ''}', size: 52),
+      title: Row(children: [Flexible(child: Text('${x['name']}', maxLines: 1, overflow: TextOverflow.ellipsis)), if (private) const Padding(padding: EdgeInsets.only(left: 6), child: Icon(Icons.lock_outline_rounded, size: 17, semanticLabel: 'Özel'))]),
+      subtitle: Text('${x['sport'] ?? 'Genel'}, ${x['members_count']} üye', maxLines: 1, overflow: TextOverflow.ellipsis),
+      trailing: join == null
+          ? const Icon(Icons.chevron_right_rounded)
+          : waiting
+              ? const Text('İstek gitti', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600))
+              : FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(0, 40), padding: const EdgeInsets.symmetric(horizontal: 18)), onPressed: _busy.contains('${x['id']}') ? null : join, child: Text(private ? 'İste' : 'Katıl')),
+      onTap: () => context.push('/communities/${x['id']}').then((_) => ref.invalidate(communitiesProvider)),
+    );
+  }
+
+  Widget _invite(Map<String, dynamic> x, CommunityRepository repo) {
+    final c = x['community'] is Map ? x['community'] as Map : const {}, p = x['inviter'] is Map ? x['inviter'] as Map : const {};
+    final id = '${x['id']}', who = '${p['display_name'] ?? p['username'] ?? 'Bir sporcu'}';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+      child: Column(children: [
+        Row(children: [
+          Avatar(name: '${c['name'] ?? 'T'}', url: '${c['avatar_url'] ?? ''}', size: 48),
+          const SizedBox(width: 14),
+          Expanded(child: Text.rich(TextSpan(children: [TextSpan(text: who, style: const TextStyle(fontWeight: FontWeight.w700)), const TextSpan(text: ' seni '), TextSpan(text: '${c['name'] ?? 'bir topluluğa'}', style: const TextStyle(fontWeight: FontWeight.w700)), const TextSpan(text: ' topluluğuna çağırıyor')]), style: Theme.of(context).textTheme.bodyLarge)),
+        ]),
+        const SizedBox(height: 10),
+        Row(children: [
+          Expanded(child: OutlinedButton(onPressed: _busy.contains(id) ? null : () => _run(id, () => repo.declineInvite(id)), child: const Text('Geri çevir'))),
+          const SizedBox(width: 10),
+          Expanded(child: FilledButton(onPressed: _busy.contains(id) ? null : () => _run(id, () => repo.acceptInvite(id), 'Topluluğa katıldın.'), child: const Text('Katıl'))),
+        ]),
+      ]),
+    );
+  }
+}
+
+class _CreateCommunity extends ConsumerStatefulWidget {
+  const _CreateCommunity();
+  @override
+  ConsumerState<_CreateCommunity> createState() => _CreateState();
+}
+
+class _CreateState extends ConsumerState<_CreateCommunity> {
+  final _name = TextEditingController(), _about = TextEditingController();
+  String _sport = communitySports.first;
+  bool _private = false, _hidden = false, _busy = false;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _about.dispose();
+    super.dispose();
+  }
+
+  static String slugOf(String name) {
+    const tr = {'ç': 'c', 'ğ': 'g', 'ı': 'i', 'ö': 'o', 'ş': 's', 'ü': 'u', 'â': 'a', 'î': 'i'};
+    final s = name.replaceAll('I', 'ı').replaceAll('İ', 'i').toLowerCase().split('').map((x) => tr[x] ?? x).join();
+    return s.replaceAll(RegExp(r'[^a-z0-9]+'), '-').replaceAll(RegExp(r'^-|-$'), '');
+  }
+
+  Future<void> _save() async {
+    final name = _name.text.trim();
+    if (name.length < 3) return showMessage(context, 'Topluluk adı en az 3 harf olmalı.');
+    setState(() => _busy = true);
+    try {
+      final slug = '${slugOf(name)}-${DateTime.now().millisecondsSinceEpoch.toRadixString(36).substring(4)}';
+      final id = await ref.read(communityRepositoryProvider).create(name: name, slug: slug, description: _about.text.trim(), sport: _sport, isPrivate: _private, hidden: _private && _hidden);
+      if (mounted) Navigator.pop(context, id);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      showMessage(context, 'Topluluk kurulamadı. Bağlantını kontrol edip tekrar dene.');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: PageHeader(title: 'Topluluk kur', close: true, actions: [TextButton(onPressed: _busy ? null : _save, child: const Text('Kur'))]),
+        body: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 28), children: [
+          TextField(controller: _name, maxLength: 60, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Adı', counterText: '')),
+          const SizedBox(height: 14),
+          TextField(controller: _about, minLines: 3, maxLines: 6, maxLength: 400, textCapitalization: TextCapitalization.sentences, decoration: const InputDecoration(hintText: 'Kimler için, ne konuşulur?')),
+          const SectionTitle('Spor', padding: EdgeInsets.fromLTRB(0, 14, 0, 10)),
+          Wrap(spacing: 8, runSpacing: 8, children: [for (final s in communitySports) ChoiceChip(label: Text(s), selected: s == _sport, onSelected: (_) => setState(() => _sport = s))]),
+          const SizedBox(height: 16),
+          SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Özel topluluk'), subtitle: const Text('Katılmak isteyenleri sen onaylarsın.'), value: _private, onChanged: (v) => setState(() => _private = v)),
+          if (_private) SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Listede gösterme'), subtitle: const Text('Yalnızca davet ettiklerin bulabilir.'), value: _hidden, onChanged: (v) => setState(() => _hidden = v)),
+        ]),
+      );
+}
+
+String communityLink(String id, String name) => '$name topluluğuna katıl: baseball://community/$id\nUygulamayı indir: $appDownloadUrl';

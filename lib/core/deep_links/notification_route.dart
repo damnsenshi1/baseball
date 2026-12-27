@@ -5,36 +5,19 @@ class NotificationRoute {
     final explicit = (data['route'] ?? '').toString().trim();
     if (explicit.startsWith('/')) return explicit;
 
-    final type = (data['type'] ?? data['notification_type'] ?? '')
-        .toString()
-        .toLowerCase();
-    final peer = (data['peer_id'] ?? data['sender_id'] ?? data['actor_id'] ?? '')
-        .toString()
-        .trim();
-    final post = (data['post_id'] ?? data['content_id'] ?? '').toString().trim();
-    final community = (data['community_id'] ?? '').toString().trim();
-    final room = (data['room_id'] ?? data['match_room_id'] ?? '').toString().trim();
-    final user = (data['user_id'] ?? data['actor_id'] ?? '').toString().trim();
-
-    if ((type == 'dm' || type.contains('message')) && peer.isNotEmpty) {
-      return '/messages/$peer';
-    }
-    if (community.isNotEmpty) return '/communities/$community';
-    if (room.isNotEmpty) return '/match-room/$room';
+    String v(String k) => '${data[k] ?? ''}'.trim();
+    final type = v('type').toLowerCase(), actor = v('actor_id'), post = v('post_id');
+    if (type == 'dm') return v('peer_id').isEmpty ? '/messages' : '/messages/${v('peer_id')}';
+    if (type == 'app_update') return '/settings';
+    if (const {'sanction', 'warning', 'moderation', 'moderation_reply'}.contains(type)) return '/support-center';
+    if (type == 'collab_invite') return '/collaborations';
+    if (type.startsWith('community')) return '/communities';
+    if (type == 'fan_match') return '/fan-matches';
+    if (type == 'follow_request' || type == 'story_like') return '/notifications';
+    if (type == 'following_reel' && post.isNotEmpty) return '/reels?post=$post';
     if (post.isNotEmpty) return '/post/$post';
-    if (type.contains('follow') && user.isNotEmpty) return '/user/$user';
-    if (type == 'fan_match') return '/fan-match';
-    if (type.contains('match') ||
-        type.contains('goal') ||
-        type.contains('kickoff') ||
-        type.contains('halftime') ||
-        type.contains('half_time') ||
-        type.contains('red_card') ||
-        type.contains('redcard') ||
-        type.contains('final')) {
-      return '/live-scores';
-    }
-    if (type == 'app_update' || type.contains('update')) return '/settings';
+    if (type.contains('follow') && actor.isNotEmpty) return '/user/$actor';
+    if (const ['match', 'goal', 'kickoff', 'halftime', 'red_card'].any(type.contains)) return '/live-scores';
     return '/notifications';
   }
 

@@ -62,29 +62,8 @@ class FanMatchRepository {
     return (rows as List).map((e)=>(e[column]??'').toString()).where((e)=>e.isNotEmpty).toList();
   }
 
-  Future<bool> react(String target, bool liked) async {
-    await _c.from('fan_match_actions').upsert({
-      'user_id': uid,
-      'target_user_id': target,
-      'action': liked ? 'like' : 'pass',
-    }, onConflict: 'user_id,target_user_id');
-    if (!liked) return false;
-    final reciprocal = await _c
-        .from('fan_match_actions')
-        .select('id')
-        .eq('user_id', target)
-        .eq('target_user_id', uid)
-        .eq('action', 'like')
-        .maybeSingle();
-    if (reciprocal == null) return false;
-    final ids = [uid, target]..sort();
-    await _c.from('fan_matches').upsert({
-      'user_a': ids[0],
-      'user_b': ids[1],
-    }, onConflict: 'user_a,user_b');
-    try{await _c.from('notifications').insert({'user_id':target,'actor_id':uid,'type':'fan_match','message':'seninle Fan Match oldu'});}catch(_){}
-    return true;
-  }
+  /// İki taraf da istediyse true.
+  Future<bool> react(String target, bool liked) async => await _c.rpc('fan_match_react', params: {'p_target': target, 'p_like': liked}) == true;
 
   Future<List<FanMatchCandidate>> matches() async {
     final rows = await _c

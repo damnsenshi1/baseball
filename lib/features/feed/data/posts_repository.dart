@@ -398,7 +398,6 @@ class PostsRepository {
           try {
             await _client.from('post_mentions').upsert([for(final p in people){'post_id':postId,'user_id':p['id'],'mentioned_by':user.id}],onConflict:'post_id,user_id');
           } catch (_) {}
-          var delivered=false;
           try {
             await _client.rpc('send_mention_notifications',params:{
               'p_usernames':mentions.toList(),
@@ -406,14 +405,7 @@ class PostsRepository {
               'p_post_id':postId,
               'p_message':mediaType=='video'?'seni bir videoda etiketledi':'seni bir gönderide etiketledi',
             });
-            delivered=true;
           } catch (_) {}
-          if(!delivered){
-            for(final p in people){
-              final target=p['id'].toString();if(target==user.id)continue;
-              try{await _client.from('notifications').insert({'user_id':target,'actor_id':user.id,'type':'mention','post_id':postId,'message':'seni bir gönderide etiketledi','is_read':false});}catch(_){}
-            }
-          }
         }
       }catch(_){}
     }
@@ -428,18 +420,6 @@ class PostsRepository {
       if(!invited){
         try {
           await _client.from('post_collaborators').upsert({'post_id':postId,'user_id':collaborator,'invited_by':user.id,'status':'pending'},onConflict:'post_id,user_id');
-          try {
-            await _client.from('notifications').insert({
-              'user_id': collaborator,
-              'actor_id': user.id,
-              'type': 'collab_invite',
-              'post_id': postId,
-              'message': 'seni ortak gönderiye davet etti',
-              'is_read': false,
-            });
-          } catch (e) {
-            QaDiagnostics.record(e, kind: 'collab_notification', context: 'Post Composer');
-          }
         } catch (e) {
           // Gönderi DB'ye yazıldıktan sonra collab yardımcı katmanı patlarsa
           // kullanıcıya "gönderi başarısız" gösterip aynı postu tekrar

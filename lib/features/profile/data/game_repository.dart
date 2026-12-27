@@ -38,11 +38,12 @@ class GameRepository {
     'Galatasaray' || 'gs_theme' => 'gs_theme',
     'Beşiktaş' || 'bjk_theme' => 'bjk_theme',
     'Fan Pulse' || 'pulse_bg' => 'pulse_bg',
+    'Enerji Dalgası' => 'pulse_bg',
     _ => raw.trim().isEmpty ? 'night_stand' : raw.trim(),
   };
 
   static String normalizeFrame(String raw) => switch (raw.trim()) {
-    'Klasik' || 'classic' => 'classic',
+    'Klasik' || 'classic' || 'default' => 'classic',
     'Streak' || 'streak_frame' => 'streak_frame',
     'Şampiyon' || 'Şampiyon Çerçeve' || 'champ_frame' => 'champ_frame',
     'Ateş Serisi' || 'fire_frame' => 'fire_frame',
@@ -55,15 +56,15 @@ class GameRepository {
 
   static String themeLabel(String raw) => switch (normalizeTheme(raw)) {
     'stadium_lights' => 'Saha Işıkları',
-    'fb_theme' => 'Fenerbahçe Matchday',
-    'gs_theme' => 'Galatasaray Matchday',
-    'bjk_theme' => 'Beşiktaş Matchday',
-    'pulse_bg' => 'Fan Pulse',
+    'fb_theme' => 'Fenerbahçe maç günü',
+    'gs_theme' => 'Galatasaray maç günü',
+    'bjk_theme' => 'Beşiktaş maç günü',
+    'pulse_bg' => 'Enerji Dalgası',
     _ => 'Gece Tribünü',
   };
 
   static String frameLabel(String raw) => switch (normalizeFrame(raw)) {
-    'streak_frame' => 'Streak',
+    'streak_frame' => 'Seri',
     'champ_frame' => 'Şampiyon',
     'fire_frame' => 'Ateş Serisi',
     'fb_frame' => 'Lacivert-Sarı',
@@ -167,7 +168,7 @@ class GameRepository {
       await _c.rpc('purchase_store_item', params: {'item_id': resolvedId});
       return;
     }
-    throw Exception('Mağaza backend RPC eksik. supabase/FINAL_V24_5_BACKEND.sql dosyasını Supabase SQL Editor’de bir kez çalıştır.');
+    throw Exception('Mağaza şu an kapalı.');
   }
 
   Future<List<String>> inventory() async {

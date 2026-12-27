@@ -1,3 +1,5 @@
+import 'dart:ui' show Color;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -23,7 +25,7 @@ class LocalNotifications {
 
   static Future<void> init() async {
     if (kIsWeb || _ready) return;
-    const android = AndroidInitializationSettings('@mipmap/ic_launcher');
+    const android = AndroidInitializationSettings('@drawable/ic_stat_baseball');
     const ios = DarwinInitializationSettings();
     await _plugin.initialize(
       settings: const InitializationSettings(android: android, iOS: ios),
@@ -31,6 +33,10 @@ class LocalNotifications {
         final data = NotificationRoute.decode(response.payload);
         if (data.isNotEmpty) _tapHandler?.call(data);
       },
+    );
+    // Telefon bildirimi de bu kanaldan gelir; kanal önceden yoksa Android sessiz kanala düşürür.
+    await _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()?.createNotificationChannel(
+      const AndroidNotificationChannel('baseball_general', 'Bildirimler', description: 'Mesaj, etkileşim ve maç bildirimleri', importance: Importance.high),
     );
     _ready = true;
   }
@@ -114,8 +120,9 @@ class LocalNotifications {
       notificationDetails: NotificationDetails(
         android: AndroidNotificationDetails(
           'baseball_general',
-          'BASEBALL Bildirimleri',
-          channelDescription: 'Etkileşim, mesaj ve maç bildirimleri',
+          'Bildirimler',
+          channelDescription: 'Mesaj, etkileşim ve maç bildirimleri',
+          color: const Color(0xFF00264C),
           importance: Importance.high,
           priority: Priority.high,
           groupKey: groupKey,

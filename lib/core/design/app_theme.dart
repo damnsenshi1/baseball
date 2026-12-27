@@ -119,6 +119,7 @@ ThemeData appTheme(Brightness brightness, {bool black = false}) {
   return base.copyWith(
     scaffoldBackgroundColor: c.surface,
     canvasColor: c.surface,
+    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
     splashFactory: InkSparkle.splashFactory,
     textTheme: t.copyWith(
       headlineLarge: display(34, color: c.onSurface),
@@ -198,7 +199,7 @@ ThemeData appTheme(Brightness brightness, {bool black = false}) {
         textStyle: button.copyWith(fontSize: 15),
       ),
     ),
-    iconButtonTheme: IconButtonThemeData(style: IconButton.styleFrom(minimumSize: const Size(44, 44), foregroundColor: c.onSurface)),
+    iconButtonTheme: IconButtonThemeData(style: IconButton.styleFrom(minimumSize: const Size(44, 44))),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: dark ? c.surfaceContainerLow : Colors.white,
@@ -237,13 +238,14 @@ ThemeData appTheme(Brightness brightness, {bool black = false}) {
       backgroundColor: c.surface,
       selectedColor: c.primary,
       disabledColor: c.surfaceContainerLow,
-      labelStyle: b(15, FontWeight.w600),
+      labelStyle: b(15, FontWeight.w600).copyWith(color: WidgetStateColor.resolveWith((s) => s.contains(WidgetState.selected) ? c.onPrimary : c.onSurface)),
+      iconTheme: IconThemeData(size: 18, color: c.onSurfaceVariant),
       secondaryLabelStyle: b(15, FontWeight.w700, c.onPrimary),
       checkmarkColor: c.onPrimary,
       showCheckmark: false,
       side: BorderSide(color: c.outlineVariant, width: 1.5),
       shape: const StadiumBorder(),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
     ),
     segmentedButtonTheme: SegmentedButtonThemeData(
       style: ButtonStyle(

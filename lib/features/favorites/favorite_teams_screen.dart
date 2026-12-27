@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../core/design/bb.dart';
 
 import '../../providers/user_provider.dart';
 import '../../services/sports_apis.dart';
@@ -124,22 +125,14 @@ class _FavoriteTeamsScreenState extends ConsumerState<FavoriteTeamsScreen> {
     try {
       await ref.read(userProfileProvider.notifier).setTeamFavorite(team.name, enabled);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(enabled
-                ? '${team.name} favorilerine eklendi. Maç filtresi ve bildirimlerde kullanılacak.'
-                : '${team.name} favorilerinden çıkarıldı.'),
-          ),
-        );
+        showMessage(context, enabled ? '${team.name} favorilerinde. Maçlarını sana haber vereceğiz.' : '${team.name} favorilerinden çıktı.');
       }
     } catch (_) {
       // İlk yazma başarılı ikinci yazma başarısız olsa bile kullanıcı profili
       // yeniden yüklenerek ekrandaki durum DB ile aynı hale getirilir.
       await ref.read(userProfileProvider.notifier).load();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Favori takım kaydedilemedi. Bağlantını kontrol edip tekrar dene.')),
-        );
+        showMessage(context, 'Kaydedilemedi. Bağlantını kontrol edip tekrar dene.');
       }
     } finally {
       if (mounted) setState(() => _pending.remove(key));
@@ -148,7 +141,6 @@ class _FavoriteTeamsScreenState extends ConsumerState<FavoriteTeamsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final selected = _selectedNames();
     final selectedSorted = selected.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
     final q = _norm(_query);
@@ -162,202 +154,51 @@ class _FavoriteTeamsScreenState extends ConsumerState<FavoriteTeamsScreen> {
     final visible = [...locals, ...remote];
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Favori Takımlarım', style: TextStyle(fontWeight: FontWeight.w900)),
-        actions: [
-          IconButton(
-            tooltip: 'Canlı Merkez',
-            onPressed: () => context.push('/live-scores'),
-            icon: const Icon(Icons.sports_score_rounded),
+      appBar: PageHeader(title: 'Favori takımlarım', actions: [IconButton(tooltip: 'Maç bildirimleri', onPressed: () => context.push('/settings/notifications'), icon: const Icon(Icons.notifications_none_rounded))]),
+      body: ListView(padding: const EdgeInsets.only(bottom: 28), children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+          child: TextField(
+            controller: _search,
+            textInputAction: TextInputAction.search,
+            decoration: InputDecoration(
+              prefixIcon: const Icon(Icons.search_rounded),
+              hintText: 'Takım ara',
+              suffixIcon: _query.isEmpty ? null : IconButton(tooltip: 'Temizle', onPressed: _search.clear, icon: const Icon(Icons.close_rounded)),
+            ),
           ),
-          IconButton(
-            tooltip: 'Bildirim ayarları',
-            onPressed: () => context.push('/settings/notifications'),
-            icon: const Icon(Icons.notifications_active_outlined),
-          ),
-        ],
-      ),
-      body: RefreshIndicator(
-        onRefresh: () async {
-          await ref.read(userProfileProvider.notifier).load();
-        },
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 34),
-          children: [
-            Container(
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(24),
-                gradient: LinearGradient(
-                  colors: [
-                    scheme.primary.withValues(alpha: .22),
-                    scheme.tertiary.withValues(alpha: .10),
-                  ],
-                ),
-                border: Border.all(color: scheme.primary.withValues(alpha: .22)),
-              ),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(color: scheme.primary.withValues(alpha: .14), shape: BoxShape.circle),
-                    child: Icon(Icons.star_rounded, color: scheme.primary, size: 27),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text('${selected.length} favori takım', style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w900)),
-                      const SizedBox(height: 3),
-                      Text(
-                        'Canlı Merkez’de Favoriler filtresi ve maç bildirimleri bu listeyi kullanır.',
-                        style: TextStyle(color: scheme.onSurfaceVariant),
-                      ),
-                    ]),
-                  ),
-                ]),
-                const SizedBox(height: 14),
-                Row(children: [
-                  Expanded(
-                    child: FilledButton.icon(
-                      onPressed: () => context.push('/live-scores'),
-                      icon: const Icon(Icons.live_tv_rounded),
-                      label: const Text('Favori maçları gör'),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () => context.push('/settings/notifications'),
-                      icon: const Icon(Icons.notifications_outlined),
-                      label: const Text('Bildirimleri ayarla'),
-                    ),
-                  ),
-                ]),
-              ]),
-            ),
-            if (selectedSorted.isNotEmpty) ...[
-              const SizedBox(height: 18),
-              const Text('Seçtiklerin', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 7,
-                runSpacing: 7,
-                children: [
-                  for (final name in selectedSorted)
-                    InputChip(
-                      avatar: const Icon(Icons.star_rounded, size: 17),
-                      label: Text(name),
-                      onDeleted: _pending.contains(_norm(name))
-                          ? null
-                          : () => _setFavorite(_TeamCandidate(name: name, sport: '', league: ''), false),
-                    ),
-                ],
-              ),
-            ],
-            const SizedBox(height: 20),
-            TextField(
-              controller: _search,
-              textInputAction: TextInputAction.search,
-              decoration: InputDecoration(
-                prefixIcon: const Icon(Icons.search_rounded),
-                hintText: 'Takım ara: Galatasaray, Lakers, Ajax…',
-                suffixIcon: _query.isEmpty
-                    ? null
-                    : IconButton(
-                        tooltip: 'Aramayı temizle',
-                        onPressed: _search.clear,
-                        icon: const Icon(Icons.close_rounded),
-                      ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              _query.length >= 2
-                  ? (_remoteLoading ? 'BASEBALL kataloğu + internette takım aranıyor…' : 'BASEBALL kataloğu + çevrimiçi takım sonuçları')
-                  : 'Bir takıma dokun veya arama kutusundan istediğin takımı bul.',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-            const SizedBox(height: 14),
-            if (visible.isEmpty && !_remoteLoading)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 42),
-                child: Column(children: [
-                  const Icon(Icons.search_off_rounded, size: 50),
-                  const SizedBox(height: 10),
-                  const Text('Bu aramada takım bulunamadı.', style: TextStyle(fontWeight: FontWeight.w900)),
-                  const SizedBox(height: 4),
-                  Text('Takım adını farklı yazarak tekrar deneyebilirsin.', style: TextStyle(color: scheme.onSurfaceVariant)),
-                ]),
-              )
-            else
-              for (final team in visible) ...[
-                _teamTile(team, selected),
-                const SizedBox(height: 8),
-              ],
-            if (_remoteLoading)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 14),
-                child: Center(child: CircularProgressIndicator()),
-              ),
-            const SizedBox(height: 12),
-            Card(
-              child: ListTile(
-                leading: const Icon(Icons.tune_rounded),
-                title: const Text('Spor ve lig takiplerini de yönet', style: TextStyle(fontWeight: FontWeight.w800)),
-                subtitle: const Text('Sana Özel akışını spor ve lig seviyesinde kişiselleştir.'),
-                trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () => context.push('/sports-following'),
-              ),
-            ),
-          ],
         ),
-      ),
+        if (_remoteLoading) const Padding(padding: EdgeInsets.only(top: 10), child: LinearProgressIndicator()),
+        if (q.isEmpty && selectedSorted.isNotEmpty) ...[
+          const SectionTitle('Seçtiklerin'),
+          for (final name in selectedSorted) _teamTile(_TeamCandidate(name: name, sport: '', league: ''), selected),
+        ],
+        SectionTitle(q.isEmpty ? 'Öneriler' : 'Sonuçlar'),
+        if (visible.isEmpty && !_remoteLoading) const EmptyNote(text: 'Bu adda bir takım bulunamadı. Adını farklı yazmayı dene.'),
+        for (final team in visible)
+          if (q.isNotEmpty || !_isSelected(team.name, selected)) _teamTile(team, selected),
+      ]),
     );
   }
 
   Widget _teamTile(_TeamCandidate team, Set<String> selected) {
-    final isSelected = _isSelected(team.name, selected);
+    final on = _isSelected(team.name, selected);
     final pending = _pending.contains(_norm(team.name));
-    final subtitle = <String>[
-      if (team.sport.trim().isNotEmpty) team.sport,
-      if (team.league.trim().isNotEmpty) team.league,
-      if (team.country.trim().isNotEmpty && !team.league.toLowerCase().contains(team.country.toLowerCase())) team.country,
-    ].join(' • ');
-    return Card(
-      margin: EdgeInsets.zero,
-      clipBehavior: Clip.antiAlias,
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
-        leading: CircleAvatar(
-          backgroundImage: team.badge.isEmpty ? null : NetworkImage(team.badge),
-          child: team.badge.isEmpty ? Text(_initials(team.name), style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 11)) : null,
-        ),
-        title: Text(team.name, style: const TextStyle(fontWeight: FontWeight.w900)),
-        subtitle: subtitle.isEmpty ? null : Text(subtitle, maxLines: 2, overflow: TextOverflow.ellipsis),
-        trailing: pending
-            ? const SizedBox(width: 34, height: 34, child: Padding(padding: EdgeInsets.all(7), child: CircularProgressIndicator(strokeWidth: 2)))
-            : isSelected
-                ? FilledButton.tonalIcon(
-                    onPressed: () => _setFavorite(team, false),
-                    icon: const Icon(Icons.star_rounded, size: 18),
-                    label: const Text('Favoride'),
-                  )
-                : OutlinedButton.icon(
-                    onPressed: () => _setFavorite(team, true),
-                    icon: const Icon(Icons.star_border_rounded, size: 18),
-                    label: const Text('Favoriye ekle'),
-                  ),
-        onTap: pending ? null : () => _setFavorite(team, !isSelected),
-      ),
+    final note = team.league.trim().isNotEmpty ? team.league : [team.sport, team.country].where((x) => x.trim().isNotEmpty).join(', ');
+    return ListTile(
+      minTileHeight: 64,
+      leading: Avatar(name: team.name, url: team.badge, size: 44),
+      title: Text(team.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: note.isEmpty ? null : Text(note, maxLines: 1, overflow: TextOverflow.ellipsis),
+      trailing: pending
+          ? const SizedBox(width: 44, height: 44, child: Padding(padding: EdgeInsets.all(11), child: CircularProgressIndicator(strokeWidth: 2)))
+          : IconButton(
+              tooltip: on ? 'Favorilerden çıkar' : 'Favorilere ekle',
+              onPressed: () => _setFavorite(team, !on),
+              icon: Icon(on ? Icons.star_rounded : Icons.star_border_rounded, size: 28, color: on ? Theme.of(context).colorScheme.primary : null),
+            ),
+      onTap: pending ? null : () => _setFavorite(team, !on),
     );
-  }
-
-  String _initials(String value) {
-    final parts = value.trim().split(RegExp(r'\s+')).where((x) => x.isNotEmpty).take(2);
-    final out = parts.map((x) => x[0].toUpperCase()).join();
-    return out.isEmpty ? '?' : out;
   }
 
   String _norm(String value) => value.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');

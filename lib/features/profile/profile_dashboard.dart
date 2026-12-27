@@ -159,7 +159,7 @@ class ProfileView extends ConsumerWidget {
                 SizedBox(
                   height: 176 + MediaQuery.paddingOf(context).top * .5,
                   child: Stack(clipBehavior: Clip.none, children: [
-                    Positioned.fill(bottom: 46, child: _Cover(url: cover, theme: s('profile_theme'))),
+                    Positioned.fill(bottom: 46, child: ProfileCover(url: cover, theme: s('profile_theme'))),
                     Positioned(
                       top: MediaQuery.paddingOf(context).top,
                       left: 6,
@@ -339,8 +339,9 @@ List<Color> frameColors(String frame) => switch (frame) {
       _ => const [Palet.outline, Palet.line],
     };
 
-class _Cover extends StatelessWidget {
-  const _Cover({required this.url, required this.theme});
+/// Profil kapağı: fotoğraf ya da seçilen renk.
+class ProfileCover extends StatelessWidget {
+  const ProfileCover({super.key, this.url = '', required this.theme});
   final String url, theme;
   @override
   Widget build(BuildContext context) {
@@ -448,7 +449,7 @@ class _Grid extends ConsumerWidget {
                 sliver: SliverGrid.builder(
                   gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, mainAxisSpacing: 2, crossAxisSpacing: 2, childAspectRatio: videos ? .62 : .85),
                   itemCount: items.length,
-                  itemBuilder: (_, i) => _Cell(item: items[i], color: c.surfaceContainerLow, onTap: () => context.push(videos ? '/reels?post=${items[i].id}' : '/post/${items[i].id}')),
+                  itemBuilder: (_, i) => PostCell(item: items[i], color: c.surfaceContainerLow, onTap: () => context.push(videos ? '/reels?post=${items[i].id}' : '/post/${items[i].id}')),
                 ),
               ),
             ];
@@ -459,8 +460,8 @@ class _Grid extends ConsumerWidget {
   }
 }
 
-class _Cell extends StatelessWidget {
-  const _Cell({required this.item, required this.color, required this.onTap});
+class PostCell extends StatelessWidget {
+  const PostCell({super.key, required this.item, required this.color, required this.onTap});
   final FeedItem item;
   final Color color;
   final VoidCallback onTap;

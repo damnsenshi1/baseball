@@ -78,9 +78,9 @@ class PostActions {
       if (picked == null) return;
       await ref.read(v23SocialRepositoryProvider).addUniversalCollectionItem(
         collectionId: picked['id'].toString(),
-        itemType: 'post',
+        itemType: item.isVideo ? 'reel' : 'post',
         sourceId: item.id,
-        metadata: {'author': item.author, 'body': cleanPostText(item.body), 'media_url': item.imageUrl},
+        metadata: {'author': item.author, 'body': cleanPostText(item.body), 'media_url': item.isVideo ? item.coverUrl : item.imageUrl},
       );
       ref.invalidate(collectionsProvider);
       if (context.mounted) showMessage(context, '${picked['name']} koleksiyonuna eklendi.');

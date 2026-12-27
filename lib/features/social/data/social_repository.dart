@@ -180,7 +180,8 @@ class SocialRepository {
   }
 
   Future<List<SocialUser>> searchUsers(String query) async {
-    final q = query.trim();
+    // Virgül, ayraç ve yüzde işareti sorgunun yapısını bozar.
+    final q = query.replaceAll(RegExp(r'[,()%*\\"@]'), ' ').trim();
     if (q.length < 2) return [];
     final rows = await _client
         .from('profiles')
@@ -189,6 +190,30 @@ class SocialRepository {
         .neq('id', _userId)
         .limit(30);
     return _hydrateUsers(List<Map<String, dynamic>>.from(rows as List));
+  }
+
+  /// Takip etmediğin sporcular; önce seninle aynı dalda olanlar, sonra yeniler.
+  Future<List<SocialUser>> suggestions() async {
+    final r = await Future.wait<dynamic>([
+      _client.from('profiles').select('main_sport').eq('id', _userId).maybeSingle(),
+      _client.from('profiles').select('id,username,display_name,avatar_url,bio,main_sport').neq('id', _userId).not('username', 'is', null).order('created_at', ascending: false).limit(60),
+    ]);
+    final sport = '${(r[0] as Map?)?['main_sport'] ?? ''}';
+    final rows = List<Map<String, dynamic>>.from(r[1] as List);
+    bool same(Map<String, dynamic> x) => sport.isNotEmpty && x['main_sport'] == sport;
+    final list = await _hydrateUsers([...rows.where(same), ...rows.where((x) => !same(x))]);
+    return [for (final u in list) if (!u.following) u].take(12).toList();
+  }
+
+  /// Son paylaşımlarda en çok geçen etiketler.
+  Future<List<String>> popularTags() async {
+    final rows = await _client.from('post_tags').select('tag').order('created_at', ascending: false).limit(300);
+    final n = <String, int>{};
+    for (final r in rows) {
+      final t = '${r['tag']}'.trim();
+      if (t.isNotEmpty) n[t] = (n[t] ?? 0) + 1;
+    }
+    return (n.keys.toList()..sort((a, b) => n[b]!.compareTo(n[a]!))).take(10).toList();
   }
 
   Future<List<SocialUser>> followers(String id) async {
@@ -382,10 +407,7 @@ class SocialRepository {
         'p_post_id':postId.isEmpty?null:postId,
         'p_message':'senden bir yorumda bahsetti',
       });
-      return;
-    }catch(_){}
-    final rows=await _client.from('profiles').select('id,username').inFilter('username',names.toList());
-    for(final p in (rows as List)){final id=p['id'].toString();if(id==_userId)continue;try{await _client.from('notifications').insert({'user_id':id,'actor_id':_userId,'type':'mention','post_id':postId.isEmpty?null:postId,'message':'senden bahsetti'});}catch(_){}}
+    }catch(_){/* Etiket bildirimi gitmese de yorum yerinde kalır. */}
   }
   Future<void> unblockUser(String userId) => _client.from('blocks').delete().eq('blocker_id', _userId).eq('blocked_id', userId);
 

@@ -267,14 +267,13 @@ async function fetchScoreboard(c: Competition): Promise<ParsedEvent[]> {
 
 Deno.serve(async (req) => {
   if (req.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
-  const expected = Deno.env.get('MATCH_JOB_SECRET') ?? '';
   const given = req.headers.get('x-baseball-job-secret') ?? '';
-  if (!expected || given !== expected) return json({ error: 'unauthorized' }, 401);
-
   const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
   const serviceRole = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
   if (!supabaseUrl || !serviceRole) return json({ error: 'missing_supabase_env' }, 500);
   const supabase = createClient(supabaseUrl, serviceRole, { auth: { persistSession: false, autoRefreshToken: false } });
+  const { data: allowed } = await supabase.rpc('check_job_secret', { p_secret: given });
+  if (allowed !== true) return json({ error: 'unauthorized' }, 401);
   const startedAt = new Date();
 
   const runInsert = await supabase
@@ -371,34 +370,36 @@ Deno.serve(async (req) => {
             event,
             'match_starting',
             'starting-soon',
-            `⏰ ${fav.team} maçı ${minutes <= 1 ? 'birazdan' : `${minutes} dk içinde`} başlıyor • ${event.homeName} - ${event.awayName}`,
+            `${event.homeName} – ${event.awayName} ${minutes <= 1 ? 'birazdan' : `${minutes} dakika içinde`} başlıyor`,
           );
         }
 
         if (prev && prev.phase === 'pre' && event.phase === 'in') {
-          await notify(fav.user_id, event, 'match_started', 'started', `🏟️ Maç başladı • ${event.homeName} - ${event.awayName}`);
+          await notify(fav.user_id, event, 'match_started', 'started', `Maç başladı: ${event.homeName} – ${event.awayName}`);
         }
 
         if (prev) {
-          if (event.homeScore > prev.home_score) {
+          // Basketbolda her sayıda bildirim gitmesin; gol yalnızca futbol ve hokeyde.
+          const goals = event.sport === 'soccer' || event.sport === 'hockey';
+          if (goals && event.homeScore > prev.home_score) {
             const type: NotifyType = fav.side === 'home' ? 'goal' : 'opponent_goal';
-            const prefix = type === 'goal' ? '⚽ GOL!' : '⚽ Rakip golü';
-            await notify(fav.user_id, event, type, `home-goal:${event.homeScore}`, `${prefix} ${scoreText(event)}${event.clock ? ` • ${event.clock}` : ''}`);
+            const prefix = type === 'goal' ? `${fav.team} gol attı:` : 'Rakip gol attı:';
+            await notify(fav.user_id, event, type, `home-goal:${event.homeScore}`, `${prefix} ${scoreText(event)}${event.clock ? `, ${event.clock}` : ''}`);
           }
-          if (event.awayScore > prev.away_score) {
+          if (goals && event.awayScore > prev.away_score) {
             const type: NotifyType = fav.side === 'away' ? 'goal' : 'opponent_goal';
-            const prefix = type === 'goal' ? '⚽ GOL!' : '⚽ Rakip golü';
-            await notify(fav.user_id, event, type, `away-goal:${event.awayScore}`, `${prefix} ${scoreText(event)}${event.clock ? ` • ${event.clock}` : ''}`);
+            const prefix = type === 'goal' ? `${fav.team} gol attı:` : 'Rakip gol attı:';
+            await notify(fav.user_id, event, type, `away-goal:${event.awayScore}`, `${prefix} ${scoreText(event)}${event.clock ? `, ${event.clock}` : ''}`);
           }
 
           const prevHalf = `${prev.status_text ?? ''}`.toLowerCase();
           const prevWasHalftime = prevHalf.includes('half time') || prevHalf.includes('halftime') || /(^|\s)ht($|\s)/.test(prevHalf) || prevHalf.includes('devre arasi');
           if (!prevWasHalftime && isHalftime(event)) {
-            await notify(fav.user_id, event, 'halftime', 'halftime', `⏸️ Devre arası • ${scoreText(event)}`);
+            await notify(fav.user_id, event, 'halftime', 'halftime', `Devre arası: ${scoreText(event)}`);
           }
 
           if (prev.phase !== 'post' && event.phase === 'post') {
-            await notify(fav.user_id, event, 'match_end', 'finished', `🏁 Maç bitti • ${scoreText(event)}`);
+            await notify(fav.user_id, event, 'match_end', 'finished', `Maç bitti: ${scoreText(event)}`);
           }
 
           const oldRed = new Set(prev.red_card_keys ?? []);
@@ -410,7 +411,7 @@ Deno.serve(async (req) => {
               event,
               'red_card',
               `red:${card.key}`,
-              `🟥 Kırmızı kart • ${team}${card.text ? ` • ${card.text}` : ''}${card.clock ? ` • ${card.clock}` : ''}`,
+              `${team} kırmızı kart gördü${card.text && card.text !== 'Kırmızı kart' ? `: ${card.text}` : ''}${card.clock ? `, ${card.clock}` : ''}`,
             );
           }
         }
@@ -436,13 +437,17 @@ Deno.serve(async (req) => {
 
     // Webhook kurulmamışsa bile sosyal/DM/maç outbox'ları en geç sonraki cron turunda gönderilsin.
     let pushBatch: unknown = null;
-    const pushSecret = Deno.env.get('PUSH_WEBHOOK_SECRET') ?? '';
-    if (pushSecret) {
+    const { count: pending } = await supabase
+      .from('push_outbox')
+      .select('id', { count: 'exact', head: true })
+      .is('sent_at', null)
+      .gt('created_at', new Date(Date.now() - 45 * 60_000).toISOString());
+    if (pending) {
       const response = await fetch(`${supabaseUrl}/functions/v1/fcm-push`, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
-          'x-baseball-push-secret': pushSecret,
+          'x-baseball-push-secret': given,
         },
         body: JSON.stringify({ batch: true }),
       }).catch(() => null);

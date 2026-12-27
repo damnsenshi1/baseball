@@ -21,6 +21,17 @@ const json = (body: unknown, status = 200) =>
 
 const requiredEnv = (name: string) => Deno.env.get(name) ?? '';
 
+// Firebase konsolundan indirilen hizmet hesabı dosyasının tamamı tek gizli değerdir.
+function serviceAccount(): { projectId: string; email: string; key: string } | null {
+  try {
+    const a = JSON.parse(requiredEnv('FIREBASE_SERVICE_ACCOUNT'));
+    if (!a.project_id || !a.client_email || !a.private_key) return null;
+    return { projectId: a.project_id, email: a.client_email, key: String(a.private_key).replace(/\\n/g, '\n') };
+  } catch {
+    return null;
+  }
+}
+
 async function firebaseAccessToken(
   firebaseClientEmail: string,
   firebasePrivateKey: string,
@@ -61,6 +72,14 @@ async function sendOne(
   outbox: PushRecord,
 ): Promise<{ ok: boolean; sent: number; failed: number; reason?: string }> {
   if (outbox.sent_at) return { ok: true, sent: 0, failed: 0, reason: 'already_sent' };
+  // Anlık çağrı ile dakikalık iş aynı kaydı iki kez göndermesin.
+  const { data: claimed } = await supabase
+    .from('push_outbox')
+    .update({ sent_at: new Date().toISOString() })
+    .eq('id', outbox.id)
+    .is('sent_at', null)
+    .select('id');
+  if (!claimed?.length) return { ok: true, sent: 0, failed: 0, reason: 'already_sent' };
 
   const { data: tokenRows, error: tokenError } = await supabase
     .from('push_device_tokens')
@@ -69,17 +88,13 @@ async function sendOne(
     .eq('is_active', true);
 
   if (tokenError) {
-    await supabase.from('push_outbox').update({ error: tokenError.message }).eq('id', outbox.id);
+    await supabase.from('push_outbox').update({ sent_at: null, error: tokenError.message }).eq('id', outbox.id);
     return { ok: false, sent: 0, failed: 1, reason: 'token_query_failed' };
   }
 
   const tokens = (tokenRows ?? []) as TokenRow[];
   if (tokens.length === 0) {
-    await supabase
-      .from('push_outbox')
-      .update({ sent_at: new Date().toISOString(), error: 'no_active_tokens' })
-      .eq('id', outbox.id)
-      .is('sent_at', null);
+    await supabase.from('push_outbox').update({ error: 'no_active_tokens' }).eq('id', outbox.id);
     return { ok: true, sent: 0, failed: 0, reason: 'no_active_tokens' };
   }
 
@@ -115,7 +130,10 @@ async function sendOne(
               priority: 'HIGH',
               notification: {
                 channel_id: 'baseball_general',
+                icon: 'ic_stat_baseball',
+                color: '#00264C',
                 sound: 'default',
+                ...(dataPayload.type === 'dm' ? { tag: `dm-${dataPayload.peer_id}` } : {}),
               },
             },
           },
@@ -135,7 +153,7 @@ async function sendOne(
       response.status === 404 ||
       upper.includes('UNREGISTERED') ||
       upper.includes('REGISTRATION_TOKEN_NOT_REGISTERED') ||
-      upper.includes('INVALID_ARGUMENT')
+      upper.includes('NOT A VALID FCM REGISTRATION TOKEN')
     ) {
       invalidTokenIds.push(row.id);
     }
@@ -149,14 +167,9 @@ async function sendOne(
   }
 
   const errorText = failures.length > 0 ? failures.join(' | ').slice(0, 2000) : null;
-  await supabase
-    .from('push_outbox')
-    .update({
-      sent_at: new Date().toISOString(),
-      error: errorText,
-    })
-    .eq('id', outbox.id)
-    .is('sent_at', null);
+  // Geçici hatada kayıt yeniden kuyruğa döner; geçersiz cihazlar zaten kapatıldı.
+  const retry = sent === 0 && failures.length > invalidTokenIds.length;
+  await supabase.from('push_outbox').update({ error: errorText, ...(retry ? { sent_at: null } : {}) }).eq('id', outbox.id);
 
   return { ok: sent > 0 || failures.length === 0, sent, failed: failures.length };
 }
@@ -164,29 +177,23 @@ async function sendOne(
 Deno.serve(async (req) => {
   if (req.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
 
-  const expectedSecret = requiredEnv('PUSH_WEBHOOK_SECRET');
-  const givenSecret = req.headers.get('x-baseball-push-secret') ?? '';
-  if (!expectedSecret || givenSecret !== expectedSecret) {
-    return json({ error: 'unauthorized' }, 401);
-  }
-
   const supabaseUrl = requiredEnv('SUPABASE_URL');
   const serviceRole = requiredEnv('SUPABASE_SERVICE_ROLE_KEY');
-  const firebaseProjectId = requiredEnv('FIREBASE_PROJECT_ID');
-  const firebaseClientEmail = requiredEnv('FIREBASE_CLIENT_EMAIL');
-  const firebasePrivateKey = requiredEnv('FIREBASE_PRIVATE_KEY').replace(/\\n/g, '\n');
-  if (!supabaseUrl || !serviceRole || !firebaseProjectId || !firebaseClientEmail || !firebasePrivateKey) {
-    return json({ error: 'missing_server_secrets' }, 500);
-  }
-
-  const payload = await req.json().catch(() => ({}));
+  if (!supabaseUrl || !serviceRole) return json({ error: 'missing_server_env' }, 500);
   const supabase = createClient(supabaseUrl, serviceRole, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
+  const { data: allowed } = await supabase.rpc('check_job_secret', { p_secret: req.headers.get('x-baseball-push-secret') ?? '' });
+  if (allowed !== true) return json({ error: 'unauthorized' }, 401);
 
+  const account = serviceAccount();
+  if (!account) return json({ error: 'missing_firebase_service_account' }, 503);
+  const firebaseProjectId = account.projectId;
+
+  const payload = await req.json().catch(() => ({}));
   let accessToken = '';
   try {
-    accessToken = await firebaseAccessToken(firebaseClientEmail, firebasePrivateKey);
+    accessToken = await firebaseAccessToken(account.email, account.key);
   } catch (error) {
     return json({ error: String(error) }, 500);
   }
@@ -201,6 +208,7 @@ Deno.serve(async (req) => {
       .select('id,user_id,title,body,data,sent_at,created_at')
       .is('sent_at', null)
       .lt('created_at', olderThan)
+      .gt('created_at', new Date(Date.now() - 45 * 60_000).toISOString())
       .order('created_at', { ascending: true })
       .limit(60);
     if (error) return json({ error: 'batch_query_failed', details: error.message }, 500);

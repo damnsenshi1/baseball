@@ -1,8 +1,28 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../core/design/bb.dart';
 import '../features/social/data/social_repository.dart';
+import '../features/social/providers/follow_providers.dart';
+
+/// Kişi satırı: profil resmi, ad, takip düğmesi.
+class PersonTile extends StatelessWidget {
+  const PersonTile({super.key, required this.user, this.trailing});
+  final SocialUser user;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+        onTap: () => context.push('/user/${user.id}'),
+        leading: Avatar(name: user.displayName, url: user.avatarUrl, size: 48),
+        title: Text(user.displayName, maxLines: 1, overflow: TextOverflow.ellipsis),
+        subtitle: Text(user.bio.isEmpty ? '@${user.username}' : user.bio, maxLines: 1, overflow: TextOverflow.ellipsis),
+        trailing: trailing ?? FollowButton(userId: user.id, name: user.displayName, initial: user.following ? Follow.following : Follow.none),
+      );
+}
 
 class PeopleScreen extends ConsumerStatefulWidget {
   const PeopleScreen({super.key});
@@ -11,151 +31,95 @@ class PeopleScreen extends ConsumerStatefulWidget {
 }
 
 class _PeopleState extends ConsumerState<PeopleScreen> {
-  final q = TextEditingController();
-  List<SocialUser> users = [];
-  bool loading = false;
+  Timer? _wait;
+  String _q = '';
+  Future<List<SocialUser>>? _found;
+
   @override
   void dispose() {
-    q.dispose();
+    _wait?.cancel();
     super.dispose();
   }
 
-  Future<void> search() async {
-    setState(() => loading = true);
-    try {
-      users = await ref.read(socialRepositoryProvider).searchUsers(q.text);
-    } finally {
-      if (mounted) setState(() => loading = false);
-    }
-  }
+  void _search() => setState(() => _found = _q.length < 2 ? null : ref.read(socialRepositoryProvider).searchUsers(_q));
 
   @override
-  Widget build(BuildContext c) => Scaffold(
-    appBar: AppBar(title: const Text('Kullanıcı bul')),
-    body: Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.all(16),
-          child: SearchBar(
-            controller: q,
-            hintText: 'Kullanıcı adı veya isim ara',
-            leading: const Icon(Icons.search),
-            trailing: [
-              IconButton(
-                onPressed: search,
-                icon: const Icon(Icons.arrow_forward),
-              ),
-            ],
-            onSubmitted: (_) => search(),
+  Widget build(BuildContext context) => Scaffold(
+        appBar: const PageHeader(title: 'Sporcu bul'),
+        body: Column(children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            child: TextField(
+              textInputAction: TextInputAction.search,
+              decoration: const InputDecoration(hintText: 'Ad ya da kullanıcı adı', prefixIcon: Icon(Icons.search_rounded)),
+              onChanged: (v) {
+                _q = v.trim();
+                _wait?.cancel();
+                _wait = Timer(const Duration(milliseconds: 350), _search);
+              },
+            ),
           ),
-        ),
-        Expanded(
-          child: loading
-              ? const Center(child: CircularProgressIndicator())
-              : users.isEmpty
-              ? const Center(child: Text('Aramak için en az 2 karakter yaz.'))
-              : ListView.builder(
-                  itemCount: users.length,
-                  itemBuilder: (_, i) =>
-                      _UserTile(user: users[i], refresh: search),
-                ),
-        ),
-      ],
-    ),
-  );
+          Expanded(
+            child: _found == null
+                ? const EmptyNote(text: 'Aradığın sporcunun adını yaz.')
+                : FutureBuilder(
+                    future: _found,
+                    builder: (_, s) {
+                      if (s.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
+                      if (s.hasError) return EmptyNote(text: 'Arama yapılamadı.', action: 'Tekrar dene', onAction: _search);
+                      final list = s.data!;
+                      if (list.isEmpty) return const EmptyNote(text: 'Bu adda bir sporcu yok.');
+                      return ListView(children: [for (final u in list) PersonTile(user: u)]);
+                    },
+                  ),
+          ),
+        ]),
+      );
 }
 
 class ConnectionsScreen extends ConsumerStatefulWidget {
+  const ConnectionsScreen({super.key, required this.userId, required this.showFollowers});
   final String userId;
   final bool showFollowers;
-  const ConnectionsScreen({
-    super.key,
-    required this.userId,
-    required this.showFollowers,
-  });
   @override
   ConsumerState<ConnectionsScreen> createState() => _ConnectionsState();
 }
 
 class _ConnectionsState extends ConsumerState<ConnectionsScreen> {
-  List<SocialUser> users = [];
-  bool loading = true;
-  @override
-  void initState() {
-    super.initState();
-    load();
+  late final _data = {true: _load(true), false: _load(false)};
+  String _q = '';
+
+  Future<List<SocialUser>> _load(bool followers) {
+    final r = ref.read(socialRepositoryProvider);
+    return followers ? r.followers(widget.userId) : r.following(widget.userId);
   }
 
-  Future<void> load() async {
-    users = widget.showFollowers
-        ? await ref.read(socialRepositoryProvider).followers(widget.userId)
-        : await ref.read(socialRepositoryProvider).following(widget.userId);
-    if (mounted) setState(() => loading = false);
-  }
+  Widget _list(bool followers) => FutureBuilder(
+        future: _data[followers],
+        builder: (_, s) {
+          if (s.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
+          if (s.hasError) return EmptyNote(text: 'Liste yüklenemedi.', action: 'Tekrar dene', onAction: () => setState(() => _data[followers] = _load(followers)));
+          final all = s.data!;
+          if (all.isEmpty) return EmptyNote(text: followers ? 'Henüz takipçi yok.' : 'Henüz kimse takip edilmiyor.');
+          final list = [for (final u in all) if (_q.isEmpty || u.displayName.toLowerCase().contains(_q) || u.username.toLowerCase().contains(_q)) u];
+          return list.isEmpty ? const EmptyNote(text: 'Bu adda biri yok.') : ListView(children: [for (final u in list) PersonTile(user: u)]);
+        },
+      );
 
   @override
-  Widget build(BuildContext c) => Scaffold(
-    appBar: AppBar(
-      title: Text(widget.showFollowers ? 'Takipçiler' : 'Takip edilenler'),
-    ),
-    body: loading
-        ? const Center(child: CircularProgressIndicator())
-        : users.isEmpty
-        ? Center(
-            child: Text(
-              widget.showFollowers
-                  ? 'Henüz takipçi yok.'
-                  : 'Henüz kimse takip edilmiyor.',
+  Widget build(BuildContext context) => DefaultTabController(
+        length: 2,
+        initialIndex: widget.showFollowers ? 0 : 1,
+        child: Scaffold(
+          appBar: const PageHeader(title: 'Bağlantılar'),
+          body: Column(children: [
+            const TabBar(tabAlignment: TabAlignment.fill, tabs: [Tab(text: 'Takipçiler'), Tab(text: 'Takip edilenler')]),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+              child: TextField(decoration: const InputDecoration(hintText: 'Listede ara', prefixIcon: Icon(Icons.search_rounded)), onChanged: (v) => setState(() => _q = v.trim().toLowerCase())),
             ),
-          )
-        : ListView.builder(
-            itemCount: users.length,
-            itemBuilder: (_, i) => _UserTile(user: users[i], refresh: load),
-          ),
-  );
-}
-
-class _UserTile extends ConsumerWidget {
-  final SocialUser user;
-  final Future<void> Function() refresh;
-  const _UserTile({required this.user, required this.refresh});
-  @override
-  Widget build(BuildContext c, WidgetRef ref) {
-    final mine = Supabase.instance.client.auth.currentUser?.id == user.id;
-    return ListTile(
-      onTap: () => c.push('/user/${user.id}'),
-      leading: CircleAvatar(
-        backgroundImage: user.avatarUrl.isEmpty
-            ? null
-            : NetworkImage(user.avatarUrl),
-        child: user.avatarUrl.isEmpty
-            ? Text(
-                user.displayName.isEmpty
-                    ? '?'
-                    : user.displayName[0].toUpperCase(),
-              )
-            : null,
-      ),
-      title: Text(
-        user.displayName,
-        style: const TextStyle(fontWeight: FontWeight.w800),
-      ),
-      subtitle: Text(
-        '@${user.username}${user.bio.isEmpty ? '' : ' • ${user.bio}'}',
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
-      trailing: mine
-          ? null
-          : FilledButton.tonal(
-              onPressed: () async {
-                await ref
-                    .read(socialRepositoryProvider)
-                    .toggleFollow(user.id, user.following);
-                await refresh();
-              },
-              child: Text(user.following ? 'Bırak' : 'Takip et'),
-            ),
-    );
-  }
+            Expanded(child: TabBarView(children: [_list(true), _list(false)])),
+          ]),
+        ),
+      );
 }

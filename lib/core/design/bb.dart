@@ -215,3 +215,119 @@ class EmptyNote extends StatelessWidget {
         ),
       );
 }
+
+/// Liste içi küçük başlık.
+class SectionTitle extends StatelessWidget {
+  const SectionTitle(this.text, {super.key, this.action = '', this.onAction, this.padding = const EdgeInsets.fromLTRB(16, 22, 8, 6)});
+  final String text, action;
+  final VoidCallback? onAction;
+  final EdgeInsets padding;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: padding,
+        child: Row(children: [
+          Expanded(child: Semantics(header: true, child: Text(text, style: Theme.of(context).textTheme.titleMedium))),
+          if (action.isNotEmpty) TextButton(onPressed: onAction, child: Text(action)),
+        ]),
+      );
+}
+
+/// Ayar satırı: ad solda, değer ve ok sağda, altında ince çizgi.
+class SettingRow extends StatelessWidget {
+  const SettingRow(this.title, {super.key, this.value = '', this.note = '', this.icon, this.onTap, this.danger = false, this.trailing});
+  final String title, value, note;
+  final IconData? icon;
+  final VoidCallback? onTap;
+  final bool danger;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    final color = danger ? c.error : null;
+    return Column(mainAxisSize: MainAxisSize.min, children: [
+      ListTile(
+        minTileHeight: 58,
+        leading: icon == null ? null : Icon(icon, color: color),
+        title: Text(title, style: color == null ? null : TextStyle(color: color)),
+        subtitle: note.isEmpty ? null : Text(note),
+        trailing: trailing ??
+            (danger
+                ? null
+                : Row(mainAxisSize: MainAxisSize.min, children: [
+                    if (value.isNotEmpty) ConstrainedBox(constraints: const BoxConstraints(maxWidth: 130), child: Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: c.onSurfaceVariant))),
+                    if (onTap != null) ...[const SizedBox(width: 4), Icon(Icons.chevron_right_rounded, color: c.onSurfaceVariant)],
+                  ])),
+        onTap: onTap,
+      ),
+      const Divider(indent: 16, endIndent: 16),
+    ]);
+  }
+}
+
+/// Lacivert vurgu alanı; ekranda en fazla bir tane.
+class NavyPanel extends StatelessWidget {
+  const NavyPanel({super.key, required this.child, this.padding = const EdgeInsets.all(18), this.margin = EdgeInsets.zero});
+  final Widget child;
+  final EdgeInsets padding, margin;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        width: double.infinity,
+        margin: margin,
+        padding: padding,
+        decoration: BoxDecoration(color: Theme.of(context).brightness == Brightness.dark ? Palet.nightCard : Palet.navy, borderRadius: BorderRadius.circular(20)),
+        child: DefaultTextStyle.merge(style: const TextStyle(color: Colors.white), child: IconTheme.merge(data: const IconThemeData(color: Palet.cream), child: child)),
+      );
+}
+
+Future<bool> askConfirm(BuildContext context, {required String title, String text = '', required String yes, bool danger = false}) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text(title),
+        content: text.isEmpty ? null : Text(text),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Vazgeç')),
+          FilledButton(
+            style: danger ? FilledButton.styleFrom(backgroundColor: Theme.of(d).colorScheme.error, foregroundColor: Theme.of(d).colorScheme.onError) : null,
+            onPressed: () => Navigator.pop(d, true),
+            child: Text(yes),
+          ),
+        ],
+      ),
+    ) ==
+    true;
+
+/// Tek satırlık yazı sorar; vazgeçilirse null.
+Future<String?> askText(BuildContext context, {required String title, String hint = '', required String yes, int max = 40, String initial = ''}) =>
+    showDialog<String>(context: context, builder: (_) => _AskText(title: title, hint: hint, yes: yes, max: max, initial: initial));
+
+class _AskText extends StatefulWidget {
+  const _AskText({required this.title, required this.hint, required this.yes, required this.max, required this.initial});
+  final String title, hint, yes, initial;
+  final int max;
+  @override
+  State<_AskText> createState() => _AskTextState();
+}
+
+class _AskTextState extends State<_AskText> {
+  late final _c = TextEditingController(text: widget.initial);
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  void _done() {
+    if (_c.text.trim().isNotEmpty) Navigator.pop(context, _c.text.trim());
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: Text(widget.title),
+        content: TextField(controller: _c, autofocus: true, maxLength: widget.max, textCapitalization: TextCapitalization.sentences, decoration: InputDecoration(hintText: widget.hint), onSubmitted: (_) => _done()),
+        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Vazgeç')), FilledButton(onPressed: _done, child: Text(widget.yes))],
+      );
+}

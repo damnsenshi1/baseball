@@ -4,151 +4,74 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/v23/v23_social_repository.dart';
+import '../design/bb.dart';
 
-Future<Map<String, dynamic>?> showPeoplePicker(
-  BuildContext context,
-  WidgetRef ref, {
-  String title = 'Kullanıcı seç',
-  String hint = 'Kullanıcı ara…',
-}) {
-  return showModalBottomSheet<Map<String, dynamic>>(
-    context: context,
-    isScrollControlled: true,
-    showDragHandle: true,
-    builder: (_) => _PeoplePickerSheet(title: title, hint: hint),
-  );
-}
+/// Bir sporcu seçtirir; profil satırını döndürür.
+Future<Map<String, dynamic>?> showPeoplePicker(BuildContext context, WidgetRef ref, {String title = 'Sporcu seç', String hint = 'Ad ya da kullanıcı adı'}) =>
+    showModalBottomSheet<Map<String, dynamic>>(context: context, isScrollControlled: true, builder: (_) => _PeoplePicker(title: title, hint: hint));
 
-class _PeoplePickerSheet extends ConsumerStatefulWidget {
-  const _PeoplePickerSheet({required this.title, required this.hint});
+class _PeoplePicker extends ConsumerStatefulWidget {
+  const _PeoplePicker({required this.title, required this.hint});
   final String title, hint;
-
   @override
-  ConsumerState<_PeoplePickerSheet> createState() => _PeoplePickerSheetState();
+  ConsumerState<_PeoplePicker> createState() => _PeoplePickerState();
 }
 
-class _PeoplePickerSheetState extends ConsumerState<_PeoplePickerSheet> {
-  final _search = TextEditingController();
-  Timer? _debounce;
-  List<Map<String, dynamic>> _rows = const [];
-  bool _loading = false;
-  int _requestId = 0;
+class _PeoplePickerState extends ConsumerState<_PeoplePicker> {
+  Timer? _wait;
+  String _q = '';
+  Future<List<Map<String, dynamic>>>? _found;
 
   @override
   void dispose() {
-    _debounce?.cancel();
-    _search.dispose();
+    _wait?.cancel();
     super.dispose();
   }
 
-  void _onChanged(String value) {
-    _debounce?.cancel();
-    final q = value.trim();
-    if (q.length < 2) {
-      setState(() {
-        _rows = const [];
-        _loading = false;
-      });
-      return;
-    }
-    _debounce = Timer(const Duration(milliseconds: 280), () => _run(q));
-  }
-
-  Future<void> _run(String q) async {
-    final request = ++_requestId;
-    if (mounted) setState(() => _loading = true);
-    try {
-      final rows = await ref.read(v23SocialRepositoryProvider).searchPeople(q);
-      if (!mounted || request != _requestId) return;
-      setState(() => _rows = rows);
-    } catch (e) {
-      if (!mounted || request != _requestId) return;
-      setState(() => _rows = const []);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Kullanıcı araması başarısız: $e')),
-      );
-    } finally {
-      if (mounted && request == _requestId) setState(() => _loading = false);
-    }
-  }
+  void _run() => setState(() => _found = _q.length < 2 ? null : ref.read(v23SocialRepositoryProvider).searchPeople(_q));
 
   @override
-  Widget build(BuildContext context) {
-    final height = MediaQuery.sizeOf(context).height * .68;
-    return SafeArea(
-      top: false,
-      child: SizedBox(
-        height: height,
-        child: Column(
-          children: [
-            ListTile(
-              title: Text(widget.title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
-              subtitle: const Text('En az 2 karakter yaz. Son arama sonucu ekranda kalır.'),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: TextField(
-                controller: _search,
-                autofocus: true,
-                onChanged: _onChanged,
-                textInputAction: TextInputAction.search,
-                decoration: InputDecoration(
-                  prefixIcon: const Icon(Icons.search_rounded),
-                  hintText: widget.hint,
-                  suffixIcon: _loading
-                      ? const Padding(
-                          padding: EdgeInsets.all(13),
-                          child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
-                        )
-                      : _search.text.isEmpty
-                          ? null
-                          : IconButton(
-                              tooltip: 'Temizle',
-                              onPressed: () {
-                                _search.clear();
-                                _onChanged('');
-                                setState(() {});
-                              },
-                              icon: const Icon(Icons.close_rounded),
-                            ),
+  Widget build(BuildContext context) => SafeArea(
+        child: Padding(
+          padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+          child: SizedBox(
+            height: MediaQuery.sizeOf(context).height * .55,
+            child: Column(children: [
+              Text(widget.title, style: Theme.of(context).textTheme.titleLarge),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                child: TextField(
+                  autofocus: true,
+                  textInputAction: TextInputAction.search,
+                  decoration: InputDecoration(prefixIcon: const Icon(Icons.search_rounded), hintText: widget.hint),
+                  onChanged: (v) {
+                    _q = v.trim();
+                    _wait?.cancel();
+                    _wait = Timer(const Duration(milliseconds: 300), _run);
+                  },
                 ),
               ),
-            ),
-            const SizedBox(height: 8),
-            Expanded(
-              child: _rows.isEmpty
-                  ? Center(
-                      child: Text(
-                        _search.text.trim().length < 2 ? 'Aramak için kullanıcı adı veya isim yaz.' : (_loading ? 'Aranıyor…' : 'Kullanıcı bulunamadı.'),
-                        style: Theme.of(context).textTheme.bodyMedium,
+              Expanded(
+                child: _found == null
+                    ? const EmptyNote(text: 'En az iki harf yaz.')
+                    : FutureBuilder(
+                        future: _found,
+                        builder: (_, s) {
+                          if (s.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
+                          if (s.hasError) return EmptyNote(text: 'Arama yapılamadı.', action: 'Tekrar dene', onAction: _run);
+                          if (s.data!.isEmpty) return const EmptyNote(text: 'Bu adda bir sporcu yok.');
+                          return ListView(children: [
+                            for (final p in s.data!)
+                              Builder(builder: (_) {
+                                final user = '${p['username'] ?? ''}', name = '${p['display_name'] ?? ''}'.isEmpty ? user : '${p['display_name']}';
+                                return ListTile(leading: Avatar(name: name, url: '${p['avatar_url'] ?? ''}', size: 44), title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis), subtitle: Text('@$user'), onTap: () => Navigator.pop(context, Map<String, dynamic>.from(p)));
+                              }),
+                          ]);
+                        },
                       ),
-                    )
-                  : ListView.builder(
-                      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                      itemCount: _rows.length,
-                      itemBuilder: (_, i) {
-                        final p = _rows[i];
-                        final avatar = (p['avatar_url'] ?? '').toString();
-                        final username = (p['username'] ?? '').toString();
-                        return ListTile(
-                          leading: CircleAvatar(
-                            backgroundImage: avatar.isEmpty ? null : NetworkImage(avatar),
-                            child: avatar.isEmpty ? const Icon(Icons.person_outline) : null,
-                          ),
-                          title: Text((p['display_name'] ?? username.ifEmpty('Kullanıcı')).toString()),
-                          subtitle: Text('@$username'),
-                          onTap: () => Navigator.of(context).pop(Map<String, dynamic>.from(p)),
-                        );
-                      },
-                    ),
-            ),
-          ],
+              ),
+            ]),
+          ),
         ),
-      ),
-    );
-  }
-}
-
-extension on String {
-  String ifEmpty(String fallback) => isEmpty ? fallback : this;
+      );
 }

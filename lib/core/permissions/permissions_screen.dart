@@ -1,121 +1,79 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 
-/// Modül 14 — Uygulama izinleri (bildirim, kamera, mikrofon, galeri, konum).
+import '../design/bb.dart';
+
 class PermissionsScreen extends StatefulWidget {
   const PermissionsScreen({super.key});
-
   @override
   State<PermissionsScreen> createState() => _PermissionsScreenState();
 }
 
-class _PermissionItem {
-  const _PermissionItem(this.permission, this.icon, this.title, this.subtitle);
-  final Permission permission;
-  final IconData icon;
-  final String title;
-  final String subtitle;
-}
-
-class _PermissionsScreenState extends State<PermissionsScreen> {
+class _PermissionsScreenState extends State<PermissionsScreen> with WidgetsBindingObserver {
   static const _items = [
-    _PermissionItem(Permission.notification, Icons.notifications_outlined,
-        'Bildirimler', 'Maç, mesaj ve etkileşim bildirimleri'),
-    _PermissionItem(Permission.camera, Icons.camera_alt_outlined, 'Kamera',
-        'Story ve gönderi çekimi'),
-    _PermissionItem(Permission.microphone, Icons.mic_outlined, 'Mikrofon',
-        'Sesli mesaj ve watch party'),
-    _PermissionItem(Permission.photos, Icons.photo_library_outlined, 'Galeri',
-        'Fotoğraf paylaşımı'),
-    _PermissionItem(Permission.locationWhenInUse, Icons.location_on_outlined,
-        'Konum', 'Yakındaki taraftar eşleşmesi'),
+    (Permission.notification, Icons.notifications_none_rounded, 'Bildirimler', 'Beğeni, yorum, mesaj ve maç haberleri'),
+    (Permission.camera, Icons.photo_camera_outlined, 'Kamera', 'Fotoğraf, video ve hikâye çekmek için'),
+    (Permission.microphone, Icons.mic_none_rounded, 'Mikrofon', 'Sesli mesaj ve sesli video için'),
+    (Permission.photos, Icons.photo_library_outlined, 'Fotoğraflar', 'Galeriden paylaşmak için'),
+    (Permission.locationWhenInUse, Icons.location_on_outlined, 'Konum', 'Yakınındaki sporcuları görmek için'),
   ];
-
-  final Map<Permission, PermissionStatus> _status = {};
+  final _status = <Permission, PermissionStatus>{};
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _refresh();
   }
 
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  // Telefon ayarlarından dönünce güncel durum görünsün.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refresh();
+  }
+
   Future<void> _refresh() async {
-    if (kIsWeb) return;
     for (final i in _items) {
-      final s = await i.permission.status;
-      if (mounted) setState(() => _status[i.permission] = s);
+      try {
+        final s = await i.$1.status;
+        if (mounted) setState(() => _status[i.$1] = s);
+      } catch (_) {
+        // Bu telefonda karşılığı olmayan izin "İzin ver" olarak kalır.
+      }
     }
   }
 
-  Future<void> _request(Permission p) async {
+  Future<void> _tap(Permission p) async {
+    if (_status[p]?.isGranted == true) {
+      await openAppSettings();
+      return;
+    }
     final s = await p.request();
     if (!mounted) return;
     setState(() => _status[p] = s);
-    if (s.isPermanentlyDenied) {
-      final go = await showDialog<bool>(
-        context: context,
-        builder: (c) => AlertDialog(
-          title: const Text('İzin kapalı'),
-          content: const Text(
-              'Bu izin sistem ayarlarından kapatılmış. Ayarlardan açabilirsin.'),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(c, false),
-                child: const Text('Vazgeç')),
-            FilledButton(
-                onPressed: () => Navigator.pop(c, true),
-                child: const Text('Ayarları aç')),
-          ],
-        ),
-      );
-      if (go == true) await openAppSettings();
-    }
-  }
-
-  String _label(PermissionStatus? s) {
-    if (s == null) return '';
-    if (s.isGranted) return 'Verildi';
-    if (s.isPermanentlyDenied) return 'Kapalı';
-    if (s.isDenied) return 'Verilmedi';
-    return s.name;
+    if (s.isPermanentlyDenied && await askConfirm(context, title: 'Bu izin kapatılmış', text: 'Telefonun ayarlarından açabilirsin.', yes: 'Ayarları aç')) await openAppSettings();
   }
 
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('İzinler')),
-      body: kIsWeb
-          ? const Center(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Text(
-                  'İzinler tarayıcı tarafından yönetilir. '
-                  'Mobil uygulamada buradan yönetebilirsin.',
-                  textAlign: TextAlign.center,
-                ),
-              ),
-            )
-          : ListView(
-              children: [
-                for (final i in _items)
-                  ListTile(
-                    leading: Icon(i.icon),
-                    title: Text(i.title),
-                    subtitle: Text(i.subtitle),
-                    trailing: _status[i.permission]?.isGranted == true
-                        ? const Icon(Icons.check_circle, color: Colors.green)
-                        : FilledButton.tonal(
-                            onPressed: () => _request(i.permission),
-                            child: Text(
-                              _label(_status[i.permission]).isEmpty
-                                  ? 'İste'
-                                  : _label(_status[i.permission]),
-                            ),
-                          ),
-                  ),
-              ],
+  Widget build(BuildContext context) => Scaffold(
+        appBar: const PageHeader(title: 'Telefon izinleri'),
+        body: ListView(children: [
+          for (final i in _items)
+            SettingRow(
+              i.$3,
+              note: i.$4,
+              icon: i.$2,
+              trailing: _status[i.$1]?.isGranted == true
+                  ? const Text('Açık', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700))
+                  : OutlinedButton(style: OutlinedButton.styleFrom(minimumSize: const Size(0, 40)), onPressed: () => _tap(i.$1), child: const Text('İzin ver')),
+              onTap: () => _tap(i.$1),
             ),
-    );
-  }
+        ]),
+      );
 }

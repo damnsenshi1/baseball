@@ -1,553 +1,466 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import '../../core/qa/qa_diagnostics.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../core/design/bb.dart';
+import '../../core/social/people_picker.dart';
+import '../../core/social/rich_body.dart';
+import '../moderation/report_dialog.dart';
 import '../moderation/sanction_guard.dart';
+import 'communities_screen.dart';
+
+typedef _Row = Map<String, dynamic>;
+const _roles = {'owner': 'Kurucu', 'admin': 'Yönetici', 'moderator': 'Moderatör', 'member': 'Üye'};
 
 class CommunityDetailScreen extends ConsumerStatefulWidget {
   const CommunityDetailScreen({super.key, required this.id});
   final String id;
-
   @override
-  ConsumerState<CommunityDetailScreen> createState() => _CommunityDetailState();
+  ConsumerState<CommunityDetailScreen> createState() => _CommunityState();
 }
 
-class _CommunityDetailState extends ConsumerState<CommunityDetailScreen> {
-  final _messageController = TextEditingController();
-  final _scroll = ScrollController();
-  final Map<String, Map<String, dynamic>> _profiles = {};
-  bool _sending = false;
-  bool _loading = true;
-  String _error = '';
-  String _replyName = '';
-  String _replyPreview = '';
-  Map<String, dynamic> _community = const {};
-  List<Map<String, dynamic>> _members = const [];
-  int _lastMessageCount = 0;
+class _CommunityState extends ConsumerState<CommunityDetailScreen> {
+  static const _limit = 200;
+  final _c = Supabase.instance.client, _text = TextEditingController();
+  final _people = <String, _Row>{};
+  _Row _info = const {};
+  List<_Row> _members = const [], _messages = const [];
+  RealtimeChannel? _live;
+  Timer? _soon;
+  _Row? _reply;
+  bool _loading = true, _failed = false, _sending = false;
 
-  SupabaseClient get _client => Supabase.instance.client;
-  String get _uid => _client.auth.currentUser?.id ?? '';
-
-  bool get _joined => _members.any((m) => m['user_id'].toString() == _uid && m['status'] == 'active');
-  bool get _manager => _community['created_by']?.toString() == _uid || _members.any((m) => m['user_id'].toString() == _uid && m['status'] == 'active' && ['owner', 'admin', 'moderator'].contains(m['role']?.toString()));
+  String get _uid => _c.auth.currentUser?.id ?? '';
+  _Row? get _me => _members.where((m) => m['user_id'] == _uid).firstOrNull;
+  bool get _joined => _me?['status'] == 'active' || _info['created_by'] == _uid;
+  bool get _manager => _info['created_by'] == _uid || (_me?['status'] == 'active' && const {'owner', 'admin', 'moderator'}.contains(_me?['role']));
+  String get _name => '${_info['name'] ?? 'Topluluk'}';
 
   @override
   void initState() {
     super.initState();
-    _reload();
+    _load();
   }
 
   @override
   void dispose() {
-    _messageController.dispose();
-    _scroll.dispose();
+    _soon?.cancel();
+    _live?.unsubscribe();
+    _text.dispose();
     super.dispose();
   }
 
-  Future<void> _reload() async {
-    if (mounted) setState(() { _loading = true; _error = ''; });
+  Future<void> _load() async {
     try {
-      final community = Map<String, dynamic>.from(
-        await _client.from('communities').select('id,name,slug,description,sport,team,created_by,is_private,is_hidden,avatar_url,cover_url').eq('id', widget.id).single(),
-      );
-      final members = List<Map<String, dynamic>>.from(
-        await _client.from('community_members').select('community_id,user_id,role,status,created_at').eq('community_id', widget.id).order('created_at'),
-      );
-      final ids = members.map((e) => e['user_id'].toString()).where((e) => e.isNotEmpty).toSet().toList();
-      if (ids.isNotEmpty) {
-        final rows = await _client.from('profiles').select('id,display_name,username,avatar_url,bio').inFilter('id', ids);
-        _profiles
-          ..clear()
-          ..addEntries(List<Map<String, dynamic>>.from(rows).map((p) => MapEntry(p['id'].toString(), p)));
-      }
-      if (!mounted) {
-        return;
-      }
-      setState(() { _community = community; _members = members; _loading = false; });
-    } catch (e) {
-      if (mounted) setState(() { _error = _friendly(e); _loading = false; });
-    }
-  }
-
-  Stream<List<Map<String, dynamic>>> _messageStream() {
-    if (!_joined) {
-      return Stream.value(const []);
-    }
-    return _client
-        .from('community_messages')
-        .stream(primaryKey: const ['id'])
-        .eq('community_id', widget.id)
-        .order('created_at', ascending: true)
-        .map((rows) => rows.map((e) => Map<String, dynamic>.from(e)).toList());
-  }
-
-  Future<Map<String, dynamic>> _profile(String userId) async {
-    final cached = _profiles[userId];
-    if (cached != null) {
-      return cached;
-    }
-    try {
-      final p = await _client.from('profiles').select('id,display_name,username,avatar_url').eq('id', userId).maybeSingle();
-      if (p == null) return const {};
-      final result = Map<String, dynamic>.from(p);
-      _profiles[userId] = result;
-      return result;
+      final (info, members) = await (
+        _c.from('communities').select('id,name,slug,description,sport,created_by,is_private,is_hidden,avatar_url').eq('id', widget.id).single(),
+        _c.from('community_members').select('user_id,role,status,created_at').eq('community_id', widget.id).order('created_at'),
+      ).wait;
+      await _know([for (final m in members) '${m['user_id']}']);
+      if (!mounted) return;
+      setState(() {
+        _info = info;
+        _members = members;
+        _loading = _failed = false;
+      });
+      if (_joined) await _listen();
     } catch (_) {
-      return const {};
+      if (mounted) setState(() => (_loading = false, _failed = _info.isEmpty));
     }
   }
 
-  Future<void> _sendMessage() async {
-    final text = _messageController.text.trim();
-    if (text.isEmpty || _uid.isEmpty || _sending || !_joined) {
-      return;
+  Future<void> _know(Iterable<String> ids) async {
+    final need = {for (final i in ids) if (!_people.containsKey(i)) i}.toList();
+    if (need.isEmpty) return;
+    for (final p in await _c.from('profiles').select('id,display_name,username,avatar_url').inFilter('id', need)) {
+      _people['${p['id']}'] = p;
     }
+  }
+
+  Future<void> _listen() async {
+    _live ??= _c
+        .channel('community_${widget.id}')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'community_messages',
+          filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'community_id', value: widget.id),
+          callback: (_) {
+            _soon?.cancel();
+            _soon = Timer(const Duration(milliseconds: 150), _fetch);
+          },
+        )
+        .subscribe((status, _) => status == RealtimeSubscribeStatus.subscribed ? _fetch() : null);
+    await _fetch();
+  }
+
+  Future<void> _fetch() async {
+    try {
+      final rows = await _c.from('community_messages').select('id,user_id,body,created_at,edited_at').eq('community_id', widget.id).order('created_at', ascending: false).limit(_limit);
+      await _know([for (final r in rows) '${r['user_id']}']);
+      if (mounted) setState(() => _messages = rows);
+    } catch (_) {
+      if (mounted && _messages.isEmpty) showMessage(context, 'Mesajlar yüklenemedi.', action: 'Tekrar dene', onAction: _fetch);
+    }
+  }
+
+  Future<bool> _run(Future<void> Function() job, {String done = '', bool reload = false}) async {
+    try {
+      await job();
+      if (reload) await _load();
+      if (mounted && done.isNotEmpty) showMessage(context, done);
+      return true;
+    } catch (_) {
+      if (mounted) showMessage(context, 'İşlem tamamlanamadı. Bağlantını kontrol et.');
+      return false;
+    }
+  }
+
+  String _who(Object? id) {
+    final p = _people['$id'];
+    final n = '${p?['display_name'] ?? ''}'.trim();
+    return n.isNotEmpty ? n : '${p?['username'] ?? 'Üye'}';
+  }
+
+  Future<void> _send() async {
+    final text = _text.text.trim();
+    if (text.isEmpty || _sending) return;
+    final quote = _reply == null ? '' : '↪ ${_who(_reply!['user_id'])}: ${_short(_body('${_reply!['body']}').$2)}\n';
     setState(() => _sending = true);
     try {
-      await SanctionGuard(_client).ensureCanWrite();
-      final body=_replyName.isEmpty?text:'↪ $_replyName: $_replyPreview\n$text';
-      await _client.from('community_messages').insert({'community_id': widget.id, 'user_id': _uid, 'body': body});
-      _messageController.clear();
-      if(mounted)setState((){_replyName='';_replyPreview='';});
-      await Future<void>.delayed(const Duration(milliseconds: 80));
-      if (_scroll.hasClients) {
-        _scroll.animateTo(_scroll.position.maxScrollExtent, duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
-      }
+      await SanctionGuard(_c).ensureCanWrite();
+      await _c.from('community_messages').insert({'community_id': widget.id, 'user_id': _uid, 'body': '$quote$text'});
+      _text.clear();
+      _reply = null;
+      await _fetch();
     } catch (e) {
-      if (mounted) _snack('Mesaj gönderilemedi: ${_friendly(e)}', error: true);
+      if (mounted) showMessage(context, e is SanctionWriteException ? e.message : 'Mesaj gönderilemedi. Tekrar dene.');
     } finally {
-      if (mounted) {
-        setState(() => _sending = false);
-      }
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  static String _short(String s) => s.length > 70 ? '${s.substring(0, 70)}…' : s;
+
+  /// Alıntı satırını mesajdan ayırır.
+  static (String, String) _body(String raw) {
+    final cut = raw.indexOf('\n');
+    return raw.startsWith('↪ ') && cut > 0 ? (raw.substring(2, cut), raw.substring(cut + 1)) : ('', raw);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) return const Scaffold(appBar: PageHeader(title: 'Topluluk'), body: Center(child: CircularProgressIndicator()));
+    if (_failed) return Scaffold(appBar: const PageHeader(title: 'Topluluk'), body: EmptyNote(text: 'Topluluk açılamadı. Silinmiş ya da gizli olabilir.', action: 'Tekrar dene', onAction: _load));
+    final c = Theme.of(context).colorScheme;
+    final waiting = _members.where((m) => m['status'] == 'pending').length;
+    return Scaffold(
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leading: IconButton(tooltip: 'Geri', onPressed: () => Navigator.maybePop(context), icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 22)),
+        titleSpacing: 0,
+        title: InkWell(
+          onTap: _about,
+          child: Row(children: [
+            Avatar(name: _name, url: '${_info['avatar_url'] ?? ''}', size: 38),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(_name, maxLines: 1, overflow: TextOverflow.ellipsis, style: display(22, color: c.onSurface, height: 1.05)),
+                Text('${_info['sport'] ?? 'Genel'}, ${_members.where((m) => m['status'] == 'active').length} üye', maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall),
+              ]),
+            ),
+          ]),
+        ),
+        actions: [
+          Badge(isLabelVisible: _manager && waiting > 0, label: Text('$waiting'), offset: const Offset(-6, 6), child: IconButton(tooltip: 'Topluluk bilgisi', onPressed: _about, icon: const Icon(Icons.more_horiz_rounded))),
+          const SizedBox(width: 4),
+        ],
+      ),
+      body: !_joined
+          ? _gate()
+          : Column(children: [
+              Expanded(
+                child: _messages.isEmpty
+                    ? const EmptyNote(title: 'İlk sözü sen söyle', text: 'Bu topluluktaki herkes yazdıklarını görür.')
+                    : ListView.builder(reverse: true, padding: const EdgeInsets.fromLTRB(12, 12, 12, 8), itemCount: _messages.length, itemBuilder: (_, i) => _bubble(i)),
+              ),
+              _composer(),
+            ]),
+    );
+  }
+
+  Widget _gate() {
+    final private = _info['is_private'] == true, waiting = _me?['status'] == 'pending', about = '${_info['description'] ?? ''}'.trim();
+    return EmptyNote(
+      title: _name,
+      text: [if (about.isNotEmpty) about, if (waiting) 'Katılma isteğin yöneticinin onayını bekliyor.' else if (private) 'Bu topluluk özel. Sohbeti görmek için yöneticinin onayı gerekir.' else 'Sohbeti görmek ve yazmak için katıl.'].join('\n\n'),
+      action: waiting ? 'İsteğimi geri çek' : private ? 'Katılmak iste' : 'Katıl',
+      onAction: () => _run(() => waiting ? ref.read(communityRepositoryProvider).leave(widget.id) : ref.read(communityRepositoryProvider).join(_info), reload: true),
+    );
+  }
+
+  Widget _bubble(int i) {
+    final c = Theme.of(context).colorScheme;
+    final m = _messages[i], older = i + 1 < _messages.length ? _messages[i + 1] : null;
+    final mine = m['user_id'] == _uid, at = DateTime.tryParse('${m['created_at']}')?.toLocal(), before = DateTime.tryParse('${older?['created_at']}')?.toLocal();
+    final newDay = at != null && (before == null || at.day != before.day || at.month != before.month);
+    final first = newDay || older?['user_id'] != m['user_id'];
+    final (quote, text) = _body('${m['body']}');
+    final ink = mine ? c.onPrimary : c.onSurface;
+    return Column(children: [
+      if (newDay) Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Text('${at.day}.${at.month.toString().padLeft(2, '0')}.${at.year}', style: Theme.of(context).textTheme.bodySmall)),
+      Padding(
+        padding: EdgeInsets.only(top: first ? 8 : 3),
+        child: Row(mainAxisAlignment: mine ? MainAxisAlignment.end : MainAxisAlignment.start, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (!mine) SizedBox(width: 42, child: first ? Align(alignment: Alignment.topLeft, child: Avatar(name: _who(m['user_id']), url: '${_people['${m['user_id']}']?['avatar_url'] ?? ''}', size: 34, onTap: () => context.push('/user/${m['user_id']}'))) : null),
+          Flexible(
+            child: GestureDetector(
+              onLongPress: () => _menu(m, mine, text),
+              child: Container(
+                constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .76),
+                padding: const EdgeInsets.fromLTRB(14, 9, 14, 9),
+                decoration: BoxDecoration(color: mine ? c.primary : c.surfaceContainerLow, borderRadius: BorderRadius.circular(18)),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  if (!mine && first) Text(_who(m['user_id']), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: c.primary)),
+                  if (quote.isNotEmpty)
+                    Container(
+                      margin: const EdgeInsets.symmetric(vertical: 4),
+                      padding: const EdgeInsets.only(left: 9),
+                      decoration: BoxDecoration(border: Border(left: BorderSide(color: ink.withValues(alpha: .5), width: 3))),
+                      child: Text(quote, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, color: ink.withValues(alpha: .8))),
+                    ),
+                  RichBody(text, style: TextStyle(fontFamily: 'Barlow', fontSize: 16, height: 1.35, color: ink), linkColor: ink),
+                  if (at != null) Text('${at.hour.toString().padLeft(2, '0')}.${at.minute.toString().padLeft(2, '0')}${m['edited_at'] == null ? '' : ', düzenlendi'}', style: TextStyle(fontSize: 12.5, color: ink.withValues(alpha: .75))),
+                ]),
+              ),
+            ),
+          ),
+        ]),
+      ),
+    ]);
+  }
+
+  Widget _composer() => SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 6, 6, 8),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            if (_reply != null)
+              Row(children: [
+                const SizedBox(width: 6),
+                Expanded(child: Text('${_who(_reply!['user_id'])}: ${_body('${_reply!['body']}').$2}', maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodyMedium)),
+                IconButton(tooltip: 'Yanıtlamaktan vazgeç', onPressed: () => setState(() => _reply = null), icon: const Icon(Icons.close_rounded)),
+              ]),
+            Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Expanded(child: TextField(controller: _text, minLines: 1, maxLines: 5, maxLength: 1800, textCapitalization: TextCapitalization.sentences, decoration: const InputDecoration(hintText: 'Topluluğa yaz', counterText: ''))),
+              const SizedBox(width: 4),
+              IconButton.filled(tooltip: 'Gönder', onPressed: _sending ? null : _send, icon: const Icon(Icons.arrow_upward_rounded)),
+            ]),
+          ]),
+        ),
+      );
+
+  Future<void> _menu(_Row m, bool mine, String text) async {
+    HapticFeedback.selectionClick();
+    final danger = Theme.of(context).colorScheme.error;
+    final v = await showModalBottomSheet<String>(
+      context: context,
+      builder: (sheet) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          for (final a in [('reply', Icons.reply_rounded, 'Yanıtla'), ('copy', Icons.copy_rounded, 'Kopyala'), if (mine) ('edit', Icons.edit_outlined, 'Düzenle'), if (!mine) ('report', Icons.flag_outlined, 'Şikâyet et')]) ListTile(leading: Icon(a.$2), title: Text(a.$3), onTap: () => Navigator.pop(sheet, a.$1)),
+          if (mine || _manager) ListTile(leading: Icon(Icons.delete_outline_rounded, color: danger), title: Text('Sil', style: TextStyle(color: danger)), onTap: () => Navigator.pop(sheet, 'delete')),
+          const SizedBox(height: 8),
+        ]),
+      ),
+    );
+    if (!mounted) return;
+    switch (v) {
+      case 'reply':
+        setState(() => _reply = m);
+      case 'copy':
+        await Clipboard.setData(ClipboardData(text: text));
+      case 'report':
+        await reportContent(context, target: 'Mesaj', type: 'community_message', id: '${m['id']}', snapshot: {'content': text, 'user_id': m['user_id']});
+      case 'edit':
+        final raw = '${m['body']}', head = raw.substring(0, raw.length - text.length);
+        final next = await askText(context, title: 'Mesajı düzenle', yes: 'Kaydet', max: 1800, initial: text);
+        if (next != null && next != text) await _run(() => _c.from('community_messages').update({'body': '$head$next'}).eq('id', m['id']));
+        await _fetch();
+      case 'delete':
+        await _run(() => _c.from('community_messages').delete().eq('id', m['id']));
+        await _fetch();
+    }
+  }
+
+  Future<void> _about() async {
+    await Navigator.push(context, MaterialPageRoute<void>(builder: (_) => _AboutScreen(s: this)));
+    if (mounted) await _load();
+  }
+}
+
+/// Topluluk bilgisi, üyeler, istekler ve yönetim.
+class _AboutScreen extends StatefulWidget {
+  const _AboutScreen({required this.s});
+  final _CommunityState s;
+  @override
+  State<_AboutScreen> createState() => _AboutState();
+}
+
+class _AboutState extends State<_AboutScreen> {
+  _CommunityState get s => widget.s;
+  CommunityRepository get _repo => s.ref.read(communityRepositoryProvider);
+
+  Future<bool> _do(Future<void> Function() job, [String done = '']) async {
+    try {
+      await job();
+      await s._load();
+      if (!mounted) return true;
+      setState(() {});
+      if (done.isNotEmpty) showMessage(context, done);
+      return true;
+    } catch (_) {
+      if (mounted) showMessage(context, 'İşlem tamamlanamadı. Bağlantını kontrol et.');
+      return false;
+    }
+  }
+
+  Future<void> _invite() async {
+    final p = await showPeoplePicker(context, s.ref, title: 'Topluluğa davet et', hint: 'Ad ya da kullanıcı adı');
+    if (p == null || !mounted) return;
+    if (s._members.any((m) => m['user_id'] == p['id'] && m['status'] == 'active')) return showMessage(context, 'Bu sporcu zaten üye.');
+    await _do(() => s._c.from('community_invites').upsert({'community_id': s.widget.id, 'inviter_id': s._uid, 'invitee_id': p['id'], 'status': 'pending'}, onConflict: 'community_id,invitee_id'), 'Davet gönderildi.');
+  }
+
+  Future<void> _edit() async {
+    final next = await Navigator.push<_Row>(context, MaterialPageRoute(builder: (_) => _EditCommunity(info: s._info)));
+    if (next != null) await _do(() => s._c.from('communities').update(next).eq('id', s.widget.id), 'Topluluk güncellendi.');
+  }
+
+  Future<void> _member(_Row m) async {
+    final name = s._who(m['user_id']);
+    final v = await showModalBottomSheet<String>(
+      context: context,
+      builder: (sheet) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(leading: const Icon(Icons.person_outline_rounded), title: const Text('Profili gör'), onTap: () => Navigator.pop(sheet, 'profile')),
+          if (s._manager && m['role'] != 'owner' && m['user_id'] != s._uid) ...[
+            ListTile(leading: const Icon(Icons.shield_outlined), title: Text(m['role'] == 'member' ? 'Moderatör yap' : 'Moderatörlüğü al'), onTap: () => Navigator.pop(sheet, m['role'] == 'member' ? 'moderator' : 'member')),
+            ListTile(leading: Icon(Icons.person_remove_outlined, color: Theme.of(sheet).colorScheme.error), title: Text('Topluluktan çıkar', style: TextStyle(color: Theme.of(sheet).colorScheme.error)), onTap: () => Navigator.pop(sheet, 'kick')),
+          ],
+          const SizedBox(height: 8),
+        ]),
+      ),
+    );
+    if (v == null || !mounted) return;
+    final q = s._c.from('community_members');
+    if (v == 'profile') {
+      context.push('/user/${m['user_id']}');
+    } else if (v != 'kick') {
+      await _do(() => q.update({'role': v}).eq('community_id', s.widget.id).eq('user_id', m['user_id']));
+    } else if (await askConfirm(context, title: '$name çıkarılsın mı?', yes: 'Çıkar', danger: true)) {
+      await _do(() => q.delete().eq('community_id', s.widget.id).eq('user_id', m['user_id']));
+    }
+  }
+
+  Future<void> _leave(bool owner) async {
+    if (!await askConfirm(context, title: owner ? '${s._name} silinsin mi?' : 'Topluluktan ayrılıyor musun?', text: owner ? 'Bütün mesajlar ve üyelikler kalıcı olarak silinir.' : '', yes: owner ? 'Topluluğu sil' : 'Ayrıl', danger: true)) return;
+    try {
+      await (owner ? _repo.delete(s.widget.id) : _repo.leave(s.widget.id));
+      s.ref.invalidate(communitiesProvider);
+      if (mounted) Navigator.of(context)..pop()..pop();
+    } catch (_) {
+      if (mounted) showMessage(context, 'İşlem tamamlanamadı. Bağlantını kontrol et.');
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    QaDiagnostics.markArea('Topluluk Detayı');
-    if (_loading) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    }
-    if (_error.isNotEmpty) {
-      return Scaffold(appBar: AppBar(title: const Text('Topluluk')), body: Center(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [Text(_error, textAlign: TextAlign.center), const SizedBox(height: 12), FilledButton.icon(onPressed: _reload, icon: const Icon(Icons.refresh), label: const Text('Tekrar dene'))]))));
-    }
-
-    final activeCount = _members.where((m) => m['status'] == 'active').length;
-    final pendingCount = _members.where((m) => m['status'] == 'pending').length;
-    final cs = Theme.of(context).colorScheme;
-
+    final owner = s._info['created_by'] == s._uid, about = '${s._info['description'] ?? ''}'.trim();
+    final waiting = [for (final m in s._members) if (m['status'] == 'pending') m];
+    final active = [for (final m in s._members) if (m['status'] == 'active') m]..sort((a, b) => _roles.keys.toList().indexOf('${a['role']}').compareTo(_roles.keys.toList().indexOf('${b['role']}')));
+    Widget person(_Row m, {String note = '', Widget? trailing, VoidCallback? onTap}) => ListTile(
+          leading: Avatar(name: s._who(m['user_id']), url: '${s._people['${m['user_id']}']?['avatar_url'] ?? ''}', size: 46),
+          title: Text(s._who(m['user_id']), maxLines: 1, overflow: TextOverflow.ellipsis),
+          subtitle: note.isEmpty ? null : Text(note),
+          trailing: trailing,
+          onTap: onTap,
+        );
     return Scaffold(
-      appBar: AppBar(
-        title: Text((_community['name'] ?? 'Topluluk').toString(), style: const TextStyle(fontWeight: FontWeight.w900)),
-        actions: [
-          IconButton(onPressed: _showMembers, icon: const Icon(Icons.group_outlined), tooltip: 'Üyeler'),
-          if (_manager) IconButton(onPressed: _editCommunity, icon: const Icon(Icons.edit_outlined), tooltip: 'Topluluğu düzenle'),
-          if (_manager) IconButton(onPressed: _showInviteSheet, icon: const Icon(Icons.person_add_alt_1_rounded), tooltip: 'Davet et'),
-          if (_manager && pendingCount > 0) Badge(label: Text('$pendingCount'), child: IconButton(onPressed: _showJoinRequests, icon: const Icon(Icons.how_to_reg_rounded), tooltip: 'Katılım istekleri')),
-        ],
-      ),
-      body: Column(children: [
-        Container(
-          width: double.infinity,
-          margin: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [cs.primary.withValues(alpha: .22), cs.surfaceContainerHigh, cs.tertiary.withValues(alpha: .08)]),
-            borderRadius: BorderRadius.circular(26),
-            border: Border.all(color: cs.primary.withValues(alpha: .22)),
-          ),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              CircleAvatar(radius: 24, backgroundImage: (_community['avatar_url'] ?? '').toString().isEmpty ? null : NetworkImage(_community['avatar_url'].toString()), child: (_community['avatar_url'] ?? '').toString().isEmpty ? Icon(_community['is_private'] == true ? Icons.lock_rounded : Icons.groups_rounded) : null),
-              const SizedBox(width: 12),
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('@${_community['slug'] ?? ''} • ${_community['sport'] ?? 'Spor'}', style: TextStyle(color: cs.primary, fontWeight: FontWeight.w900)), Text('$activeCount üye • ${_community['is_private'] == true ? 'Özel' : 'Herkese açık'}', style: Theme.of(context).textTheme.bodySmall)])),
-              if (_manager) const Tooltip(message:'Yönetici',child:Icon(Icons.admin_panel_settings_rounded)),
-            ]),
+      appBar: PageHeader(title: 'Topluluk bilgisi', actions: [if (s._manager) TextButton(onPressed: _edit, child: const Text('Düzenle'))]),
+      body: ListView(padding: const EdgeInsets.only(bottom: 28), children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+          child: Column(children: [
+            Avatar(name: s._name, url: '${s._info['avatar_url'] ?? ''}', size: 96),
             const SizedBox(height: 12),
-            Text((_community['description'] ?? 'Tribün sohbeti').toString(), style: const TextStyle(fontSize: 16, height: 1.35)),
+            Text(s._name, textAlign: TextAlign.center, style: display(32)),
+            Text('${s._info['is_private'] == true ? 'Özel' : 'Herkese açık'}, ${s._info['sport'] ?? 'Genel'}', style: Theme.of(context).textTheme.bodyMedium),
+            if (about.isNotEmpty) ...[const SizedBox(height: 10), Text(about, textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyLarge)],
           ]),
         ),
-        Expanded(
-          child: !_joined
-              ? _JoinGate(isPrivate: _community['is_private'] == true)
-              : StreamBuilder<List<Map<String, dynamic>>>(
-                  stream: _messageStream(),
-                  builder: (context, snapshot) {
-                    if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
-                      return const Center(child: CircularProgressIndicator());
-                    }
-                    if (snapshot.hasError) return Center(child: Text('Sohbet akışı açılamadı: ${_friendly(snapshot.error!)}'));
-                    final messages = [...(snapshot.data ?? const <Map<String,dynamic>>[])]
-                      ..sort((a,b)=>(a['created_at']??'').toString().compareTo((b['created_at']??'').toString()));
-                    if (messages.isEmpty) {
-                      return const Center(child: Text('Henüz mesaj yok. Tribünde ilk sözü sen söyle.'));
-                    }
-                    if(_lastMessageCount!=messages.length){
-                      _lastMessageCount=messages.length;
-                      WidgetsBinding.instance.addPostFrameCallback((_) {
-                        if (mounted && _scroll.hasClients) {
-                          _scroll.animateTo(_scroll.position.maxScrollExtent, duration: const Duration(milliseconds:180), curve: Curves.easeOut);
-                        }
-                      });
-                    }
-                    return ListView.builder(
-                      controller: _scroll,
-                      padding: const EdgeInsets.fromLTRB(14, 6, 14, 14),
-                      itemCount: messages.length,
-                      itemBuilder: (_, i) {
-                        final current=DateTime.tryParse((messages[i]['created_at']??'').toString())?.toLocal();
-                        final previous=i==0?null:DateTime.tryParse((messages[i-1]['created_at']??'').toString())?.toLocal();
-                        final showDate=current!=null&&(previous==null||current.year!=previous.year||current.month!=previous.month||current.day!=previous.day);
-                        return Column(children:[
-                          if(showDate)Padding(padding:const EdgeInsets.symmetric(vertical:10),child:Chip(label:Text('${current.day}.${current.month}.${current.year}'))),
-                          _messageBubble(messages[i]),
-                        ]);
-                      },
-                    );
-                  },
-                ),
-        ),
-        if (_joined)
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-              child: Column(mainAxisSize:MainAxisSize.min,children:[
-                if(_replyName.isNotEmpty)Container(
-                  width:double.infinity,
-                  margin:const EdgeInsets.only(bottom:7),
-                  padding:const EdgeInsets.fromLTRB(12,8,6,8),
-                  decoration:BoxDecoration(color:Theme.of(context).colorScheme.surfaceContainerHigh,borderRadius:BorderRadius.circular(12)),
-                  child:Row(children:[const Icon(Icons.reply_rounded,size:18),const SizedBox(width:8),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(_replyName,style:const TextStyle(fontWeight:FontWeight.w900,fontSize:12)),Text(_replyPreview,maxLines:1,overflow:TextOverflow.ellipsis)])),IconButton(visualDensity:VisualDensity.compact,onPressed:()=>setState((){_replyName='';_replyPreview='';}),icon:const Icon(Icons.close_rounded,size:18))]),
-                ),
-                Row(children: [
-                  Expanded(child: TextField(controller: _messageController, minLines: 1, maxLines: 5, textInputAction: TextInputAction.newline, decoration: const InputDecoration(hintText: 'Tribüne mesaj yaz…', prefixIcon: Icon(Icons.forum_outlined)))),
-                  const SizedBox(width: 8),
-                  IconButton.filled(onPressed: _sending ? null : _sendMessage, icon: _sending ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.send_rounded)),
-                ]),
+        const Divider(),
+        if (s._joined) SettingRow('Sporcu davet et', icon: Icons.person_add_alt_rounded, onTap: _invite),
+        SettingRow('Bağlantıyı paylaş', icon: Icons.ios_share_rounded, onTap: () => Share.share(communityLink(s.widget.id, s._name))),
+        if (s._manager && waiting.isNotEmpty) ...[
+          const SectionTitle('Katılmak isteyenler'),
+          for (final m in waiting)
+            person(
+              m,
+              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                IconButton(tooltip: 'Geri çevir', onPressed: () => _do(() => s._c.rpc('resolve_community_request', params: {'p_community': s.widget.id, 'p_user': m['user_id'], 'p_accept': false})), icon: const Icon(Icons.close_rounded)),
+                FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(0, 40), padding: const EdgeInsets.symmetric(horizontal: 16)), onPressed: () => _do(() => s._c.rpc('resolve_community_request', params: {'p_community': s.widget.id, 'p_user': m['user_id'], 'p_accept': true})), child: const Text('Al')),
               ]),
+              onTap: () => context.push('/user/${m['user_id']}'),
             ),
-          ),
+        ],
+        if (active.isNotEmpty) SectionTitle('${active.length} üye'),
+        for (final m in active) person(m, note: m['role'] == 'member' ? '' : _roles[m['role']] ?? '', trailing: m['user_id'] == s._uid ? null : const Icon(Icons.more_horiz_rounded), onTap: () => _member(m)),
+        const SizedBox(height: 18),
+        SettingRow('Topluluğu şikâyet et', onTap: () => reportContent(context, target: 'Topluluk', type: 'community', id: s.widget.id, snapshot: {'display_name': s._name, 'content': about})),
+        if (s._joined) SettingRow(owner ? 'Topluluğu sil' : 'Topluluktan ayrıl', danger: true, onTap: () => _leave(owner)),
       ]),
     );
   }
-
-  Widget _messageBubble(Map<String, dynamic> message) {
-    final uid = (message['user_id'] ?? '').toString();
-    final mine = uid == _uid;
-    return FutureBuilder<Map<String, dynamic>>(
-      future: _profile(uid),
-      builder: (context, snap) {
-        final p = snap.data ?? _profiles[uid] ?? const {};
-        final avatar = (p['avatar_url'] ?? '').toString();
-        final name = (p['display_name'] ?? p['username'] ?? 'Üye').toString();
-        final created = DateTime.tryParse((message['created_at'] ?? '').toString())?.toLocal();
-        return Align(
-          alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 620),
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Row(crossAxisAlignment: CrossAxisAlignment.end, mainAxisAlignment: mine ? MainAxisAlignment.end : MainAxisAlignment.start, children: [
-                if (!mine) ...[CircleAvatar(radius: 16, backgroundImage: avatar.isEmpty ? null : NetworkImage(avatar), child: avatar.isEmpty ? Text(name.isEmpty ? '?' : name[0].toUpperCase()) : null), const SizedBox(width: 8)],
-                Flexible(child: GestureDetector(
-                  onLongPress: () => _messageMenu(message, mine, name),
-                  child: Container(
-                  padding: const EdgeInsets.fromLTRB(12, 9, 12, 8),
-                  decoration: BoxDecoration(color: mine ? Theme.of(context).colorScheme.primaryContainer : Theme.of(context).colorScheme.surfaceContainerHigh, borderRadius: BorderRadius.only(topLeft: const Radius.circular(17), topRight: const Radius.circular(17), bottomLeft: Radius.circular(mine ? 17 : 5), bottomRight: Radius.circular(mine ? 5 : 17))),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    if (!mine) Text(name, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 12)),
-                    Text((message['body'] ?? '').toString()),
-                    if (created != null) Padding(padding: const EdgeInsets.only(top: 3), child: Text('${created.hour.toString().padLeft(2, '0')}:${created.minute.toString().padLeft(2, '0')}', style: Theme.of(context).textTheme.labelSmall)),
-                  ]),
-                ),
-                )),
-              ]),
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  Future<void> _editCommunity() async {
-    if (!_manager) {
-      return;
-    }
-    final name = TextEditingController(text: (_community['name'] ?? '').toString());
-    final desc = TextEditingController(text: (_community['description'] ?? '').toString());
-    var private = _community['is_private'] == true;
-    final save = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (sheet) => StatefulBuilder(
-        builder: (context, setSheet) => SafeArea(
-          top: false,
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(16, 4, 16, 18 + MediaQuery.viewInsetsOf(context).bottom),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Text('Topluluğu düzenle', style: TextStyle(fontSize:21,fontWeight:FontWeight.w900)),
-                const SizedBox(height:12),
-                TextField(controller:name,maxLength:60,decoration:const InputDecoration(labelText:'Topluluk adı')),
-                TextField(controller:desc,minLines:3,maxLines:5,maxLength:400,decoration:const InputDecoration(labelText:'Açıklama')),
-                SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Özel topluluk'),value:private,onChanged:(v)=>setSheet(()=>private=v)),
-                const SizedBox(height:8),
-                FilledButton.icon(
-                  onPressed: name.text.trim().length < 2 ? null : () => Navigator.pop(sheet,true),
-                  icon: const Icon(Icons.save_outlined),
-                  label: const Text('Kaydet'),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    ) ?? false;
-    if (!save) {
-      name.dispose(); desc.dispose(); return;
-    }
-    try {
-      await _client.from('communities').update({
-        'name': name.text.trim(),
-        'description': desc.text.trim(),
-        'is_private': private,
-      }).eq('id',widget.id);
-      await _reload();
-      if (mounted) {
-        _snack('Topluluk güncellendi.');
-      }
-    } catch (e) {
-      if (mounted) _snack('Topluluk güncellenemedi: ${_friendly(e)}',error:true);
-    } finally {
-      name.dispose(); desc.dispose();
-    }
-  }
-
-  Future<void> _messageMenu(Map<String,dynamic> message, bool mine, String authorName) async {
-    final action = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      builder: (sheet) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(leading:const Icon(Icons.reply_rounded),title:const Text('Yanıtla'),onTap:()=>Navigator.pop(sheet,'reply')),
-            if (mine) ListTile(leading:const Icon(Icons.edit_outlined),title:const Text('Mesajı düzenle'),onTap:()=>Navigator.pop(sheet,'edit')),
-            if (mine || _manager) ListTile(leading:const Icon(Icons.delete_outline,color:Colors.red),title:const Text('Mesajı sil',style:TextStyle(color:Colors.red)),onTap:()=>Navigator.pop(sheet,'delete')),
-          ],
-        ),
-      ),
-    );
-    if (action == null || !mounted) {
-      return;
-    }
-    if(action=='reply'){
-      final preview=(message['body']??'').toString().replaceAll('\n',' ').trim();
-      setState((){_replyName=authorName;_replyPreview=preview.length>70?'${preview.substring(0,70)}…':preview;});
-      return;
-    }
-    try {
-      if (action == 'delete' && (mine || _manager)) {
-        await _client.from('community_messages').delete().eq('id',message['id']);
-        if (mounted) {
-          _snack('Mesaj silindi.');
-        }
-      } else if (action == 'edit' && mine) {
-        final controller = TextEditingController(text:(message['body']??'').toString());
-        final edited = await showDialog<String>(
-          context: context,
-          builder: (dialog) => AlertDialog(
-            title: const Text('Mesajı düzenle'),
-            content: TextField(controller:controller,minLines:2,maxLines:6,autofocus:true),
-            actions:[
-              TextButton(onPressed:()=>Navigator.pop(dialog),child:const Text('Vazgeç')),
-              FilledButton(onPressed:()=>Navigator.pop(dialog,controller.text.trim()),child:const Text('Kaydet')),
-            ],
-          ),
-        );
-        controller.dispose();
-        if (edited != null && edited.isNotEmpty) {
-          await _client.from('community_messages').update({'body':edited}).eq('id',message['id']).eq('user_id',_uid);
-          if (mounted) {
-            _snack('Mesaj güncellendi.');
-          }
-        }
-      }
-    } catch (e) {
-      if (mounted) {
-        _snack(_friendly(e), error:true);
-      }
-    }
-  }
-
-  void _showMembers() {
-    showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (sheet) => SafeArea(child: SizedBox(height: MediaQuery.sizeOf(sheet).height * .65, child: ListView(padding: const EdgeInsets.all(16), children: [
-        Row(children: [const Expanded(child: Text('Üyeler', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900))), Text('${_members.where((e) => e['status'] == 'active').length} aktif')]),
-        const SizedBox(height: 10),
-        for (final m in _members.where((e) => e['status'] == 'active')) _memberTile(m),
-      ]))),
-    );
-  }
-
-  Widget _memberTile(Map<String, dynamic> m) {
-    final p = _profiles[m['user_id'].toString()] ?? const {};
-    final a = (p['avatar_url'] ?? '').toString();
-    final role = (m['role'] ?? 'member').toString();
-    return ListTile(
-      leading: CircleAvatar(backgroundImage: a.isEmpty ? null : NetworkImage(a), child: a.isEmpty ? const Icon(Icons.person_outline) : null),
-      title: Text((p['display_name'] ?? p['username'] ?? 'Üye').toString(), style: const TextStyle(fontWeight: FontWeight.w800)),
-      subtitle: Text('@${p['username'] ?? ''} • $role'),
-      trailing: _manager && m['user_id'].toString() != _uid && role != 'owner'
-          ? PopupMenuButton<String>(
-              onSelected: (v) => _memberAction(m, v),
-              itemBuilder: (_) => const [PopupMenuItem(value: 'moderator', child: Text('Moderatör yap')), PopupMenuItem(value: 'member', child: Text('Üye yap')), PopupMenuDivider(), PopupMenuItem(value: 'kick', child: Text('Topluluktan çıkar'))],
-            )
-          : null,
-    );
-  }
-
-  Future<void> _memberAction(Map<String, dynamic> m, String action) async {
-    try {
-      if (action == 'kick') {
-        await _client.from('community_members').delete().eq('community_id', widget.id).eq('user_id', m['user_id']);
-      } else {
-        await _client.from('community_members').update({'role': action}).eq('community_id', widget.id).eq('user_id', m['user_id']);
-      }
-      await _reload();
-      if (mounted) {
-        _snack('Üye işlemi uygulandı.');
-      }
-    } catch (e) {
-      if (mounted) {
-        _snack(_friendly(e), error: true);
-      }
-    }
-  }
-
-  Future<void> _showInviteSheet() async {
-    final q = TextEditingController();
-    List<Map<String, dynamic>> results = const [];
-    bool busy = false;
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (sheet) => StatefulBuilder(builder: (sheet, setSheet) {
-        Future<void> search() async {
-          final value = q.text.trim().replaceFirst('@', '');
-          if (value.length < 2) {
-            return;
-          }
-          setSheet(() => busy = true);
-          try {
-            final rows = await _client.from('profiles').select('id,display_name,username,avatar_url').neq('id', _uid).or('username.ilike.%$value%,display_name.ilike.%$value%').limit(30);
-            results = List<Map<String, dynamic>>.from(rows).where((p) => !_members.any((m) => m['user_id'].toString() == p['id'].toString() && m['status'] == 'active')).toList();
-          } finally {
-            setSheet(() => busy = false);
-          }
-        }
-        return SafeArea(child: SizedBox(height: MediaQuery.sizeOf(sheet).height * .72, child: Column(children: [
-          Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('Topluluğa davet et', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900)), const SizedBox(height: 4), const Text('Kullanıcı ara ve tek dokunuşla davet gönder.'), const SizedBox(height: 12), TextField(controller: q, onSubmitted: (_) => search(), decoration: InputDecoration(prefixIcon: const Icon(Icons.search_rounded), hintText: '@kullanıcı veya isim', suffixIcon: IconButton(onPressed: busy ? null : search, icon: busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.arrow_forward_rounded))))])),
-          Expanded(child: results.isEmpty ? const Center(child: Text('Davet etmek için kullanıcı ara.')) : ListView.builder(itemCount: results.length, itemBuilder: (_, i) {final p = results[i], a = (p['avatar_url'] ?? '').toString(); return ListTile(leading: CircleAvatar(backgroundImage: a.isEmpty ? null : NetworkImage(a), child: a.isEmpty ? const Icon(Icons.person_outline) : null), title: Text((p['display_name'] ?? p['username'] ?? 'Kullanıcı').toString(), style: const TextStyle(fontWeight: FontWeight.w800)), subtitle: Text('@${p['username'] ?? ''}'), trailing: FilledButton.tonal(onPressed: () => _inviteUser(sheet, p['id'].toString(), setSheet, results, i), child: const Text('Davet et'))); })),
-        ])));
-      }),
-    );
-    q.dispose();
-  }
-
-  Future<void> _inviteUser(BuildContext sheet, String userId, StateSetter setSheet, List<Map<String, dynamic>> results, int index) async {
-    try {
-      await _client.from('community_invites').upsert({'community_id': widget.id, 'inviter_id': _uid, 'invitee_id': userId, 'status': 'pending'}, onConflict: 'community_id,invitee_id');
-      try {
-        await _client.from('notifications').insert({
-          'user_id': userId,
-          'actor_id': _uid,
-          'type': 'community_invite',
-          'message': 'seni bir topluluğa davet etti',
-          'is_read': false,
-        });
-      } catch (_) {}
-      setSheet(() => results.removeAt(index));
-      if (mounted) {
-        _snack('Davet gönderildi.');
-      }
-    } catch (e) {
-      if (mounted) _snack('Davet gönderilemedi: ${_friendly(e)}', error: true);
-    }
-  }
-
-  Future<void> _showJoinRequests() async {
-    final pending = _members.where((m) => m['status'] == 'pending').toList();
-    await showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      builder: (sheet) => SafeArea(child: ListView(shrinkWrap: true, padding: const EdgeInsets.all(14), children: [
-        const ListTile(title: Text('Katılım istekleri', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w900))),
-        if (pending.isEmpty) const ListTile(title: Text('Bekleyen istek yok.')),
-        for (final m in pending) ListTile(
-          leading: const CircleAvatar(child: Icon(Icons.person_outline)),
-          title: Text((_profiles[m['user_id'].toString()]?['display_name'] ?? _profiles[m['user_id'].toString()]?['username'] ?? 'Kullanıcı').toString()),
-          subtitle: Text('@${_profiles[m['user_id'].toString()]?['username'] ?? ''}'),
-          trailing: Wrap(spacing: 6, children: [IconButton.filledTonal(onPressed: () => _resolveRequest(sheet, m['user_id'].toString(), false), icon: const Icon(Icons.close_rounded)), FilledButton(onPressed: () => _resolveRequest(sheet, m['user_id'].toString(), true), child: const Text('Kabul'))]),
-        ),
-      ])),
-    );
-  }
-
-  Future<void> _resolveRequest(BuildContext sheet, String userId, bool accept) async {
-    try {
-      try {
-        await _client.rpc('resolve_community_request', params: {'p_community': widget.id, 'p_user': userId, 'p_accept': accept});
-      } catch (_) {
-        if (accept) {
-          await _client.from('community_members').update({'status':'active','role':'member'}).eq('community_id',widget.id).eq('user_id',userId);
-        } else {
-          await _client.from('community_members').delete().eq('community_id',widget.id).eq('user_id',userId).eq('status','pending');
-        }
-      }
-      if (sheet.mounted) {
-        Navigator.pop(sheet);
-      }
-      await _reload();
-      if (mounted) {
-        _snack(accept ? 'Üye kabul edildi.' : 'İstek reddedildi.');
-      }
-    } catch (e) {
-      if (mounted) {
-        _snack(_friendly(e), error: true);
-      }
-    }
-  }
-
-  String _friendly(Object e) {
-    final s = e.toString();
-    if (s.contains('permission denied') || s.contains('row-level security') || s.contains('RLS')) {
-      return 'Bu işlem için backend yetkisi izin vermiyor. QA Test Merkezi topluluk yetki testini çalıştır.';
-    }
-    if (s.contains('does not exist')) {
-      return 'Gerekli topluluk veri yapısı bulunamadı. QA Test Merkezi raporunu kontrol et.';
-    }
-    return s.replaceFirst('PostgrestException(message: ', '').split(', code:').first;
-  }
-
-  void _snack(String message, {bool error = false}) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message), backgroundColor: error ? Theme.of(context).colorScheme.error : null));
-  }
 }
 
-class _JoinGate extends StatelessWidget {
-  const _JoinGate({required this.isPrivate});
-  final bool isPrivate;
-  @override Widget build(BuildContext context) => Center(child: Padding(padding: const EdgeInsets.all(28), child: Column(mainAxisSize: MainAxisSize.min, children: [Icon(isPrivate ? Icons.lock_outline_rounded : Icons.groups_outlined, size: 42), const SizedBox(height: 12), Text(isPrivate ? 'Bu özel topluluğun sohbeti yalnız üyelerine açık.' : 'Sohbete katılmak için önce topluluğa üye ol.', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w800)), const SizedBox(height: 8), const Text('Topluluklar ekranından katıl veya gelen daveti kabul et.', textAlign: TextAlign.center)])));
+class _EditCommunity extends StatefulWidget {
+  const _EditCommunity({required this.info});
+  final _Row info;
+  @override
+  State<_EditCommunity> createState() => _EditState();
+}
+
+class _EditState extends State<_EditCommunity> {
+  late final _name = TextEditingController(text: '${widget.info['name'] ?? ''}'), _about = TextEditingController(text: '${widget.info['description'] ?? ''}');
+  late bool _private = widget.info['is_private'] == true;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _about.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: PageHeader(title: 'Topluluğu düzenle', close: true, actions: [
+          TextButton(
+            onPressed: () => _name.text.trim().length < 3 ? showMessage(context, 'Topluluk adı en az 3 harf olmalı.') : Navigator.pop(context, {'name': _name.text.trim(), 'description': _about.text.trim(), 'is_private': _private}),
+            child: const Text('Kaydet'),
+          ),
+        ]),
+        body: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
+          TextField(controller: _name, maxLength: 60, decoration: const InputDecoration(labelText: 'Adı', counterText: '')),
+          const SizedBox(height: 14),
+          TextField(controller: _about, minLines: 3, maxLines: 6, maxLength: 400, decoration: const InputDecoration(hintText: 'Kimler için, ne konuşulur?')),
+          const SizedBox(height: 10),
+          SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Özel topluluk'), subtitle: const Text('Katılmak isteyenleri sen onaylarsın.'), value: _private, onChanged: (v) => setState(() => _private = v)),
+        ]),
+      );
 }

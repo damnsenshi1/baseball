@@ -57,7 +57,7 @@ class BaseballApp extends ConsumerWidget {
       // Tema geçişini webde anlık, native'de kısa tutuyoruz.
       themeAnimationDuration: kIsWeb ? Duration.zero : const Duration(milliseconds: 120),
       themeAnimationCurve: Curves.easeOut,
-      locale: Locale(settings.languageCode),
+      locale: const Locale('tr'),
       supportedLocales: AppLocalizations.supportedLocales,
       localizationsDelegates: const [
         GlobalMaterialLocalizations.delegate,
@@ -72,7 +72,8 @@ class BaseballApp extends ConsumerWidget {
           child: AppUpdateGate(
             child: MediaQuery(
               data: MediaQuery.of(context).copyWith(
-                textScaler: TextScaler.linear(settings.textScale),
+                // Telefonun yazı boyutu da sayılır; taşma olmasın diye üst sınır var.
+                textScaler: TextScaler.linear((settings.textScale * MediaQuery.textScalerOf(context).scale(16) / 16).clamp(.85, 1.4)),
               ),
               child: child ?? const SizedBox.shrink(),
             ),
