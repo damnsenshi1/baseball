@@ -24,17 +24,21 @@ Deno.serve(async (req) => {
   const { data: allowed } = await supabase.rpc('check_job_secret', { p_secret: req.headers.get('x-baseball-job-secret') ?? '' });
   if (allowed !== true) return json({ error: 'unauthorized' }, 401);
   const day = (back: number) => new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10).replaceAll('-', '');
-  const groups = await Promise.all(leagues.map(async ([slug, name]): Promise<Match[]> => {
+  const problems: Record<string, number> = {};
+  const groups = await Promise.all(leagues.flatMap(([slug, name]) => [0, 1, 2].map(async (back): Promise<Match[]> => {
     try {
-      const r = await fetch(`https://site.api.espn.com/apis/site/v2/sports/soccer/${slug}/scoreboard?dates=${day(2)}-${day(0)}&limit=100`, { signal: AbortSignal.timeout(12_000) });
-      return r.ok ? readMatches(await r.json(), slug, name, countries) : [];
-    } catch (_) {
-      return [];
+      const r = await fetch(`https://site.api.espn.com/apis/site/v2/sports/soccer/${slug}/scoreboard?dates=${day(back)}&limit=100`, { signal: AbortSignal.timeout(12_000), headers: { 'user-agent': 'BASEBALL/1.5 gunun-sorulari' } });
+      if (r.ok) return readMatches(await r.json(), slug, name, countries);
+      problems[`http_${r.status}`] = (problems[`http_${r.status}`] ?? 0) + 1;
+    } catch (e) {
+      const k = (e as Error).name || 'hata';
+      problems[k] = (problems[k] ?? 0) + 1;
     }
-  }));
+    return [];
+  })));
   const rows = questionsFor(groups.flat(), new Date(Date.now() + 4 * 86_400_000).toISOString()).slice(0, 40);
-  if (rows.length === 0) return json({ ok: true, matches: groups.flat().length, added: 0 });
+  if (rows.length === 0) return json({ ok: true, matches: groups.flat().length, added: 0, problems });
   const { data, error } = await supabase.from('quiz_questions').upsert(rows, { onConflict: 'question', ignoreDuplicates: true }).select('id');
   if (error) return json({ error: 'insert_failed', details: error.message }, 500);
-  return json({ ok: true, matches: groups.flat().length, added: data?.length ?? 0 });
+  return json({ ok: true, matches: groups.flat().length, added: data?.length ?? 0, problems });
 });
