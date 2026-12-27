@@ -66,6 +66,11 @@ void main() {
     await dokun(t, find.text('Gündem'));
     await resim(t, 'pencere-gundem');
     await dokun(t, find.text('Sana özel'));
+    // Haberler yüklenince sayfa uzar; kısayollar için başa dönülür.
+    for (var i = 0; i < 6 && find.text('Keşfet').hitTestable().evaluate().isEmpty; i++) {
+      await t.drag(find.byType(CustomScrollView).first, const Offset(0, 500));
+      await bekle(t, 4);
+    }
     await dokun(t, find.text('Keşfet'));
     expect(find.text('Mağaza'), findsOneWidget);
     await dokun(t, find.text('Mağaza'));
