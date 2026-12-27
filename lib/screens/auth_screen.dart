@@ -357,6 +357,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                                 _register ? 'E-posta' : 'E-posta veya kullanıcı adı',
                                 _email,
                                 error: _emailError,
+                                helper: _register ? 'Bu adrese doğrulama kodu göndereceğiz.' : null,
                                 type: TextInputType.emailAddress,
                                 autofill: _register ? const [AutofillHints.email] : const [AutofillHints.username, AutofillHints.email],
                               ),
@@ -417,16 +418,16 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
       );
 
   Widget _codeStep(ColorScheme c) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text('E-postanı onayla', style: display(31, color: c.onSurface)),
+        Text('Hesabını doğrula', style: display(31, color: c.onSurface)),
         const SizedBox(height: 6),
-        Text('$_confirming adresine bir kod gönderdik. Gelen kutunda yoksa istenmeyen klasörüne bak.', style: const TextStyle(fontSize: 17)),
+        Text('$_confirming adresine doğrulama kodu gönderdik. Hesabın kodu yazınca açılır. Gelen kutunda yoksa istenmeyen klasörüne bak.', style: const TextStyle(fontSize: 17)),
         const SizedBox(height: 20),
         CodeField(controller: _code, enabled: !_busy, onResend: _resend, onSubmitted: _confirm),
         const SizedBox(height: 8),
         if (_message != null) _note(c),
         SizedBox(
           height: 54,
-          child: FilledButton(onPressed: _busy ? null : _confirm, child: _busy ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.4)) : const Text('Onayla')),
+          child: FilledButton(onPressed: _busy ? null : _confirm, child: _busy ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.4)) : const Text('Doğrula')),
         ),
         const SizedBox(height: 12),
         SizedBox(height: 54, child: OutlinedButton(onPressed: _busy ? null : () => setState(() => (_confirming = null, _message = null)), child: const Text('Geri dön'))),
