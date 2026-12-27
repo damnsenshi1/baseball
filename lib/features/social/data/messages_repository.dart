@@ -211,6 +211,33 @@ class MessagesRepository {
     return body;
   }
 
+  static const _mediaMarker = '/message-media/';
+  static final Map<String, ({String url, DateTime until})> _signed = {};
+
+  /// Mesaj dosyaları gizlidir; açmak için bir saatlik imzalı bağlantı alınır.
+  /// Bağlantı saklanır ki sohbet her yenilendiğinde resimler baştan yüklenmesin.
+  Future<Map<String, String>> _openMedia(Iterable<String> urls) async {
+    final now = DateTime.now();
+    final paths = {
+      for (final u in urls)
+        if (u.contains(_mediaMarker)) Uri.decodeFull(u.split(_mediaMarker).last.split('?').first),
+    };
+    final missing = paths.where((p) => _signed['$uid|$p']?.until.isAfter(now) != true).toList();
+    if (missing.isNotEmpty) {
+      final rows = await Future.wait(missing.map((p) async {
+        try {
+          return (p, await _c.storage.from('message-media').createSignedUrl(p, 3600));
+        } on StorageException {
+          return (p, ''); // Dosya silinmiş ya da henüz taşınmamış.
+        }
+      }));
+      for (final (p, url) in rows) {
+        if (url.isNotEmpty) _signed['$uid|$p'] = (url: url, until: now.add(const Duration(minutes: 50)));
+      }
+    }
+    return {for (final p in paths) p: _signed['$uid|$p']?.url ?? ''};
+  }
+
   Future<ThreadData> thread(String other) async {
     final rows = await _c
         .from('direct_messages')
@@ -223,6 +250,12 @@ class MessagesRepository {
     final cutoffs = await _conversationCutoffs();
     final cutoff = cutoffs[other];
     final msgs = <DirectMessage>[];
+    final media = await _openMedia([for (final r in rows) (r['media_url'] ?? '').toString()]);
+    String open(String url) {
+      if (!url.contains(_mediaMarker)) return url;
+      final signed = media[Uri.decodeFull(url.split(_mediaMarker).last.split('?').first)] ?? '';
+      return signed.isEmpty ? url : signed;
+    }
     final reactions = <String, List<MessageReaction>>{};
 
     for (final r in List<Map<String, dynamic>>.from(rows)) {
@@ -263,7 +296,7 @@ class MessagesRepository {
           receiverId: r['receiver_id'].toString(),
           body: text,
           replyToId: replyTo,
-          mediaUrl: (r['media_url'] ?? '').toString(),
+          mediaUrl: open((r['media_url'] ?? '').toString()),
           mediaType: (r['media_type'] ?? 'text').toString(),
           durationMs: (r['duration_ms'] as num?)?.toInt() ?? 0,
           read: r['is_read'] == true,

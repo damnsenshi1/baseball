@@ -1,6 +1,7 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -8,6 +9,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'core/localization/app_localizations.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'core/session/user_scope.dart';
+import 'core/system_bars.dart';
 import 'router/app_router.dart';
 import 'providers/app_settings_provider.dart';
 import 'core/qa/qa_diagnostics.dart';
@@ -125,7 +127,9 @@ class BaseballApp extends ConsumerWidget {
         GlobalCupertinoLocalizations.delegate,
       ],
       routerConfig: router,
-      builder: (context, child) => FcmPushBridge(
+      builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+        value: systemBars(Theme.of(context).brightness),
+        child: FcmPushBridge(
         child: NotificationRuntimeBridge(
           child: AppUpdateGate(
             child: MediaQuery(
@@ -136,7 +140,7 @@ class BaseballApp extends ConsumerWidget {
             ),
           ),
         ),
-      ),
+      )),
     );
   }
 }

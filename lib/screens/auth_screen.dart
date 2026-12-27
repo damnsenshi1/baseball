@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -15,6 +16,7 @@ import '../features/auth/widgets/username_field.dart';
 import '../features/profile/data/profile_repository.dart';
 import '../features/moderation/sanction_screen.dart';
 import '../core/media/profile_image_editor.dart';
+import '../core/system_bars.dart';
 
 class AuthScreen extends ConsumerStatefulWidget {
   const AuthScreen({super.key});
@@ -376,7 +378,8 @@ class _AuthState extends ConsumerState<AuthScreen> {
 
   @override
   Widget build(BuildContext c) {
-    return Scaffold(
+    // Giriş ekranının arka planı her temada koyudur.
+    return AnnotatedRegion<SystemUiOverlayStyle>(value: systemBars(Brightness.dark), child: Scaffold(
       body: Container(
         decoration: const BoxDecoration(gradient:LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[Color(0xFF070B14),Color(0xFF10213B),Color(0xFF0A171D),Color(0xFF070B14)],stops:[0,.38,.72,1])),
         child: SafeArea(child: Center(child: ConstrainedBox(constraints:const BoxConstraints(maxWidth:680),child:Container(
@@ -586,6 +589,6 @@ class _AuthState extends ConsumerState<AuthScreen> {
           ],
         )))),
       ),
-    ));
+    )));
   }
 }

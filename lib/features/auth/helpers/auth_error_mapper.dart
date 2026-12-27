@@ -1,11 +1,16 @@
+import 'package:supabase_flutter/supabase_flutter.dart';
+
 class AuthErrorMapper {
   static String map(Object error) {
     final message = error.toString().toLowerCase();
+    if (error is AuthException && (error.message.startsWith('Çok fazla deneme') || error.message.startsWith('Kullanıcı adıyla giriş'))) {
+      return error.message;
+    }
     if (message.contains('invalid login credentials') ||
         message.contains('invalid login') ||
         message.contains('invalid credentials') ||
         message.contains('wrong password')) {
-      return 'E-posta veya parola hatalı. Lütfen tekrar deneyin.';
+      return 'Giriş bilgisi veya parola hatalı. Lütfen tekrar deneyin.';
     }
     if (message.contains('already registered') ||
         message.contains('user already exists') ||

@@ -1,7 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../helpers/auth_validators.dart';
 import 'account_switcher.dart';
 import '../../../core/push/fcm_push_service.dart';
@@ -24,31 +23,32 @@ class AuthRepository {
       password: password,
       data: {'username': AuthValidators.normalizeUsername(username),'display_name': displayName},
     );
-    try{if(r.user!=null)await _client.from('profiles').update({'email':email.trim().toLowerCase()}).eq('id',r.user!.id);}catch(_){}
-    final prefs=await SharedPreferences.getInstance();await prefs.setString('login_email_${AuthValidators.normalizeUsername(username)}',email.trim().toLowerCase());
     return r;
   }
 
   Future<AuthResponse> signIn({required String email,required String password}) async {
-    var loginEmail=email.trim();
-    if(!loginEmail.contains('@')){
-      final handle=AuthValidators.normalizeUsername(loginEmail.replaceFirst(RegExp(r'^@'), ''));
-      final prefs=await SharedPreferences.getInstance();final local=prefs.getString('login_email_$handle');if(local!=null&&local.contains('@'))loginEmail=local;
-      try{
-        final row=await _client.from('profiles').select('email').eq('username',handle).maybeSingle();
-        final resolved=(row?['email']??'').toString().trim();
-        if(resolved.isNotEmpty)loginEmail=resolved;
-      }catch(_){
-        try{
-          final resolved=await _client.rpc('resolve_login_email',params:{'p_username':handle});
-          if(resolved!=null&&resolved.toString().contains('@'))loginEmail=resolved.toString();
-        }catch(_){}
-      }
-      if(!loginEmail.contains('@'))throw const AuthException('Kullanıcı adıyla giriş için hesap eşlemesi bulunamadı. E-posta ile bir kez giriş yapıp profili kaydet.');
+    final loginEmail = email.trim();
+    if (!loginEmail.contains('@') || loginEmail.startsWith('@')) {
+      final r = await _signInWithUsername(loginEmail, password);
+      await AccountSwitcher.rememberCurrent();
+      return r;
     }
     final r=await _client.auth.signInWithPassword(email:loginEmail,password:password);
     await AccountSwitcher.rememberCurrent();
     return r;
+  }
+
+  /// Kullanıcı adı sunucuda çözülür; e-posta telefona hiç gelmez.
+  Future<AuthResponse> _signInWithUsername(String value, String password) async {
+    final handle = AuthValidators.normalizeUsername(value.replaceFirst('@', ''));
+    try {
+      final r = await _client.functions.invoke('giris', body: {'username': handle, 'password': password});
+      return await _client.auth.setSession((r.data as Map)['refresh_token'].toString());
+    } on FunctionException catch (e) {
+      if (e.status == 401) throw const AuthException('Invalid login credentials');
+      if (e.status == 429) throw const AuthException('Çok fazla deneme yapıldı. 15 dakika sonra tekrar dene ya da e-postanla gir.');
+      throw const AuthException('Kullanıcı adıyla giriş şu an yapılamıyor. E-postanla girebilirsin.');
+    }
   }
 
   Future<void> signOut() async {

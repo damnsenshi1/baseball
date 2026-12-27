@@ -36,7 +36,6 @@ class ProfileRepository {
           (m['username'] ?? 'user_${u.id.substring(0, 8)}').toString(),
         ),
         'display_name': displayName,
-        if (u.email != null) 'email': u.email!.trim().toLowerCase(),
         if (avatar.isNotEmpty) 'avatar_url': avatar,
       });
       r = await _client
@@ -175,12 +174,8 @@ class ProfileRepository {
     String? excludeUserId,
   }) async {
     final n = AuthValidators.normalizeUsername(username);
-    final r = await _client
-        .from('profiles')
-        .select('id')
-        .eq('username', n)
-        .maybeSingle();
-    return r == null || r['id'] == excludeUserId;
+    // Sunucu kendi kullanıcı adını boş sayar; excludeUserId yalnız oturumdaki kişi içindir.
+    return await _client.rpc('username_available', params: {'p_username': n}) == true;
   }
 
   Future<void> updateProfile({

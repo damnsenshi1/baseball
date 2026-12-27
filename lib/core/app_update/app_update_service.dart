@@ -13,9 +13,9 @@ import 'apk_update_downloader.dart';
 
 class AppBuildInfo {
   const AppBuildInfo._();
-  static const version = '1.2.4';
-  static const build = 52;
-  static const label = 'v1.2.4';
+  static const version = '1.2.5';
+  static const build = 53;
+  static const label = 'v1.2.5';
 }
 
 class AppRelease {

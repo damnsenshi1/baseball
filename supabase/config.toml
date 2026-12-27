@@ -12,3 +12,7 @@ verify_jwt = true
 verify_jwt = false
 [functions.match-notify]
 verify_jwt = false
+
+# Oturum açmadan çağrılır; deneme sınırı kendi içinde.
+[functions.giris]
+verify_jwt = false
