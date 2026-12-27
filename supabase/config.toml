@@ -38,7 +38,7 @@ content_path = "./supabase/templates/eposta.html"
 [auth.email.notification.password_changed]
 enabled = true
 subject = "BASEBALL şifren değişti"
-content_path = "./supabase/templates/sifre-degisti.html"
+content_path = "./templates/sifre-degisti.html"
 
 # Uygulama çağırır, oturum ister.
 [functions.news-proxy]
