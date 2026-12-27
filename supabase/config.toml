@@ -3,6 +3,43 @@ project_id = "kzebtlzmpeqglnuevhbe"
 [db]
 major_version = 17
 
+# Canlı projenin giriş ve mail ayarları. SMTP bilgisi burada yoktur ve yazılmaz; panelde kayıtlı kalır.
+[remotes.canli]
+project_id = "kzebtlzmpeqglnuevhbe"
+
+[auth]
+site_url = "com.baseball.app://login-callback/"
+additional_redirect_urls = ["com.baseball.app://login-callback/"]
+minimum_password_length = 8
+
+[auth.mfa.totp]
+enroll_enabled = true
+verify_enabled = true
+
+[auth.email]
+# Kod yazılmadan hesap açılmaz.
+enable_confirmations = true
+otp_length = 6
+otp_expiry = 3600
+max_frequency = "60s"
+
+[auth.email.template.confirmation]
+subject = "{{ .Token }} BASEBALL doğrulama kodun"
+content_path = "./supabase/templates/onay.html"
+
+[auth.email.template.recovery]
+subject = "{{ .Token }} BASEBALL şifre yenileme kodun"
+content_path = "./supabase/templates/sifre.html"
+
+[auth.email.template.email_change]
+subject = "{{ .Token }} BASEBALL e-posta değiştirme kodun"
+content_path = "./supabase/templates/eposta.html"
+
+[auth.email.notification.password_changed]
+enabled = true
+subject = "BASEBALL şifren değişti"
+content_path = "./supabase/templates/sifre-degisti.html"
+
 # Uygulama çağırır, oturum ister.
 [functions.news-proxy]
 verify_jwt = true
