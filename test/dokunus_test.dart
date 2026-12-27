@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:sport_hub/core/media/upload_queue.dart';
+import 'package:sport_hub/features/live_scores/goal_celebration.dart';
 
 import 'destek/uygulama.dart';
 
@@ -57,6 +60,44 @@ void main() {
   deneme('kültür sayfası', '/sport-culture', (t) async {
     await dokun(t, find.text('Blue Lock'));
     await resim(t, 'pencere-kultur');
+  });
+  deneme('ana sayfadan bölümlere ve gündeme gidilir', '/home', yazi: 1, (t) async {
+    await dokun(t, find.text('Futbol').first);
+    await dokun(t, find.text('Gündem'));
+    await resim(t, 'pencere-gundem');
+    await dokun(t, find.text('Sana özel'));
+    await dokun(t, find.text('Keşfet'));
+    expect(find.text('Mağaza'), findsOneWidget);
+    await dokun(t, find.text('Mağaza'));
+    expect(find.text('Çerçeveler'), findsOneWidget);
+  });
+  deneme('gol kutlaması', '/home', yazi: 1, (t) async {
+    GoalCelebration.show(t.state<NavigatorState>(find.byType(Navigator).first).overlay!, 'Chelsea gol attı: Coventry City 0–2 Chelsea, 57. dakika. Cole Palmer', sound: false);
+    await bekle(t, 22);
+    expect(find.text('Coventry City 0–2 Chelsea, 57. dakika. Cole Palmer'), findsOneWidget);
+    await resim(t, 'pencere-gol');
+    await bekle(t, 50);
+    expect(find.byType(GoalCelebration), findsNothing);
+  });
+  deneme('paylaşım arka planda sürer, iptal edilir', '/home', yazi: 1.3, (t) async {
+    final queue = ProviderScope.containerOf(t.element(find.byType(UploadStrip))).read(uploadQueueProvider.notifier);
+    var shared = false;
+    queue.add(UploadTask('Videon paylaşıldı', (ref, task) async {
+      task.step('Video hazırlanıyor', .4);
+      await Future<void>.delayed(const Duration(seconds: 2));
+      task.check();
+      shared = true;
+    }));
+    await bekle(t, 3);
+    expect(find.text('Video hazırlanıyor, %40'), findsOneWidget);
+    await resim(t, 'pencere-yukleme');
+    await dokun(t, find.text('İptal et'), kez: 30);
+    expect(shared, isFalse);
+    expect(find.text('İptal et'), findsNothing);
+    queue.add(UploadTask('Videon paylaşıldı', (ref, task) async => throw Exception('bağlantı')));
+    await bekle(t, 3);
+    expect(find.text('Yeniden dene'), findsOneWidget);
+    await dokun(t, find.text('Vazgeç'));
   });
   deneme('arama sonuç verir', '/search', (t) async {
     await t.tap(find.byType(TextField));

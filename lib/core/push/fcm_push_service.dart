@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../firebase_options.dart';
+import '../../features/live_scores/goal_celebration.dart';
 import '../../providers/app_settings_provider.dart';
 import '../../router/app_router.dart';
 import '../app_update/app_update_service.dart';
@@ -228,7 +229,11 @@ class _FcmPushBridgeState extends ConsumerState<FcmPushBridge> {
     if (!mounted) return;
     final route = NotificationRoute.fromData(data);
     if (route == null || route.isEmpty) return;
-    _go(route);
+    _go(route).then((_) {
+      final overlay = ref.read(routerProvider).routerDelegate.navigatorKey.currentState?.overlay;
+      // Bildirim zaten sesli geldi; dokununca yalnızca görüntüsü oynar.
+      if (mounted && overlay != null && data['type'] == 'goal') GoalCelebration.show(overlay, '${data['message'] ?? ''}', sound: false);
+    });
   }
 
   void _openUri(Uri uri) {

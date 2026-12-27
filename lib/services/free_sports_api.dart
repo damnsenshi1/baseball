@@ -1,6 +1,9 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+
+import 'country_names.dart';
 
 /// Modül 19 — Ücretsiz (API key gerektirmeyen) spor API'leri.
 /// ESPN scoreboard, TheSportsDB, Jolpica (F1) ve Open-Meteo tamamen
@@ -13,6 +16,62 @@ class FreeSportsApi {
   static const Map<String,String> _sportsDbLeagueIds={
     'nba':'4387','mlb':'4424','nfl':'4391','nhl':'4380',
   };
+
+  /// Liste ile maç sayfası kaynağın ayrı adreslerinden, farklı anlarda beslenir.
+  /// Her maçın görülen en ileri hâli burada tutulur; bütün ekranlar onu gösterir.
+  static final Map<String, (EspnEvent, DateTime)> _latest = {};
+  static final _sportOf = <String, String>{};
+  static DateTime _liveAt = DateTime(2000);
+  static final latestChanged = ValueNotifier<int>(0);
+
+  static double _progress(EspnEvent e) {
+    if (e.completed) return 1000;
+    if (!e.live) return -1;
+    final text = '${e.status} ${e.statusDetail}'.toLowerCase();
+    if (text.contains('halftime') || RegExp(r'\bht\b').hasMatch(text)) return 45.99;
+    final m = RegExp(r"(\d{1,3})'(?:\s*\+\s*(\d{1,2}))?").firstMatch(e.statusDetail);
+    return m == null ? 0 : int.parse(m[1]!) + (int.tryParse(m[2] ?? '') ?? 0) / 100;
+  }
+
+  static void remember(Iterable<EspnEvent> events) {
+    var changed = false;
+    final now = DateTime.now();
+    for (final e in events) {
+      if (e.id.isEmpty) continue;
+      final old = _latest[e.id];
+      // Eski yanıt yenisini geri almaz; on dakikadan eski kayıt ise söz sahibi değildir.
+      if (old != null && now.difference(old.$2).inMinutes < 10 && _progress(old.$1) > _progress(e)) continue;
+      changed |= old != null && (old.$1.homeScore != e.homeScore || old.$1.awayScore != e.awayScore || old.$1.statusDetail != e.statusDetail);
+      _latest[e.id] = (e, now);
+    }
+    if (changed) latestChanged.value++;
+  }
+
+  /// Yalnızca şu an oynanan maçların liglerini tazeler; ekranlar kendiliğinden güncellenir.
+  static Future<void> refreshLive() async {
+    final now = DateTime.now();
+    if (now.difference(_liveAt).inSeconds < 8) return;
+    _liveAt = now;
+    final leagues = <String>{};
+    for (final (e, _) in _latest.values) {
+      final d = e.date;
+      final due = d != null && now.isAfter(d) && now.difference(d).inHours < 4;
+      if (!e.off && !e.completed && (e.live || due)) leagues.add(e.league);
+    }
+    await Future.wait([
+      for (final l in leagues)
+        if (_sportOf[l] != null)
+          _json('https://site.api.espn.com/apis/site/v2/sports/${_sportOf[l]}/$l/scoreboard').then<void>((j) {
+            _parseScoreboard(j, league: l);
+          }, onError: (_) {}),
+    ]);
+  }
+
+  static EspnEvent latest(EspnEvent e) {
+    final x = _latest[e.id];
+    if (x == null || DateTime.now().difference(x.$2).inMinutes >= 10 || _progress(x.$1) < _progress(e)) return e;
+    return e.withScore(x.$1);
+  }
 
   static DateTime? scoreCacheTime(String sport,String league)=>_scoreCacheAt['$sport|$league'];
 
@@ -46,7 +105,7 @@ class FreeSportsApi {
     if (r.statusCode != 200) {
       throw Exception('API ${r.statusCode}: $url');
     }
-    return jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+    return jsonDecode(utf8.decode(r.bodyBytes), reviver: (k, v) => k == 'displayName' || k == 'shortDisplayName' ? countryNames[v] ?? v : v) as Map<String, dynamic>;
   }
 
   /// ESPN canlı skorlar. [sport]/[league] örnekleri:
@@ -54,6 +113,7 @@ class FreeSportsApi {
   /// hockey/nhl. Tarih seçiliyse o gün istenir.
   static Future<List<EspnEvent>> scoreboard(
       String sport, String league, {DateTime? date, String competitionLabel='', String region=''}) async {
+    _sportOf[league]=sport;
     final day=date==null?'':_yyyymmdd(date);
     final key='$sport|$league|$day';
     try {
@@ -106,7 +166,7 @@ class FreeSportsApi {
 
   static List<EspnEvent> _parseScoreboard(Map<String,dynamic> j,{required String league,String competitionLabel='',String region=''}) {
     final events=(j['events'] as List?)??const[];
-    return events.whereType<Map>().map((raw){
+    final rows = events.whereType<Map>().map((raw){
       final e=Map<String,dynamic>.from(raw);
       final compRaw=(e['competitions'] as List?)?.firstOrNull;
       final comp=compRaw is Map?Map<String,dynamic>.from(compRaw):<String,dynamic>{};
@@ -136,6 +196,8 @@ class FreeSportsApi {
         venue:(venue['fullName']??venue['address']?['city']??'').toString(),
       );
     }).toList();
+    remember(rows);
+    return rows;
   }
 
   /// Türkiye saatine göre belirli bir günün gerçek futbol programı. Avrupa
@@ -334,6 +396,15 @@ class EspnEvent {
   final String league,competition,region,round,venue;
   final bool live,completed;
   final DateTime? date;
+
+  /// İptal ya da ertelenmiş maçın skoru olmaz.
+  bool get off => RegExp('postpon|cancel').hasMatch('$status $statusDetail'.toLowerCase());
+  bool get started => (live || completed) && !off;
+
+  EspnEvent withScore(EspnEvent n) => EspnEvent(
+        id: id, name: name, shortName: shortName, home: home, away: away, homeLogo: homeLogo, awayLogo: awayLogo, date: date, league: league, competition: competition, region: region, round: round, venue: venue,
+        homeScore: n.homeScore, awayScore: n.awayScore, status: n.status, statusDetail: n.statusDetail, live: n.live, completed: n.completed, //
+      );
 }
 
 class EspnArticle {

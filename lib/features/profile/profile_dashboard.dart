@@ -215,7 +215,7 @@ class ProfileView extends ConsumerWidget {
                       Text('@$username', style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: c.onSurfaceVariant)),
                       if (p['is_private'] == true) Icon(Icons.lock_outline_rounded, size: 17, color: c.onSurfaceVariant, semanticLabel: 'Gizli hesap'),
                       if (badge != null) _Chip(badge.label.isEmpty ? badge.name : badge.label, color: badge.colors.first, on: Colors.white),
-                      if (founder?['founder'] == true) _Chip('Kurucu üye ${founder?['number'] ?? ''}', color: Palet.cream, on: Palet.navy),
+                      if (founder?['founder'] == true) _Chip('Kurucu', color: Palet.cream, on: Palet.navy),
                     ]),
                     const SizedBox(height: 8),
                     if (bio.isNotEmpty)

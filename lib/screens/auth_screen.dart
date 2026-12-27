@@ -48,7 +48,7 @@ class AuthScreen extends ConsumerStatefulWidget {
 
 class _AuthScreenState extends ConsumerState<AuthScreen> {
   late bool _register = widget.register;
-  bool _busy = false, _hidden = true, _info = false;
+  bool _busy = false, _hidden = true, _info = false, _returning = false;
   String? _message, _emailError, _passwordError, _usernameError, _nameError;
   bool? _free;
   bool _checking = false;
@@ -72,7 +72,10 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
       }
     });
     SharedPreferences.getInstance().then((p) {
-      if (mounted && _email.text.isEmpty) _email.text = p.getString('remember_email') ?? '';
+      final known = p.getString('remember_email') ?? '';
+      if (!mounted || known.isEmpty) return;
+      setState(() => _returning = true);
+      if (_email.text.isEmpty && !_register) _email.text = known;
     });
   }
 
@@ -279,7 +282,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                           padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
                           child: AutofillGroup(
                             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                              Text(_register ? 'Aramıza katıl' : 'Tekrar hoş geldin', style: display(31, color: c.onSurface)),
+                              Text(_register ? 'Aramıza katıl' : _returning ? 'Tekrar hoş geldin' : 'Hoş geldin', style: display(31, color: c.onSurface)),
                               const SizedBox(height: 18),
                               if (_register) ...[
                                 Row(children: [
@@ -328,7 +331,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                               if (!_register)
                                 Align(
                                   alignment: Alignment.centerRight,
-                                  child: TextButton(onPressed: () => context.push('/forgot-password'), child: const Text('Şifremi unuttum')),
+                                  child: TextButton(onPressed: () => context.push('/forgot-password'), child: const Text('Parolanı mı unuttun?')),
                                 ),
                               const SizedBox(height: 4),
                               SizedBox(
@@ -344,12 +347,11 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                                 const SizedBox(height: 12),
                                 SizedBox(height: 52, child: OutlinedButton(onPressed: _busy ? null : _google, child: const Text('Google ile devam et'))),
                               ],
+                              const SizedBox(height: 12),
+                              SizedBox(height: 54, child: OutlinedButton(onPressed: _busy ? null : _switch, child: Text(_register ? 'Zaten hesabım var' : 'Hesap oluştur'))),
                               const Spacer(),
-                              const SizedBox(height: 16),
-                              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                                Text(_register ? 'Hesabın var mı?' : 'Hesabın yok mu?', style: const TextStyle(fontSize: 16)),
-                                TextButton(onPressed: _busy ? null : _switch, child: Text(_register ? 'Giriş yap' : 'Kayıt ol', style: const TextStyle(fontSize: 16))),
-                              ]),
+                              const SizedBox(height: 10),
+                              Center(child: TextButton(onPressed: _busy ? null : () => showGuestSupport(context, contact: _email.text.trim()), child: const Text('Yardım al'))),
                             ]),
                           ),
                         ),
@@ -377,6 +379,71 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   }
 }
 
+/// Hesabına giremeyen kişinin destek mesajı; uygulama sahibine düşer.
+Future<void> showGuestSupport(BuildContext context, {String contact = ''}) async {
+  final sent = await showModalBottomSheet<bool>(context: context, isScrollControlled: true, builder: (_) => _GuestSupport(contact: contact));
+  if (sent == true && context.mounted) showMessage(context, 'Mesajın ulaştı. Yazdığın adrese dönüş yapacağız.');
+}
+
+class _GuestSupport extends StatefulWidget {
+  const _GuestSupport({required this.contact});
+  final String contact;
+  @override
+  State<_GuestSupport> createState() => _GuestSupportState();
+}
+
+class _GuestSupportState extends State<_GuestSupport> {
+  late final _contact = TextEditingController(text: widget.contact.contains('@') ? widget.contact : '');
+  final _body = TextEditingController();
+  bool _busy = false;
+  String? _contactError, _bodyError;
+
+  @override
+  void dispose() {
+    _contact.dispose();
+    _body.dispose();
+    super.dispose();
+  }
+
+  Future<void> _send() async {
+    setState(() {
+      _contactError = AuthValidators.validateEmail(_contact.text.trim());
+      _bodyError = _body.text.trim().length < 5 ? 'Ne olduğunu kısaca yaz.' : null;
+    });
+    if (_busy || _contactError != null || _bodyError != null) return;
+    setState(() => _busy = true);
+    try {
+      await Supabase.instance.client.rpc('guest_support', params: {'p_contact': _contact.text.trim(), 'p_body': _body.text.trim()});
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _bodyError = '$e'.contains('cok_fazla_istek') ? 'Kısa sürede çok mesaj gönderildi. Bir saat sonra yeniden dene.' : 'Gönderilemedi. İnternetini kontrol edip tekrar dene.';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+        child: SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(20, 0, 20, 16 + MediaQuery.viewInsetsOf(context).bottom),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text('Yardım al', style: Theme.of(context).textTheme.headlineMedium),
+            const SizedBox(height: 4),
+            const Text('Giriş yapamıyor ya da hesap açamıyorsan bize yaz. Şifreni yazma.', style: TextStyle(fontSize: 16)),
+            const SizedBox(height: 16),
+            TextField(controller: _contact, keyboardType: TextInputType.emailAddress, autofillHints: const [AutofillHints.email], decoration: InputDecoration(labelText: 'Sana ulaşacağımız e-posta', errorText: _contactError)),
+            const SizedBox(height: 14),
+            TextField(controller: _body, minLines: 4, maxLines: 7, maxLength: 1000, textCapitalization: TextCapitalization.sentences, decoration: InputDecoration(labelText: 'Ne oldu?', alignLabelWithHint: true, errorText: _bodyError, errorMaxLines: 2)),
+            const SizedBox(height: 8),
+            SizedBox(height: 54, child: FilledButton(onPressed: _busy ? null : _send, child: Text(_busy ? 'Gönderiliyor' : 'Gönder'))),
+          ]),
+        ),
+      );
+}
+
 /// Krem deri, kırmızı dikiş ve logo: beyzbol topu.
 class _BallHeader extends StatelessWidget {
   const _BallHeader({this.small = false});
@@ -400,7 +467,7 @@ class _BallHeader extends StatelessWidget {
               BaseballWordmark(height: small ? 62 : 96),
               if (!small) ...[
                 const SizedBox(height: 12),
-                const Text('Sporcuların buluştuğu yer', style: TextStyle(color: Palet.navy, fontSize: 16, fontWeight: FontWeight.w600)),
+                const Text('Sporcuların buluştuğu yer', textScaler: TextScaler.noScaling, style: TextStyle(color: Palet.navy, fontSize: 16, fontWeight: FontWeight.w600)),
               ],
             ]),
           ),

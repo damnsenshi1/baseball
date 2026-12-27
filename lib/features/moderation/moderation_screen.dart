@@ -563,9 +563,7 @@ class _ReportsTab extends ConsumerStatefulWidget {
 
 class _ReportsTabState extends ConsumerState<_ReportsTab> {
   String filter = 'all';
-  StreamSubscription<List<Map<String, dynamic>>>? _reportsSub;
-  StreamSubscription<List<Map<String, dynamic>>>? _ticketsSub;
-  StreamSubscription<List<Map<String, dynamic>>>? _tombstonesSub;
+  RealtimeChannel? _channel;
   Timer? _refreshDebounce;
 
   void _queueRemoteRefresh() {
@@ -582,26 +580,16 @@ class _ReportsTabState extends ConsumerState<_ReportsTab> {
   @override
   void initState() {
     super.initState();
-    final client = Supabase.instance.client;
-    _reportsSub = client.from('reports').stream(primaryKey: ['id']).listen((_) {
-      _queueRemoteRefresh();
-    });
-    _ticketsSub = client.from('support_tickets').stream(primaryKey: ['id']).listen((_) {
-      _queueRemoteRefresh();
-    });
-    _tombstonesSub = client
-        .from('moderation_panel_tombstones')
-        .stream(primaryKey: ['entity_type', 'entity_id'])
-        .listen((_) {
-      _queueRemoteRefresh();
-    });
+    var channel = Supabase.instance.client.channel('yonetim_${identityHashCode(this)}');
+    for (final t in ['reports', 'support_tickets', 'moderation_panel_tombstones']) {
+      channel = channel.onPostgresChanges(event: PostgresChangeEvent.all, schema: 'public', table: t, callback: (_) => _queueRemoteRefresh());
+    }
+    _channel = channel.subscribe();
   }
 
   @override
   void dispose() {
-    _reportsSub?.cancel();
-    _ticketsSub?.cancel();
-    _tombstonesSub?.cancel();
+    _channel?.unsubscribe();
     _refreshDebounce?.cancel();
     super.dispose();
   }

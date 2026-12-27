@@ -6,25 +6,26 @@ import '../../social/data/social_repository.dart';
 import '../data/posts_repository.dart';
 import '../models/feed_item.dart';
 
-enum FeedTab { forYou, following }
+enum FeedTab { forYou, following, news }
 
 final selectedFeedTabProvider = StateProvider<FeedTab>((ref) => FeedTab.forYou);
 final selectedSportProvider = StateProvider<SportCategory>((ref) => SportCategory.all);
 
 /// Sayfa sayfa yüklenen akış. Sona yaklaşınca [loadMore] çağrılır.
 class FeedNotifier extends AsyncNotifier<List<FeedItem>> {
-  FeedNotifier({this.followingOnly = false, this.videosOnly = false});
-  final bool followingOnly, videosOnly;
+  FeedNotifier({this.followingOnly = false, this.videosOnly = false, this.bySport = false});
+  final bool followingOnly, videosOnly, bySport;
 
   bool _busy = false, _end = false;
   bool get atEnd => _end;
 
   Future<List<FeedItem>> _page([DateTime? before]) =>
-      ref.read(postsRepositoryProvider).getFeed(before: before, followingOnly: followingOnly, videosOnly: videosOnly);
+      ref.read(postsRepositoryProvider).getFeed(before: before, followingOnly: followingOnly, videosOnly: videosOnly, sport: bySport ? ref.read(selectedSportProvider) : SportCategory.all);
 
   @override
   Future<List<FeedItem>> build() async {
     ref.watch(authScopeProvider);
+    if (bySport) ref.watch(selectedSportProvider);
     _busy = false;
     final items = await _page();
     _end = items.length < PostsRepository.pageSize;
@@ -63,6 +64,8 @@ class FeedNotifier extends AsyncNotifier<List<FeedItem>> {
 
 final feedItemsProvider = AsyncNotifierProvider<FeedNotifier, List<FeedItem>>(FeedNotifier.new);
 final followingFeedProvider = AsyncNotifierProvider<FeedNotifier, List<FeedItem>>(() => FeedNotifier(followingOnly: true));
+/// Ana sayfada seçilen spor dalının gönderileri.
+final sportFeedProvider = AsyncNotifierProvider<FeedNotifier, List<FeedItem>>(() => FeedNotifier(bySport: true));
 final videoFeedProvider = AsyncNotifierProvider<FeedNotifier, List<FeedItem>>(() => FeedNotifier(videosOnly: true));
 
 final postByIdProvider = FutureProvider.family<FeedItem?, String>((ref, id) async {

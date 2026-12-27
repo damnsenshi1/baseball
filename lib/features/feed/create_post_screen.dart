@@ -199,6 +199,7 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
         ref.read(v23SocialRepositoryProvider).deleteDraft(widget.draft!['id'].toString()).then((_) => ref.invalidate(draftsProvider), onError: (_) {});
       }
       ref.invalidate(feedItemsProvider);
+      ref.invalidate(sportFeedProvider);
       ref.invalidate(followingFeedProvider);
       ref.invalidate(myPostsProvider);
       ref.invalidate(profileStatsProvider);

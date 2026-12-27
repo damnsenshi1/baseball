@@ -24,15 +24,20 @@ final suggestedPeopleProvider = FutureProvider.autoDispose<List<SocialUser>>((re
 });
 final popularTagsProvider = FutureProvider.autoDispose<List<String>>((ref) => ref.read(socialRepositoryProvider).popularTags());
 
-const _places = [
+/// Uygulamanın bütün bölümleri. Ana sayfadaki kısayol şeridi de bunu kullanır.
+const appPlaces = [
   ('Haberler', Icons.newspaper_rounded, '/news-hub'),
   ('Topluluklar', Icons.groups_outlined, '/communities'),
+  ('Oyunlar', Icons.sports_esports_outlined, '/game'),
+  ('Mağaza', Icons.storefront_outlined, '/store'),
   ('Antrenman', Icons.fitness_center_rounded, '/fitness'),
   ('Eş sporcu', Icons.handshake_outlined, '/fan-match'),
-  ('Yardımcı', Icons.help_outline_rounded, '/ai-assistant'),
   ('Yayın odası', Icons.live_tv_rounded, '/broadcast-room'),
+  ('Maçlar', Icons.scoreboard_outlined, '/sports-calendar'),
+  ('Görevler', Icons.task_alt_rounded, '/daily-quests'),
+  ('Başarılar', Icons.emoji_events_outlined, '/achievements'),
   ('Kültür', Icons.menu_book_rounded, '/sport-culture'),
-  ('Oyunlar', Icons.sports_esports_outlined, '/game'),
+  ('Yardımcı', Icons.help_outline_rounded, '/ai-assistant'),
 ];
 
 /// Keşfet: arama, bölümler, sporcu önerileri, gündem ve paylaşımlar.
@@ -205,7 +210,7 @@ class _Discover extends ConsumerWidget {
                 maxScaleFactor: 1.15,
                 child: LayoutBuilder(
                   builder: (_, box) => Wrap(children: [
-                    for (final p in _places)
+                    for (final p in appPlaces)
                       SizedBox(
                         width: box.maxWidth / 4,
                         child: InkWell(
