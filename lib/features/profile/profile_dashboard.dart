@@ -14,6 +14,7 @@ import '../feed/models/feed_item.dart';
 import '../feed/widgets/post_actions.dart' show cleanPostText;
 import '../feed/widgets/post_media.dart' show showPhotoViewer;
 import '../moderation/report_dialog.dart';
+import '../privacy/privacy_settings.dart' show PeopleList;
 import '../moderation/report_service.dart';
 import '../news/news_share_bus.dart';
 import '../social/data/social_repository.dart';
@@ -215,7 +216,7 @@ class ProfileView extends ConsumerWidget {
                       child: _mine
                           ? OutlinedButton(style: OutlinedButton.styleFrom(minimumSize: const Size(0, 42)), onPressed: () => context.push('/profile-edit'), child: const Text('Profili düzenle'))
                           : Row(children: [
-                              FollowButton(userId: userId, name: name, initial: data.follow),
+                              FollowButton(userId: userId, name: name, initial: data.follow, followsMe: stats.followsMe),
                               const SizedBox(width: 8),
                               OutlinedButton(style: OutlinedButton.styleFrom(minimumSize: const Size(0, 38), padding: const EdgeInsets.symmetric(horizontal: 14)), onPressed: () => context.push('/messages/$userId'), child: const Text('Mesaj')),
                             ]),
@@ -270,6 +271,7 @@ class ProfileView extends ConsumerWidget {
                       _Stat(stats.followers, 'Takipçi', canSee ? () => context.push('/connections/$userId/followers') : null),
                       _Stat(stats.following, 'Takip', canSee ? () => context.push('/connections/$userId/following') : null),
                     ]),
+                    if (stats.mutualCount > 0) _Mutual(stats),
                     if (_mine) const _Highlights(),
                     const SizedBox(height: 6),
                   ]),
@@ -295,12 +297,18 @@ class ProfileView extends ConsumerWidget {
 
   Future<void> _menu(BuildContext context, WidgetRef ref, String name, Map<String, dynamic> p) async {
     final red = Theme.of(context).colorScheme.error;
+    final n = PeopleList.of(ref);
+    final hidden = await n.has(PeopleList.stories, userId), restricted = await n.has(PeopleList.restricted, userId);
+    if (!context.mounted) return;
     final v = await showModalBottomSheet<String>(
+      isScrollControlled: true,
       context: context,
       builder: (s) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           ListTile(leading: const Icon(Icons.ios_share_rounded), title: const Text('Profili paylaş'), onTap: () => Navigator.pop(s, 'share')),
           ListTile(leading: const Icon(Icons.volume_off_outlined), title: const Text('Gönderilerini akışımda gösterme'), onTap: () => Navigator.pop(s, 'mute')),
+          ListTile(leading: const Icon(Icons.hide_source_rounded), title: Text(hidden ? 'Hikâyemi göster' : 'Hikâyemi gizle'), subtitle: hidden ? null : const Text('Hikâyelerini görmez, haberi olmaz.'), onTap: () => Navigator.pop(s, 'story')),
+          ListTile(leading: const Icon(Icons.front_hand_outlined), title: Text(restricted ? 'Kısıtlamayı kaldır' : 'Kısıtla'), subtitle: restricted ? null : const Text('Yorumunu yalnızca kendisi görür, mesajı isteklere düşer.'), onTap: () => Navigator.pop(s, 'restrict')),
           ListTile(leading: Icon(Icons.block_rounded, color: red), title: Text('Engelle', style: TextStyle(color: red)), onTap: () => Navigator.pop(s, 'block')),
           ListTile(leading: Icon(Icons.flag_outlined, color: red), title: Text('Şikâyet et', style: TextStyle(color: red)), onTap: () => Navigator.pop(s, 'report')),
           const SizedBox(height: 8),
@@ -315,6 +323,12 @@ class ProfileView extends ConsumerWidget {
         case 'mute':
           await ref.read(v23SocialRepositoryProvider).setUserMuted(userId, true);
           if (context.mounted) showMessage(context, '$name artık akışında görünmeyecek.');
+        case 'story':
+          await n.set(PeopleList.stories, userId, !hidden);
+          if (context.mounted) showMessage(context, hidden ? '$name hikâyelerini yeniden görebilir.' : '$name artık hikâyelerini görmeyecek.');
+        case 'restrict':
+          await n.set(PeopleList.restricted, userId, !restricted);
+          if (context.mounted) showMessage(context, restricted ? 'Kısıtlama kaldırıldı.' : '$name kısıtlandı.');
         case 'block':
           final yes = await showDialog<bool>(
             context: context,
@@ -510,6 +524,29 @@ class PostCell extends StatelessWidget {
           ),
         ]),
       ),
+    );
+  }
+}
+
+/// "Ayşe, Barış ve 3 kişi daha takip ediyor".
+class _Mutual extends StatelessWidget {
+  const _Mutual(this.stats);
+  final ProfileStats stats;
+  @override
+  Widget build(BuildContext context) {
+    final list = stats.mutual, rest = stats.mutualCount - list.take(2).length;
+    final names = list.take(2).map((x) => x.name).join(', ');
+    return Padding(
+      padding: const EdgeInsets.only(top: 14),
+      child: Row(children: [
+        SizedBox(
+          width: 26 + (list.length - 1) * 16,
+          height: 26,
+          child: Stack(children: [for (final (i, x) in list.indexed) Positioned(left: i * 16, child: Avatar(name: x.name, url: x.avatar, size: 26))]),
+        ),
+        const SizedBox(width: 10),
+        Expanded(child: Text(rest > 0 ? '$names ve $rest kişi daha takip ediyor' : '$names takip ediyor', maxLines: 2, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodyMedium)),
+      ]),
     );
   }
 }

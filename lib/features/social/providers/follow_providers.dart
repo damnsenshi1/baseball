@@ -50,10 +50,10 @@ final followsProvider = StateNotifierProvider<FollowsNotifier, Map<String, Follo
 });
 
 class FollowButton extends ConsumerWidget {
-  const FollowButton({super.key, required this.userId, required this.name, this.initial = Follow.none, this.onDark = false, this.hideWhenFollowing = false, this.large = false});
+  const FollowButton({super.key, required this.userId, required this.name, this.initial = Follow.none, this.onDark = false, this.hideWhenFollowing = false, this.large = false, this.followsMe = false});
   final String userId, name;
   final Follow initial;
-  final bool onDark, hideWhenFollowing, large;
+  final bool onDark, hideWhenFollowing, large, followsMe;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -88,7 +88,7 @@ class FollowButton extends ConsumerWidget {
       if (!done && context.mounted) showMessage(context, 'Takip güncellenemedi. Bağlantını kontrol edip tekrar dene.');
     }
 
-    final label = switch (s) { Follow.following => 'Takiptesin', Follow.requested => 'İstek gönderildi', Follow.none => 'Takip et' };
+    final label = switch (s) { Follow.following => 'Takiptesin', Follow.requested => 'İstek gönderildi', Follow.none => followsMe ? 'Geri takip et' : 'Takip et' };
     final size = Size(0, large ? 48 : 38);
     final pad = EdgeInsets.symmetric(horizontal: large ? 20 : 16);
     const text = TextStyle(fontFamily: 'Barlow', fontSize: 15, fontWeight: FontWeight.w700);

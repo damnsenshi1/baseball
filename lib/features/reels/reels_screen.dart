@@ -311,7 +311,7 @@ class _ReelPageState extends ConsumerState<_ReelPage> with WidgetsBindingObserve
                   ]),
                 ),
                 Column(mainAxisSize: MainAxisSize.min, children: [
-                  act(s.liked ? Icons.favorite_rounded : Icons.favorite_border_rounded, s.likes > 0 ? compactCount(s.likes) : 'Beğen', '${s.liked ? 'Beğeniyi kaldır' : 'Beğen'}, ${s.likes} beğeni', a.like, color: s.liked ? Palet.live : Colors.white),
+                  act(s.liked ? Icons.favorite_rounded : Icons.favorite_border_rounded, s.likes > 0 && !item.likesHidden ? compactCount(s.likes) : 'Beğen', '${s.liked ? 'Beğeniyi kaldır' : 'Beğen'}${item.likesHidden ? '' : ', ${s.likes} beğeni'}', a.like, color: s.liked ? Palet.live : Colors.white),
                   act(Icons.mode_comment_outlined, s.comments > 0 ? compactCount(s.comments) : 'Yorum', 'Yorumlar, ${s.comments}', () => showComments(context, item)),
                   act(Icons.send_outlined, 'Gönder', 'Gönder', a.share),
                   act(s.saved ? Icons.bookmark_rounded : Icons.bookmark_border_rounded, s.saved ? 'Kayıtlı' : 'Kaydet', s.saved ? 'Kaydedilenlerden çıkar' : 'Kaydet', a.save),

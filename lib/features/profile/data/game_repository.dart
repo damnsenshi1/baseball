@@ -27,6 +27,9 @@ class GameStats {
   double get progress => levelXp / 500;
 }
 
+typedef GameReward = ({int bp, int xp, int best, bool record});
+typedef QuizQuestion = ({String text, List<String> options, bool fresh, bool today});
+
 class GameRepository {
   final _c = Supabase.instance.client;
   String get uid => _c.auth.currentUser!.id;
@@ -101,19 +104,29 @@ class GameRepository {
     'award_activity',
     params: {'activity': activity, 'event_key': eventKey},
   );
-  Future<void> recordQuiz(int score) async {
-    await _c.rpc(
-      'record_game_result',
-      params: {'game_name': 'quiz', 'score_value': score},
-    );
+  Future<String> startGame(String game) async => '${await _c.rpc('game_start', params: {'p_game': game})}';
+
+  Future<GameReward> finishGame(String session, int score) async {
+    final r = Map<String, dynamic>.from(await _c.rpc('game_finish', params: {'p_session': session, 'p_score': score}) as Map);
+    int n(String k) => (r[k] as num?)?.toInt() ?? 0;
+    return (bp: n('bp'), xp: n('xp'), best: n('best'), record: r['record'] == true);
   }
 
-  Future<void> recordReaction(int ms) async {
-    await _c.rpc(
-      'record_game_result',
-      params: {'game_name': 'reaction', 'score_value': ms},
-    );
+  Future<List<({int place, String id, String name, String avatar, int score, bool me})>> board(String game, {bool friends = false}) async {
+    final rows = await _c.rpc('game_board', params: {'p_game': game, 'p_friends': friends}) as List? ?? const [];
+    return [for (final r in rows) (place: (r['place'] as num).toInt(), id: '${r['user_id']}', name: '${r['name'] ?? ''}', avatar: '${r['avatar'] ?? ''}', score: (r['score'] as num).toInt(), me: r['is_me'] == true)];
   }
+
+  Future<Map<String, int>> bests() async => {for (final r in (await _c.rpc('my_game_bests') as List? ?? const [])) '${r['game']}': (r['best'] as num?)?.toInt() ?? 0};
+
+  /// Soruları ve cevabı sunucu bilir; telefon yalnızca seçimi yollar.
+  Future<({String round, List<QuizQuestion> questions})> quizStart(String kind) async {
+    final r = Map<String, dynamic>.from(await _c.rpc('quiz_start', params: {'p_kind': kind}) as Map);
+    return (round: '${r['round'] ?? ''}', questions: [for (final q in (r['questions'] as List?) ?? const []) (text: '${q['q']}', options: [for (final o in q['options'] as List) '$o'], fresh: q['fresh'] == true, today: q['today'] == true)]);
+  }
+
+  Future<Map<String, dynamic>> quizAnswer(String round, int index, String choice) async =>
+      Map<String, dynamic>.from(await _c.rpc('quiz_answer', params: {'p_round': round, 'p_index': index, 'p_choice': choice}) as Map);
 
   Future<Set<String>> claimedMissions() async {try{final today=DateTime.now().toIso8601String().substring(0,10);final rows=await _c.from('mission_claims').select('mission_id').eq('user_id',uid).eq('claim_day',today);return (rows as List).map((e)=>e['mission_id'].toString()).toSet();}catch(_){return <String>{};}}
 

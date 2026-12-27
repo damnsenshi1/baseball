@@ -11,6 +11,7 @@ import '../models/feed_item.dart';
 import '../../auth/data/account_switcher.dart';
 import '../../../core/design/bb.dart' show shortAgo;
 import '../../../core/qa/qa_diagnostics.dart';
+import '../../../core/media/media_name.dart';
 
 final postsRepositoryProvider = Provider<PostsRepository>(
   (ref) => PostsRepository(),
@@ -280,6 +281,7 @@ class PostsRepository {
       coverUrl: s(post['cover_url']),
       match: post['match_info'] is Map ? Map<String, dynamic>.from(post['match_info'] as Map) : null,
       likeCount: n('likes'),
+      likesHidden: meta.isNotEmpty && meta['likes'] == null,
       commentCount: n('comments'),
       repostCount: n('reposts'),
       isLikedByMe: meta['liked'] == true,
@@ -352,7 +354,7 @@ class PostsRepository {
     }
     String mediaUrl = existingMediaUrl.trim();
     final files = [...photos, if (mediaBytes != null) (bytes: mediaBytes, extension: mediaExtension)];
-    final stamp = DateTime.now().millisecondsSinceEpoch;
+    final stamp = mediaName();
     final urls = await Future.wait([
       for (var i = 0; i < files.length; i++)
         () async {

@@ -36,7 +36,17 @@ Future<void> enterApp(BuildContext context, ProfileRepository profiles) async {
     context.go('/sanction', extra: sanction);
     return;
   }
+  final client = Supabase.instance.client;
+  // İki adımlı girişi açık hesap, kodu yazmadan hiçbir veriyi okuyamaz.
+  if (await client.rpc('mfa_ok') == false) {
+    if (context.mounted) context.go('/mfa');
+    return;
+  }
   final profile = await profiles.getCurrentProfile();
+  if (profile?['frozen_at'] != null) {
+    await client.from('profiles').update({'frozen_at': null}).eq('id', client.auth.currentUser!.id);
+    if (context.mounted) showMessage(context, 'Tekrar hoş geldin. Hesabın yeniden açıldı.');
+  }
   if (context.mounted) context.go(profile?['onboarding_completed'] == true ? '/home' : '/onboarding');
 }
 

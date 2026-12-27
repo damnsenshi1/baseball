@@ -1,7 +1,7 @@
 name: sport_hub
 description: BASEBALL premium sports social network
 publish_to: 'none'
-version: 1.4.0+57
+version: 1.5.0+58
 
 environment:
   sdk: '>=3.9.0 <4.0.0'

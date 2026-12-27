@@ -176,6 +176,9 @@ class QaLabService {
     QaCase('1.4 Bizim takımların maçları',turkishMatches),
     QaCase('1.4 Lig ve kupa kaynakları',competitionSources),
     QaCase('1.4 Hikâye kamerası',storyCamera),
+    QaCase('1.5 Günün soruları',dailyQuestions),
+    QaCase('1.5 Oyun kaydı ve sıralama',gameBackend),
+    QaCase('1.5 Gizlilik işlevleri',privacyBackend),
     QaCase('Hazırlık: şarkı arşivi erişimi',songArchive),
   ];
 
@@ -1766,6 +1769,28 @@ class QaLabService {
     final list=await availableCameras();
     final cam=await Permission.camera.status,mic=await Permission.microphone.status;
     return QaResult('1.4 Hikâye kamerası',list.isNotEmpty&&cam.isGranted&&mic.isGranted?QaStatus.pass:QaStatus.warning,'Kamera=${list.length}, kamera izni=${cam.isGranted?'var':'yok'}, mikrofon izni=${mic.isGranted?'var':'yok'}',hint:'İzin yoksa hikâye ekranını bir kez aç.');
+  });
+
+  Future<QaResult> dailyQuestions()=>guard('1.5 Günün soruları',()async{
+    final out=<String>[]; var empty=0;
+    for(final k in const ['gundem','bilgi','sporcu','takim']){
+      final r=await GameRepository().quizStart(k); if(r.questions.isEmpty)empty++;
+      out.add('$k=${r.questions.length} (yeni ${r.questions.where((q)=>q.fresh).length})');
+    }
+    return QaResult('1.5 Günün soruları',empty==0?QaStatus.pass:QaStatus.warning,out.join(', '),hint:empty==0?'':'Günün maçları soruları sabah ve öğlen hazırlanır; son iki gün maç yoksa boş olabilir.');
+  });
+
+  Future<QaResult> gameBackend()=>guard('1.5 Oyun kaydı ve sıralama',()async{
+    final id=await GameRepository().startGame('penalti'); var refused=false;
+    try{await GameRepository().finishGame(id,150);}catch(_){refused=true;}
+    final board=await GameRepository().board('penalti');
+    return QaResult('1.5 Oyun kaydı ve sıralama',refused?QaStatus.pass:QaStatus.fail,'Uydurma skor ${refused?'reddedildi':'KABUL EDİLDİ'}, bu hafta sıralamada ${board.length} kişi');
+  });
+
+  Future<QaResult> privacyBackend()=>guard('1.5 Gizlilik işlevleri',()async{
+    final sessions=await c.rpc('my_sessions') as List; final mfa=await c.rpc('mfa_ok');
+    final requests=await c.rpc('my_dm_requests') as List?; final stats=await c.rpc('profile_stats',params:{'p_user':uid}) as Map;
+    return QaResult('1.5 Gizlilik işlevleri',sessions.isNotEmpty&&mfa==true?QaStatus.pass:QaStatus.fail,'Açık oturum=${sessions.length}, bekleyen mesaj isteği=${requests?.length??0}, takipçi=${stats['followers']}');
   });
 
   Future<QaResult> songArchive()=>guard('Hazırlık: şarkı arşivi erişimi',()async{

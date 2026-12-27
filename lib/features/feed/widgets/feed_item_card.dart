@@ -92,7 +92,7 @@ class FeedItemCard extends ConsumerWidget {
         Padding(
           padding: const EdgeInsets.fromLTRB(6, 4, 6, 0),
           child: Row(children: [
-            _Act(icon: s.liked ? Icons.favorite_rounded : Icons.favorite_border_rounded, color: s.liked ? c.tertiary : null, count: hasMedia ? 0 : s.likes, label: s.liked ? 'Beğeniyi kaldır' : 'Beğen', onTap: a.like),
+            _Act(icon: s.liked ? Icons.favorite_rounded : Icons.favorite_border_rounded, color: s.liked ? c.tertiary : null, count: hasMedia || item.likesHidden ? 0 : s.likes, label: s.liked ? 'Beğeniyi kaldır' : 'Beğen', onTap: a.like),
             _Act(icon: Icons.mode_comment_outlined, count: s.comments, label: 'Yorumlar', onTap: comment),
             _Act(icon: Icons.repeat_rounded, color: s.reposted ? const Color(0xFF1F7A3D) : null, count: s.reposts, label: s.reposted ? 'Yeniden paylaşımı kaldır' : 'Yeniden paylaş', onTap: a.repost),
             _Act(icon: Icons.send_outlined, count: 0, label: 'Gönder', onTap: a.share),
@@ -100,11 +100,11 @@ class FeedItemCard extends ConsumerWidget {
             _Act(icon: s.saved ? Icons.bookmark_rounded : Icons.bookmark_border_rounded, count: 0, label: s.saved ? 'Kaydedilenlerden çıkar' : 'Kaydet', onTap: a.save),
           ]),
         ),
-        if (hasMedia || (detail && s.likes > 0))
+        if (hasMedia || (detail && s.likes > 0 && !item.likesHidden))
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              if (s.likes > 0)
+              if (s.likes > 0 && !item.likesHidden)
                 InkWell(
                   onTap: a.openLikers,
                   child: Padding(padding: const EdgeInsets.symmetric(vertical: 3), child: Text('${compactCount(s.likes)} beğeni', style: t.titleSmall)),

@@ -21,6 +21,8 @@ verify_enabled = true
 enable_confirmations = true
 otp_length = 6
 otp_expiry = 3600
+# E-posta değişince eski ve yeni adres ayrı ayrı onaylar.
+double_confirm_changes = true
 max_frequency = "60s"
 
 [auth.email.template.confirmation]
@@ -52,4 +54,6 @@ verify_jwt = false
 
 # Oturum açmadan çağrılır; deneme sınırı kendi içinde.
 [functions.giris]
+verify_jwt = false
+[functions.gunun-sorulari]
 verify_jwt = false

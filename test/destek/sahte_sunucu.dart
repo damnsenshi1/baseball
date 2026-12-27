@@ -6,13 +6,15 @@ import 'package:http/testing.dart';
 /// Ekran denemeleri için bellekte çalışan küçük bir PostgREST taklidi.
 /// Yalnızca uygulamanın kullandığı süzgeçleri bilir.
 class FakeBackend {
-  FakeBackend(this.tables, {this.rpc = const {}, this.pages = const {}});
+  FakeBackend(this.tables, {Map<String, Object? Function(Map<String, dynamic>)> rpc = const {}, this.pages = const {}}) : rpc = {...rpc};
   final Map<String, List<Map<String, dynamic>>> tables;
   final Map<String, Object? Function(Map<String, dynamic>)> rpc;
 
   /// Dış siteler: adresin içinde geçen parça → JSON.
   final Map<String, Object> pages;
   final writes = <String>[];
+  /// Oturum yenilenince dönen yanıt.
+  Map<String, dynamic>? oturum;
   (int, Object) Function(String path, Map<String, dynamic> body)? auth;
 
   http.Client client() => MockClient((r) async {
@@ -26,9 +28,11 @@ class FakeBackend {
           final v = auth!(path.substring(9), r.body.isEmpty ? {} : Map<String, dynamic>.from(jsonDecode(r.body) as Map));
           return json(v.$2, v.$1);
         }
+        if (path.startsWith('/auth/v1/token') && oturum != null) return json(oturum);
+        if (path.startsWith('/auth/v1/user') && oturum != null) return json(oturum!['user']);
         if (path.startsWith('/rest/v1/rpc/')) {
           final name = path.split('/').last;
-          final body = r.body.isEmpty ? <String, dynamic>{} : jsonDecode(r.body) as Map<String, dynamic>;
+          final body = (r.body.isEmpty ? null : jsonDecode(r.body) as Map<String, dynamic>?) ?? <String, dynamic>{};
           return rpc.containsKey(name) ? json(rpc[name]!(body)) : json(null);
         }
         if (!path.startsWith('/rest/v1/')) return json({'message': 'yok'}, 404);

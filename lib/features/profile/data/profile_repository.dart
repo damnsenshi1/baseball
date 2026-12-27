@@ -16,7 +16,7 @@ class ProfileRepository {
     var r = await _client
         .from('profiles')
         .select(
-          'id,username,display_name,onboarding_completed,bio,avatar_url,cover_url,avatar_frame,profile_theme,team_badge,featured_player_card,is_private,dm_policy,main_sport,position,city',
+          'id,username,display_name,onboarding_completed,bio,avatar_url,cover_url,avatar_frame,profile_theme,team_badge,featured_player_card,is_private,dm_policy,main_sport,position,city,frozen_at',
         )
         .eq('id', u.id)
         .maybeSingle();

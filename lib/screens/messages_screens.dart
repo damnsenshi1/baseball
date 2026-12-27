@@ -24,6 +24,7 @@ import '../features/live_scores/match_data.dart' show months;
 import '../features/privacy/privacy_settings.dart';
 import '../features/profile/data/profile_repository.dart';
 import '../features/social/data/messages_repository.dart';
+import '../features/social/data/social_repository.dart' show socialRepositoryProvider;
 
 /// Sohbet listesi.
 class MessagesScreen extends ConsumerStatefulWidget {
@@ -34,7 +35,7 @@ class MessagesScreen extends ConsumerStatefulWidget {
 
 class _MessagesScreenState extends ConsumerState<MessagesScreen> {
   String _q = '';
-  bool _archive = false;
+  bool _archive = false, _requests = false;
 
   Future<void> _new() async {
     final p = await showPeoplePicker(context, ref, title: 'Yeni mesaj');
@@ -72,21 +73,23 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
     final chats = ref.watch(conversationsProvider);
     final archived = ref.watch(archivedConversationsProvider).valueOrNull ?? const <String>{};
     final all = chats.valueOrNull ?? const <ConversationPreview>[];
-    final hidden = all.where((m) => archived.contains(m.userId)).length;
+    final waiting = ref.watch(dmRequestsProvider).valueOrNull ?? const <String>{};
+    final hidden = all.where((m) => archived.contains(m.userId) && !waiting.contains(m.userId)).length;
+    final asking = all.where((m) => waiting.contains(m.userId)).length;
     final q = _q.trim().toLowerCase();
     final list = [
       for (final m in all)
-        if (archived.contains(m.userId) == _archive && (q.isEmpty || '${m.displayName} ${m.username} ${m.lastMessage}'.toLowerCase().contains(q))) m,
+        if (waiting.contains(m.userId) == _requests && (_requests || archived.contains(m.userId) == _archive) && (q.isEmpty || '${m.displayName} ${m.username} ${m.lastMessage}'.toLowerCase().contains(q))) m,
     ];
     final t = Theme.of(context).textTheme;
     final c = Theme.of(context).colorScheme;
     return PopScope(
-      canPop: !_archive,
+      canPop: !_archive && !_requests,
       onPopInvokedWithResult: (did, _) {
-        if (!did) setState(() => _archive = false);
+        if (!did) setState(() => _archive = _requests = false);
       },
       child: Scaffold(
-        appBar: PageHeader(title: _archive ? 'Arşiv' : 'Mesajlar', actions: [IconButton(tooltip: 'Yeni mesaj', onPressed: _new, icon: const Icon(Icons.edit_outlined))]),
+        appBar: PageHeader(title: _requests ? 'Mesaj istekleri' : _archive ? 'Arşiv' : 'Mesajlar', actions: [IconButton(tooltip: 'Yeni mesaj', onPressed: _new, icon: const Icon(Icons.edit_outlined))]),
         body: chats.when(
           skipLoadingOnReload: true,
           skipLoadingOnRefresh: true,
@@ -102,7 +105,9 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
                       padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
                       child: TextField(onChanged: (v) => setState(() => _q = v), decoration: const InputDecoration(hintText: 'Sohbetlerde ara', prefixIcon: Icon(Icons.search_rounded))),
                     ),
-                    if (!_archive && hidden > 0 && q.isEmpty) ListTile(leading: const Icon(Icons.archive_outlined), title: const Text('Arşiv'), trailing: Text('$hidden', style: t.bodyMedium), onTap: () => setState(() => _archive = true)),
+                    if (!_archive && !_requests && asking > 0 && q.isEmpty) ListTile(leading: const Icon(Icons.mark_email_unread_outlined), title: const Text('Mesaj istekleri'), trailing: Badge(label: Text('$asking')), onTap: () => setState(() => _requests = true)),
+                    if (_requests) Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 8), child: Text('Bu kişileri takip etmiyorsun. Kabul edene kadar mesajını gördüğünü bilmezler.', style: t.bodyMedium)),
+                    if (!_archive && !_requests && hidden > 0 && q.isEmpty) ListTile(leading: const Icon(Icons.archive_outlined), title: const Text('Arşiv'), trailing: Text('$hidden', style: t.bodyMedium), onTap: () => setState(() => _archive = true)),
                     if (list.isEmpty) Padding(padding: const EdgeInsets.all(36), child: Text(q.isEmpty ? 'Burada sohbet yok.' : 'Aramana uyan sohbet yok.', textAlign: TextAlign.center)),
                     for (final m in list)
                       InkWell(
@@ -181,6 +186,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   StreamSubscription<Uint8List>? _voiceSub;
   Timer? _typingOff, _typingWait, _voiceTick;
   DateTime? _voiceAt;
+  bool _asking = false, _accepted = false;
   bool _loading = true, _failed = false, _online = false, _typing = false, _again = false, _busy = false;
 
   String get _me => Supabase.instance.client.auth.currentUser?.id ?? '';
@@ -217,12 +223,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     }
     _busy = true;
     try {
-      final r = await Future.wait<Object?>([_repo.thread(widget.userId), if (_person.isEmpty) ref.read(profileRepositoryProvider).getProfileById(widget.userId)]);
+      final asking = !_accepted && (await _repo.requests()).contains(widget.userId);
+      final r = await Future.wait<Object?>([_repo.thread(widget.userId, markRead: !asking), if (_person.isEmpty) ref.read(profileRepositoryProvider).getProfileById(widget.userId)]);
       if (!mounted) return;
       final d = r[0]! as ThreadData;
       setState(() {
         _messages = d.messages.reversed.toList();
         _reactions = d.reactions;
+        _asking = asking;
         if (r.length > 1) _person = (r[1] as Map<String, dynamic>?) ?? {};
         _loading = _failed = false;
       });
@@ -506,9 +514,52 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                           itemBuilder: (_, i) => i < _pending.length ? _pendingBubble(_pending[i], c) : _row(i - _pending.length, c, t),
                         ),
         ),
-        _composer(c, t),
+        if (_asking) _request(c, t) else _composer(c, t),
       ]),
     );
+  }
+
+  Widget _request(ColorScheme c, TextTheme t) => Container(
+        decoration: BoxDecoration(color: c.surface, border: Border(top: BorderSide(color: c.outlineVariant))),
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text('$_name sana yazmak istiyor', textAlign: TextAlign.center, style: t.titleMedium),
+              const SizedBox(height: 4),
+              Text('Kabul edene kadar mesajını gördüğünü bilmez.', textAlign: TextAlign.center, style: t.bodyMedium),
+              const SizedBox(height: 14),
+              Row(children: [
+                Expanded(child: OutlinedButton(style: OutlinedButton.styleFrom(foregroundColor: c.error), onPressed: () => _answer('block'), child: const FittedBox(child: Text('Engelle')))),
+                const SizedBox(width: 8),
+                Expanded(child: OutlinedButton(onPressed: () => _answer('delete'), child: const FittedBox(child: Text('Sil')))),
+                const SizedBox(width: 8),
+                Expanded(child: FilledButton(onPressed: () => _answer('accept'), child: const FittedBox(child: Text('Kabul et')))),
+              ]),
+            ]),
+          ),
+        ),
+      );
+
+  Future<void> _answer(String v) async {
+    if (v == 'block' && !await askConfirm(context, title: '$_name engellensin mi?', text: 'Sana yazamaz, profilini göremez.', yes: 'Engelle', danger: true)) return;
+    try {
+      if (v == 'accept') {
+        await PeopleList.of(ref).set(PeopleList.restricted, widget.userId, false);
+        await _repo.accept(widget.userId);
+        _accepted = true;
+        await _load();
+      } else {
+        if (v == 'block') await ref.read(socialRepositoryProvider).blockUser(widget.userId);
+        await _repo.clearConversation(widget.userId);
+        if (mounted) context.canPop() ? context.pop() : context.go('/home');
+      }
+      ref.invalidate(dmRequestsProvider);
+      ref.invalidate(conversationsProvider);
+    } catch (_) {
+      if (mounted) showMessage(context, 'İşlem tamamlanamadı. Bağlantını kontrol et.');
+    }
   }
 
   Widget _pendingBubble(_Pending p, ColorScheme c) => Align(

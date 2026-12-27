@@ -83,6 +83,36 @@ void main() {
     await dokun(t, find.text('Ekle').last);
     expect(find.text('#derbi'), findsWidgets);
   });
+  testWidgets('mesaj isteği kabul edilir', (t) async {
+    final eski = sunucu.rpc['my_dm_requests']!;
+    sunucu.rpc['my_dm_requests'] = (_) => [emre];
+    await ekranAc(t, '/messages');
+    expect(find.text('Mesaj istekleri'), findsOneWidget);
+    await dokun(t, find.text('Mesaj istekleri'));
+    await resim(t, 'pencere-istekler');
+    await ekranAc(t, '/messages/$emre', yazi: 1.3);
+    await resim(t, 'pencere-istek-sohbet');
+    expect(find.text('Kabul et'), findsOneWidget);
+    await dokun(t, find.text('Kabul et'), kez: 20);
+    expect(sunucu.tables['dm_accepted']!.last['peer_id'], emre);
+    expect(find.text('Mesaj yaz'), findsOneWidget);
+    sunucu.rpc['my_dm_requests'] = eski;
+  });
+  deneme('gizli kelime eklenir', '/settings/privacy', (t) async {
+    await dokun(t, find.text('Gizli kelimeler'), kez: 20);
+    await t.enterText(find.byType(TextField).first, 'spoiler, Kötü');
+    await t.pump();
+    await dokun(t, find.byTooltip('Ekle'));
+    expect(sunucu.tables['comment_filters']!.last['words'], ['spoiler', 'kötü']);
+    await resim(t, 'pencere-gizli-kelime');
+  });
+  deneme('kişi kısıtlanır', '/user/$emre', (t) async {
+    await dokun(t, find.byIcon(Icons.more_horiz_rounded).first);
+    await resim(t, 'pencere-profil-menu');
+    await dokun(t, find.text('Kısıtla'));
+    expect(sunucu.tables['user_restrictions']!.last['target_id'], emre);
+    sunucu.tables['user_restrictions']!.clear();
+  });
   deneme('mağaza ürünü açılır', '/store', (t) async {
     await dokun(t, find.text('Ateş Serisi'));
     expect(find.text('100 puana al'), findsOneWidget);
@@ -157,14 +187,44 @@ void main() {
   deneme('spor bilgisi oynanır', '/game', (t) async {
     await dokun(t, find.text('Sporcuyu bul'));
     await resim(t, 'pencere-soru');
-    for (var i = 0; i < 5; i++) {
-      await t.tap(find.descendant(of: find.byType(ListView), matching: find.byType(InkWell)).first);
-      await Future<void>.delayed(const Duration(milliseconds: 1000));
+    for (var i = 0; i < 3; i++) {
+      await t.tap(find.text('Usain Bolt'));
+      await Future<void>.delayed(const Duration(milliseconds: 1200));
       await bekle(t, 3);
     }
     expect(find.text('Yeniden oyna'), findsOneWidget);
   });
+  for (final (ad, hamle) in [
+    ('Penaltı', (WidgetTester t) => t.flingFrom(const Offset(180, 600), const Offset(50, -190), 1500)),
+    ('Beyzbol vuruşu', (WidgetTester t) => t.tapAt(const Offset(180, 500))),
+    ('Basket atışı', (WidgetTester t) => t.flingFrom(const Offset(180, 640), const Offset(0, -180), 1500)),
+  ]) {
+    deneme('$ad açılır ve oynanır', '/game', (t) async {
+      if (ad == 'Penaltı') await resim(t, 'pencere-oyunlar');
+      if (ad == 'Basket atışı') await t.drag(find.text('Penaltı'), const Offset(-250, 0));
+      await bekle(t, 8);
+      await dokun(t, find.text(ad), kez: 20);
+      await resim(t, 'pencere-$ad-giris');
+      await dokun(t, find.text('Başla'));
+      await bekle(t, 20);
+      await hamle(t);
+      await bekle(t, 6);
+      await resim(t, 'pencere-$ad');
+      await bekle(t, 30);
+      await resim(t, 'pencere-$ad-2');
+      await dokun(t, find.byTooltip('Kapat'));
+      expect(find.text('Oyundan çıkılsın mı?'), findsOneWidget);
+      await dokun(t, find.text('Çık'), kez: 20);
+      expect(find.text('Haftanın sıralaması'), findsOneWidget);
+    }, yazi: 1);
+  }
+  deneme('haftanın sıralaması', '/game', (t) async {
+    await dokun(t, find.text('Haftanın sıralaması'), kez: 20);
+    expect(find.text('Sen'), findsOneWidget);
+    await resim(t, 'pencere-siralama');
+  });
   deneme('refleks oyunu', '/game', (t) async {
+    await t.scrollUntilVisible(find.text('Refleks'), 200, scrollable: find.byType(Scrollable).first);
     await dokun(t, find.text('Refleks'));
     await t.tap(find.text('Hazır mısın?'));
     await bekle(t, 2);

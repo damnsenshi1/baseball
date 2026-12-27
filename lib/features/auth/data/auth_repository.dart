@@ -51,9 +51,9 @@ class AuthRepository {
     }
   }
 
-  Future<void> signOut() async {
+  Future<void> signOut({bool everywhere = false}) async {
     await FcmPushService.unregisterCurrentDevice();
-    await _client.auth.signOut();
+    await _client.auth.signOut(scope: everywhere ? SignOutScope.global : SignOutScope.local);
   }
 
   Future<void> resetPassword(String email) async {
