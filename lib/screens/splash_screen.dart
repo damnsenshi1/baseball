@@ -1,94 +1,69 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import '../features/profile/data/profile_repository.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import '../features/moderation/sanction_screen.dart';
+
 import '../core/branding/baseball_wordmark.dart';
-import '../core/push/fcm_push_service.dart';
+import '../core/design/bb.dart';
+import '../core/system_bars.dart';
+import '../features/profile/data/profile_repository.dart';
+import 'auth_screen.dart' show enterApp;
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
-
   @override
   State<SplashScreen> createState() => _SplashScreenState();
 }
 
 class _SplashScreenState extends State<SplashScreen> {
+  bool _failed = false;
+
   @override
   void initState() {
     super.initState();
-    _checkSession();
+    _start();
   }
 
-  Future<void> _checkSession() async {
-    await Future.delayed(const Duration(milliseconds: 700));
-    final prefs=await SharedPreferences.getInstance();
-    final remember=prefs.getBool('remember_me')??true;
-    if(!remember && Supabase.instance.client.auth.currentSession!=null){await FcmPushService.unregisterCurrentDevice();await Supabase.instance.client.auth.signOut();}
-    final session = Supabase.instance.client.auth.currentSession;
-    if (session == null) {
-      if (mounted) context.go('/auth');
-      return;
-    }
-
-    final sanction=await activeBlockingSanction();
-    if(sanction!=null){if(mounted)context.go('/sanction',extra:sanction);return;}
+  Future<void> _start() async {
+    if (_failed) setState(() => _failed = false);
+    // Router hazır olmadan yönlendirme yapılmaz.
+    await Future<void>.delayed(const Duration(milliseconds: 350));
+    if (!mounted) return;
+    if (Supabase.instance.client.auth.currentSession == null) return context.go('/auth');
     try {
-      final profile = await ProfileRepository().getCurrentProfile();
-      final onboardingCompleted = profile?['onboarding_completed'] == true;
-      if (mounted) {
-        context.go(onboardingCompleted ? '/home' : '/onboarding');
-      }
+      await enterApp(context, ProfileRepository()).timeout(const Duration(seconds: 15));
+    } on AuthException {
+      if (mounted) context.go('/auth');
     } catch (_) {
-      if (mounted) {
-        context.go('/onboarding');
-      }
+      // İnternet yoksa kurulumu baştan sordurma; yeniden denet.
+      if (mounted) setState(() => _failed = true);
     }
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    body: Container(
-      width: double.infinity,
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF171126), Color(0xFF6D28D9), Color(0xFF2563EB)],
+  Widget build(BuildContext context) => AnnotatedRegion<SystemUiOverlayStyle>(
+        value: systemBars(Brightness.light),
+        child: Scaffold(
+          backgroundColor: Palet.cream,
+          body: SizedBox.expand(
+            child: CustomPaint(
+              painter: const StitchPainter(),
+              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                const BaseballWordmark(height: 110),
+                const SizedBox(height: 28),
+                SizedBox(
+                  height: 96,
+                  child: _failed
+                      ? Column(children: [
+                          const Text('Bağlantı kurulamadı', style: TextStyle(color: Palet.navy, fontSize: 16, fontWeight: FontWeight.w600)),
+                          const SizedBox(height: 10),
+                          FilledButton(style: FilledButton.styleFrom(backgroundColor: Palet.navy, foregroundColor: Palet.cream), onPressed: _start, child: const Text('Tekrar dene')),
+                        ])
+                      : const Align(alignment: Alignment.topCenter, child: SizedBox.square(dimension: 26, child: CircularProgressIndicator(color: Palet.navy, strokeWidth: 2.4))),
+                ),
+              ]),
+            ),
+          ),
         ),
-      ),
-      child: SafeArea(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Container(
-              width: 250,
-              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: .96),
-                borderRadius: BorderRadius.circular(28),
-                boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 30, offset: Offset(0, 12))],
-              ),
-              child: const BaseballWordmark(height: 72, color: Color(0xFF082D52)),
-            ),
-            const SizedBox(height: 24),
-            const Text(
-              'Spor burada yaşanır.',
-              style: TextStyle(color: Colors.white70, fontSize: 16),
-            ),
-            const SizedBox(height: 54),
-            const SizedBox(
-              width: 28,
-              height: 28,
-              child: CircularProgressIndicator(
-                color: Colors.white,
-                strokeWidth: 2,
-              ),
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
+      );
 }

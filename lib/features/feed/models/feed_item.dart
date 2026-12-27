@@ -43,6 +43,16 @@ class FeedItem {
   final String audioArtist;
   final bool isPinned;
   final List<String> collaboratorNames;
+  final DateTime? createdAt;
+
+  /// Tüm fotoğraflar; tek medyalı gönderide [imageUrl] ile aynıdır.
+  final List<String> mediaUrls;
+  final double? mediaRatio;
+  final String coverUrl;
+  final int repostCount;
+  final bool isReposted, isSaved;
+
+  bool get isVideo => type == FeedItemType.video;
 
   const FeedItem({
     required this.id,
@@ -76,5 +86,12 @@ class FeedItem {
     this.audioArtist = '',
     this.isPinned = false,
     this.collaboratorNames = const [],
+    this.createdAt,
+    this.mediaUrls = const [],
+    this.mediaRatio,
+    this.coverUrl = '',
+    this.repostCount = 0,
+    this.isReposted = false,
+    this.isSaved = false,
   });
 }

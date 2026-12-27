@@ -16,7 +16,7 @@ class ProfileRepository {
     var r = await _client
         .from('profiles')
         .select(
-          'id,username,display_name,onboarding_completed,bio,avatar_url,cover_url,avatar_frame,profile_theme,team_badge,featured_player_card,is_private,dm_policy',
+          'id,username,display_name,onboarding_completed,bio,avatar_url,cover_url,avatar_frame,profile_theme,team_badge,featured_player_card,is_private,dm_policy,main_sport,position,city',
         )
         .eq('id', u.id)
         .maybeSingle();
@@ -41,7 +41,7 @@ class ProfileRepository {
       r = await _client
           .from('profiles')
           .select(
-            'id,username,display_name,onboarding_completed,bio,avatar_url,cover_url,avatar_frame,profile_theme,team_badge,featured_player_card,is_private,dm_policy',
+            'id,username,display_name,onboarding_completed,bio,avatar_url,cover_url,avatar_frame,profile_theme,team_badge,featured_player_card,is_private,dm_policy,main_sport,position,city',
           )
           .eq('id', u.id)
           .single();
@@ -53,7 +53,7 @@ class ProfileRepository {
     final r = await _client
         .from('profiles')
         .select(
-          'id,username,display_name,onboarding_completed,bio,avatar_url,cover_url,avatar_frame,profile_theme,team_badge,featured_player_card,is_private,dm_policy',
+          'id,username,display_name,onboarding_completed,bio,avatar_url,cover_url,avatar_frame,profile_theme,team_badge,featured_player_card,is_private,dm_policy,main_sport,position,city',
         )
         .eq('id', id)
         .maybeSingle();
@@ -187,6 +187,9 @@ class ProfileRepository {
     String? coverUrl,
     String? avatarFrame,
     String? profileTheme,
+    String? mainSport,
+    String? position,
+    String? city,
   }) async {
     final u = _client.auth.currentUser;
     if (u == null) throw const AuthException('Oturum yok');
@@ -199,6 +202,9 @@ class ProfileRepository {
     if (coverUrl != null) x['cover_url'] = coverUrl;
     if (avatarFrame != null) x['avatar_frame'] = avatarFrame;
     if (profileTheme != null) x['profile_theme'] = profileTheme;
+    if (mainSport != null) x['main_sport'] = mainSport.trim().isEmpty ? null : mainSport.trim();
+    if (position != null) x['position'] = position.trim().isEmpty ? null : position.trim();
+    if (city != null) x['city'] = city.trim().isEmpty ? null : city.trim();
     if (onboardingCompleted != null) {
       x['onboarding_completed'] = onboardingCompleted;
     }
