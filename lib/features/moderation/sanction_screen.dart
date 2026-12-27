@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../core/design/bb.dart';
 import '../../core/push/fcm_push_service.dart';
 
 class SanctionScreen extends StatefulWidget {
@@ -12,26 +13,46 @@ class SanctionScreen extends StatefulWidget {
 class _SanctionScreenState extends State<SanctionScreen>{
   late Future<Map<String,dynamic>?> future;
   @override void initState(){super.initState();future=widget.data.isNotEmpty?Future.value(widget.data):activeBlockingSanction();}
-  @override Widget build(BuildContext context){
-    return PopScope(canPop:false,child:Scaffold(body:FutureBuilder<Map<String,dynamic>?>(future:future,builder:(context,snap){
-      if(snap.connectionState==ConnectionState.waiting)return const Center(child:CircularProgressIndicator());
-      final data=snap.data??widget.data;
-      if(data.isEmpty){return Center(child:FilledButton.icon(onPressed:()=>context.go('/home'),icon:const Icon(Icons.home_outlined),label:const Text('Ana sayfaya dön')));}
-      final action=(data['action']??'suspend').toString(),reason=(data['reason']??'Topluluk kuralları ihlali').toString(),end=DateTime.tryParse((data['ends_at']??'').toString());
-      return Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:620),child:Padding(padding:const EdgeInsets.all(24),child:Card(child:Padding(padding:const EdgeInsets.all(26),child:Column(mainAxisSize:MainAxisSize.min,children:[
-        Icon(action=='ban'?Icons.block_rounded:Icons.gavel_rounded,size:58,color:Theme.of(context).colorScheme.error),
-        const SizedBox(height:16),
-        Text(action=='ban'?'Hesabın yasaklandı':'Hesabına geçici kısıtlama uygulandı',textAlign:TextAlign.center,style:const TextStyle(fontSize:25,fontWeight:FontWeight.w900)),
-        const SizedBox(height:12),Text(reason,textAlign:TextAlign.center),
-        if(end!=null)...[const SizedBox(height:8),Text('Bitiş: ${end.toLocal()}')],
-        const SizedBox(height:12),Text('Bu kısıtlama aktifken uygulamanın normal bölümlerine erişemezsin. Destek üzerinden itiraz edebilirsin.',textAlign:TextAlign.center,style:Theme.of(context).textTheme.bodySmall),
-        const SizedBox(height:22),Row(children:[
-          Expanded(child:OutlinedButton.icon(onPressed:()=>context.push('/support-center'),icon:const Icon(Icons.support_agent_rounded),label:const Text('Destek / İtiraz'))),
-          const SizedBox(width:10),Expanded(child:FilledButton.icon(onPressed:()async{await FcmPushService.unregisterCurrentDevice();await Supabase.instance.client.auth.signOut();if(context.mounted)context.go('/auth');},icon:const Icon(Icons.logout_rounded),label:const Text('Çıkış yap'))),
-        ])
-      ]))))));
-    })));
-  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+        canPop: false,
+        child: Scaffold(
+          body: FutureBuilder(
+            future: future,
+            builder: (context, snap) {
+              if (snap.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
+              final d = snap.data ?? widget.data;
+              if (d.isEmpty) return EmptyNote(text: 'Hesabında kısıtlama yok.', action: 'Ana sayfaya dön', onAction: () => context.go('/home'));
+              final end = DateTime.tryParse('${d['ends_at'] ?? ''}')?.toLocal();
+              return SafeArea(
+                child: Center(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(28),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      Text(d['action'] == 'ban' ? 'Hesabın kapatıldı' : 'Hesabın geçici olarak kısıtlı', textAlign: TextAlign.center, style: display(36)),
+                      const SizedBox(height: 12),
+                      Text('Neden: ${d['reason'] ?? 'Topluluk kurallarına aykırı davranış'}', textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyLarge),
+                      if (end != null) Text('Bitiş: ${end.day}.${end.month.toString().padLeft(2, '0')}.${end.year} ${end.hour.toString().padLeft(2, '0')}.${end.minute.toString().padLeft(2, '0')}', textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyLarge),
+                      const SizedBox(height: 28),
+                      FilledButton(onPressed: () => context.push('/support-center'), child: const Text('Karara itiraz et')),
+                      const SizedBox(height: 10),
+                      OutlinedButton(
+                        onPressed: () async {
+                          await FcmPushService.unregisterCurrentDevice();
+                          await Supabase.instance.client.auth.signOut();
+                          if (context.mounted) context.go('/auth');
+                        },
+                        child: const Text('Çıkış yap'),
+                      ),
+                    ]),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      );
 }
 
 Future<Map<String,dynamic>?> activeBlockingSanction()async{

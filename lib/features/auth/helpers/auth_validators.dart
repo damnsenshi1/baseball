@@ -11,16 +11,9 @@ class AuthValidators {
   static final RegExp _special = RegExp(r'[!@#\$%\^&*(),.?\\":{}|<>]');
 
   static String normalizeUsername(String username) {
-    return username
-        .trim()
-        .replaceAll('İ', 'i')
-        .replaceAll('I', 'ı')
-        .replaceAll('Ş', 'ş')
-        .replaceAll('Ğ', 'ğ')
-        .replaceAll('Ü', 'ü')
-        .replaceAll('Ö', 'ö')
-        .replaceAll('Ç', 'ç')
-        .toLowerCase();
+    // Kullanıcı adları yalnız a-z, 0-9, nokta ve alt çizgidir; Türkçe klavyedeki
+    // büyük I ve İ de düz i olur.
+    return username.trim().replaceAll('İ', 'i').replaceAll('ı', 'i').toLowerCase();
   }
 
   static String? validateDisplayName(String value) {
@@ -40,13 +33,13 @@ class AuthValidators {
       return 'Kullanıcı adı boş olamaz.';
     }
     if (trimmed.length < 3 || trimmed.length > 20) {
-      return 'Kullanıcı adı 3-20 karakter arasında olmalıdır.';
+      return 'Kullanıcı adı 3 ile 20 karakter arasında olmalı.';
     }
     if (trimmed.contains(' ')) {
       return 'Kullanıcı adı boşluk içeremez.';
     }
     if (!_usernamePattern.hasMatch(trimmed)) {
-      return 'Sadece harf, rakam, nokta ve alt çizgi kullanabilirsiniz.';
+      return 'Yalnız İngilizce harf, rakam, nokta ve alt çizgi kullan.';
     }
     return null;
   }

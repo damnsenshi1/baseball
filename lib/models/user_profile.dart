@@ -9,6 +9,9 @@ class UserProfile {
   final String coverUrl;
   final String country;
 
+  /// Sporcu bilgisi
+  final String mainSport, position, city;
+
   // Profil özelleştirme
   final String avatarFrame;
   final String profileTheme;
@@ -38,6 +41,9 @@ class UserProfile {
     this.avatarUrl = '',
     this.coverUrl = '',
     this.country = 'Türkiye',
+    this.mainSport = '',
+    this.position = '',
+    this.city = '',
 
     this.avatarFrame = 'Klasik',
     this.profileTheme = 'Mor Gece',
@@ -88,6 +94,9 @@ class UserProfile {
 
       country:
           data['country']?.toString() ?? 'Türkiye',
+      mainSport: data['main_sport']?.toString() ?? '',
+      position: data['position']?.toString() ?? '',
+      city: data['city']?.toString() ?? '',
 
 
       // Profil stüdyo verileri
@@ -166,6 +175,9 @@ class UserProfile {
     String? avatarUrl,
     String? coverUrl,
     String? country,
+    String? mainSport,
+    String? position,
+    String? city,
 
     String? avatarFrame,
     String? profileTheme,
@@ -212,6 +224,9 @@ class UserProfile {
 
       country:
           country ?? this.country,
+      mainSport: mainSport ?? this.mainSport,
+      position: position ?? this.position,
+      city: city ?? this.city,
 
 
 

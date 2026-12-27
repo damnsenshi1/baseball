@@ -6,11 +6,11 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../firebase_options.dart';
 import '../../providers/app_settings_provider.dart';
+import '../../router/app_router.dart';
 import '../app_update/app_update_service.dart';
 import '../deep_links/notification_route.dart';
 import '../notifications/local_notifications.dart';
@@ -228,10 +228,7 @@ class _FcmPushBridgeState extends ConsumerState<FcmPushBridge> {
     if (!mounted) return;
     final route = NotificationRoute.fromData(data);
     if (route == null || route.isEmpty) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      context.go(route);
-    });
+    _go(route);
   }
 
   void _openUri(Uri uri) {
@@ -247,9 +244,22 @@ class _FcmPushBridgeState extends ConsumerState<FcmPushBridge> {
       route = '/match-room/${uri.pathSegments.first}';
     }
     if (route == null) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) context.go(route!);
-    });
+    _go(route);
+  }
+
+  /// Açılış ekranı bitmeden gelen dokunuş ana sayfayı bekler; geri tuşu ana sayfaya döner.
+  Future<void> _go(String route) async {
+    final router = ref.read(routerProvider);
+    const outside = {'/', '/auth', '/onboarding', '/forgot-password', '/sanction'};
+    for (var i = 0; i < 60; i++) {
+      if (!mounted) return;
+      final at = router.routerDelegate.currentConfiguration;
+      if (at.isNotEmpty && !outside.contains(at.last.matchedLocation)) {
+        if (at.last.matchedLocation != route) router.push(route);
+        return;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
   }
 
   String _signature(AppSettings settings) => [

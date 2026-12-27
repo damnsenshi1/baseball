@@ -1,294 +1,815 @@
-import 'dart:typed_data';
 import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:audioplayers/audioplayers.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:record/record.dart';
-import 'package:audioplayers/audioplayers.dart';
-import '../core/media/post_media_view.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../core/design/bb.dart';
+import '../core/media/post_media_view.dart' show showPostMediaViewer;
+import '../core/media/video_prepare.dart';
+import '../core/social/people_picker.dart';
+import '../core/social/rich_body.dart';
+import '../core/social/share_sheet.dart' show splitSharedPost;
+import '../features/feed/providers/feed_providers.dart';
+import '../features/feed/widgets/post_actions.dart' show cleanPostText;
+import '../features/feed/widgets/post_media.dart' show showPhotoViewer;
+import '../features/live_scores/match_data.dart' show months;
+import '../features/privacy/privacy_settings.dart';
 import '../features/profile/data/profile_repository.dart';
 import '../features/social/data/messages_repository.dart';
 
+/// Sohbet listesi.
 class MessagesScreen extends ConsumerStatefulWidget {
   const MessagesScreen({super.key});
-  @override ConsumerState<MessagesScreen> createState()=>_MessagesState();
-}
-class _MessagesState extends ConsumerState<MessagesScreen>{
-  List<ConversationPreview> items=[]; Set<String> archived={}; bool loading=true,showArchived=false; String? error; String query=''; StreamSubscription? sub;
-  @override void initState(){super.initState();load();sub=ref.read(messagesRepositoryProvider).watchMyMessages().listen((_)=>load(silent:true),onError:(e)=>debugPrint('DM realtime: $e'));}
-  @override void dispose(){sub?.cancel();super.dispose();}
-  Future<void> load({bool silent=false})async{
-    if(!silent&&mounted)setState((){loading=true;error=null;});
-    try{
-      final r=ref.read(messagesRepositoryProvider);
-      final x=await r.conversations();
-      final a=await ref.refresh(archivedConversationsProvider.future);
-      if(mounted)setState((){items=x;archived=a;loading=false;error=null;});
-    }
-    catch(e){if(mounted)setState((){loading=false;error=e.toString();});}
-  }
-  String time(DateTime? d){if(d==null)return'';final x=DateTime.now().difference(d.toLocal());if(x.inMinutes<1)return'şimdi';if(x.inHours<1)return'${x.inMinutes} dk';if(x.inDays<1)return'${x.inHours} sa';if(x.inDays<7)return'${x.inDays} gün';return'${d.day}.${d.month}';}
-  Future<void> _longPress(ConversationPreview m)async{
-    final isArchived=archived.contains(m.userId);
-    final action=await showModalBottomSheet<String>(context:context,showDragHandle:true,builder:(x)=>SafeArea(child:Column(mainAxisSize:MainAxisSize.min,children:[
-      Padding(padding:const EdgeInsets.fromLTRB(18,4,18,8),child:Row(children:[CircleAvatar(radius:21,backgroundImage:m.avatarUrl.isEmpty?null:NetworkImage(m.avatarUrl),child:m.avatarUrl.isEmpty?Text(m.displayName.isEmpty?'?':m.displayName[0].toUpperCase()):null),const SizedBox(width:12),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(m.displayName,style:const TextStyle(fontWeight:FontWeight.w900)),if(m.username.isNotEmpty)Text('@${m.username}',style:Theme.of(x).textTheme.bodySmall)]))])),
-      ListTile(leading:Icon(isArchived?Icons.unarchive_outlined:Icons.archive_outlined),title:Text(isArchived?'Arşivden çıkar':'Arşivle'),subtitle:const Text('Sohbeti silmeden ana gelen kutusundan kaldır.'),onTap:()=>Navigator.pop(x,'archive')),
-      ListTile(leading:const Icon(Icons.person_outline),title:const Text('Profili gör'),onTap:()=>Navigator.pop(x,'profile')),
-      const Divider(height:1),
-      ListTile(leading:const Icon(Icons.delete_sweep_outlined,color:Colors.redAccent),title:const Text('Sohbeti sil',style:TextStyle(color:Colors.redAccent,fontWeight:FontWeight.w700)),subtitle:const Text('Geçmişi senin görünümünden temizler. Yeni mesaj gelirse sohbet sıfırdan açılır.'),onTap:()=>Navigator.pop(x,'delete')),
-    ])));
-    final r=ref.read(messagesRepositoryProvider);
-    if(action=='archive'){await r.setArchived(m.userId,!isArchived);await load(silent:true);}
-    else if(action=='profile'&&mounted){context.push('/user/${m.userId}');}
-    else if(action=='delete'&&mounted){
-      final ok=await showDialog<bool>(context:context,builder:(d)=>AlertDialog(title:const Text('Sohbet silinsin mi?'),content:Text('${m.displayName} ile olan eski mesajlar senin görünümünden temizlenecek. Yeni mesaj gelirse sohbet boş geçmişle yeniden açılır.'),actions:[TextButton(onPressed:()=>Navigator.pop(d,false),child:const Text('Vazgeç')),FilledButton(onPressed:()=>Navigator.pop(d,true),child:const Text('Sil'))]));
-      if(ok==true){await r.hideConversation(m.userId);await load(silent:true);}
-    }
-  }
-  @override Widget build(BuildContext c){
-    final q=query.trim().toLowerCase();
-    final visible=items.where((m){
-      final inArchive=archived.contains(m.userId);
-      if(inArchive!=showArchived) {
-        return false;
-      }
-      if(q.isEmpty) {
-        return true;
-      }
-      return m.displayName.toLowerCase().contains(q)||m.username.toLowerCase().contains(q)||m.lastMessage.toLowerCase().contains(q);
-    }).toList();
-    final archivedCount=items.where((m)=>archived.contains(m.userId)).length;
-    return Scaffold(
-    appBar:AppBar(title:Text(showArchived?'Arşiv':'Mesajlar',style:const TextStyle(fontWeight:FontWeight.w900)),actions:[
-      if(archivedCount>0||showArchived)IconButton(tooltip:showArchived?'Gelen kutusu':'Arşiv ($archivedCount)',onPressed:()=>setState(()=>showArchived=!showArchived),icon:Icon(showArchived?Icons.inbox_outlined:Icons.archive_outlined)),
-      IconButton(onPressed:()=>c.push('/people'),icon:const Icon(Icons.edit_square),tooltip:'Yeni mesaj')
-    ]),
-    body:loading?const Center(child:CircularProgressIndicator()):error!=null?_Error(message:error!,retry:load):Column(children:[
-      Padding(padding:const EdgeInsets.fromLTRB(14,8,14,4),child:TextField(onChanged:(v)=>setState(()=>query=v),decoration:InputDecoration(hintText:'Sohbetlerde ara...',prefixIcon:const Icon(Icons.search),isDense:true,filled:true,border:OutlineInputBorder(borderRadius:BorderRadius.circular(22),borderSide:BorderSide.none)))),
-      Expanded(child:visible.isEmpty?(items.isEmpty?_empty(c):Center(child:Text(showArchived?'Arşiv boş':'Sonuç yok'))):RefreshIndicator(
-      onRefresh:load,child:ListView.separated(physics:const AlwaysScrollableScrollPhysics(),padding:const EdgeInsets.symmetric(vertical:8),itemCount:visible.length,
-      separatorBuilder:(_,__)=>const Divider(height:1,indent:82),itemBuilder:(_,i){final m=visible[i];return ListTile(
-        contentPadding:const EdgeInsets.symmetric(horizontal:18,vertical:8),onTap:()async{await c.push('/messages/${m.userId}');if(mounted)await load(silent:true);},onLongPress:()=>_longPress(m),
-        leading:CircleAvatar(radius:28,backgroundImage:m.avatarUrl.isEmpty?null:NetworkImage(m.avatarUrl),child:m.avatarUrl.isEmpty?Text(m.displayName.isEmpty?'?':m.displayName[0].toUpperCase()):null),
-        title:Row(children:[Expanded(child:Text(m.displayName,maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(fontWeight:m.unread>0?FontWeight.w900:FontWeight.w700))),Text(time(m.updatedAt),style:Theme.of(c).textTheme.labelSmall)]),
-        subtitle:Row(children:[Expanded(child:Text(m.lastMessage.isEmpty?'Yeni sohbet':m.lastMessage,maxLines:1,overflow:TextOverflow.ellipsis,style:TextStyle(fontWeight:m.unread>0?FontWeight.w700:FontWeight.normal))),if(m.unread>0)Badge(label:Text(m.unread>99?'99+':'${m.unread}'))]),
-        trailing:IconButton(tooltip:'Sohbet işlemleri',onPressed:()=>_longPress(m),icon:const Icon(Icons.more_horiz_rounded))
-      );})
-    ))]));
-  }
-  Widget _empty(BuildContext c)=>Center(child:Padding(padding:const EdgeInsets.all(30),child:Column(mainAxisSize:MainAxisSize.min,children:[
-    Container(padding:const EdgeInsets.all(20),decoration:BoxDecoration(color:Theme.of(c).colorScheme.primaryContainer,borderRadius:BorderRadius.circular(28)),child:const Icon(Icons.forum_outlined,size:52)),
-    const SizedBox(height:18),const Text('Mesaj kutun sessiz',style:TextStyle(fontSize:23,fontWeight:FontWeight.w900)),const SizedBox(height:6),
-    const Text('Bir taraftar bul ve sohbete başla.',textAlign:TextAlign.center),const SizedBox(height:18),
-    FilledButton.icon(onPressed:()=>c.push('/people'),icon:const Icon(Icons.person_search),label:const Text('Kullanıcı bul'))
-  ])));
+  @override
+  ConsumerState<MessagesScreen> createState() => _MessagesScreenState();
 }
 
-class ChatScreen extends ConsumerStatefulWidget{
-  final String userId; const ChatScreen({super.key,required this.userId});
-  @override ConsumerState<ChatScreen> createState()=>_ChatState();
-}
-class _ChatState extends ConsumerState<ChatScreen>{
-  final text=TextEditingController(),scroll=ScrollController(); final picker=ImagePicker();
-  List<DirectMessage> msgs=[]; Map<String,List<MessageReaction>> reactions={}; Map<String,dynamic> p={};
-  bool loading=true,sending=false,emoji=false,otherOnline=false,otherTyping=false,recording=false; int chatTheme=0; String? error; DirectMessage? replyTo;
-  final recorder=AudioRecorder(); final audioPlayer=AudioPlayer(); final List<int> _voiceBytes=[]; StreamSubscription<Uint8List>? voiceSub; DateTime? voiceStarted;
-  StreamSubscription? sub; RealtimeChannel? presence; Timer? typingDebounce,typingClear;
-  static const emojis=['😀','😂','🤣','😍','🥳','😎','🤝','👏','🔥','❤️','⚽','🏀','🏎️','🏆','👀','💯','🙌','😭','🤯','🥶'];
-  static const reactEmojis=['❤️','😂','👍','🔥','😮','😢'];
-  @override void initState(){super.initState();load();sub=ref.read(messagesRepositoryProvider).watchMyMessages().listen((_)=>load(silent:true),onError:(e)=>debugPrint('Chat realtime: $e'));_joinPresence();}
-  void _joinPresence(){
-    final me=Supabase.instance.client.auth.currentUser?.id;if(me==null)return;
-    final pair=[me,widget.userId]..sort();
-    final ch=Supabase.instance.client.channel('dm_${pair.join('_')}',opts:const RealtimeChannelConfig(self:false));
-    ch.onPresenceSync((_){final states=ch.presenceState();final online=states.any((s)=>s.presences.any((x)=>x.payload['user_id']==widget.userId));if(mounted)setState(()=>otherOnline=online);})
-      .onBroadcast(event:'typing',callback:(payload){if(payload['user_id']==widget.userId&&mounted){setState(()=>otherTyping=true);typingClear?.cancel();typingClear=Timer(const Duration(seconds:3),(){if(mounted)setState(()=>otherTyping=false);});}})
-      .subscribe((status,_)async{if(status==RealtimeSubscribeStatus.subscribed){await ch.track({'user_id':me});}});
-    presence=ch;
+class _MessagesScreenState extends ConsumerState<MessagesScreen> {
+  String _q = '';
+  bool _archive = false;
+
+  Future<void> _new() async {
+    final p = await showPeoplePicker(context, ref, title: 'Yeni mesaj');
+    if (p != null && mounted) context.push('/messages/${p['id']}');
   }
-  void _sendTyping(){
-    if(typingDebounce?.isActive??false) {
-      return;
-    }
-    typingDebounce=Timer(const Duration(seconds:2),(){});
-    final me=Supabase.instance.client.auth.currentUser?.id;
-    presence?.sendBroadcastMessage(event:'typing',payload:{'user_id':me});
-  }
-  @override void dispose(){sub?.cancel();typingDebounce?.cancel();typingClear?.cancel();if(presence!=null)Supabase.instance.client.removeChannel(presence!);voiceSub?.cancel();recorder.dispose();audioPlayer.dispose();text.dispose();scroll.dispose();super.dispose();}
-  Future<void> load({bool silent=false})async{
-    if(!silent&&mounted)setState((){loading=true;error=null;});
-    try{
-      final r=ref.read(messagesRepositoryProvider);final a=await Future.wait([r.thread(widget.userId),ref.read(profileRepositoryProvider).getProfileById(widget.userId)]);
-      if(!mounted) {
-        return;
-      }
-      final data=a[0] as ThreadData;
-      final old=msgs.length;
-      setState((){msgs=data.messages;reactions=data.reactions;p=(a[1] as Map<String,dynamic>?)??{};loading=false;error=null;});
-      if(!silent||data.messages.length>old) {
-        _toBottom();
-      }
-    }catch(e){if(mounted)setState((){loading=false;error=e.toString();});}
-  }
-  Future<void> send({XFile? image})async{
-    final body=text.text.trim();if((body.isEmpty&&image==null)||sending)return;setState(()=>sending=true);
-    try{
-      final bytes=image==null?null:await image.readAsBytes();final ext=image==null||!image.name.contains('.')?'jpg':image.name.split('.').last.toLowerCase();
-      await ref.read(messagesRepositoryProvider).send(widget.userId,body,media:bytes,ext:ext,replyToId:replyTo?.id??'');text.clear();replyTo=null;await load(silent:true);_toBottom();
-    }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Mesaj gönderilemedi: $e')));}
-    finally{if(mounted)setState(()=>sending=false);}
-  }
-  Future<void> pickImage()async{final x=await picker.pickImage(source:ImageSource.gallery,imageQuality:82,maxWidth:1920);if(x!=null)await send(image:x);}
-  Future<void> pickVideo()async{final x=await picker.pickVideo(source:ImageSource.gallery,maxDuration:const Duration(minutes:2));if(x==null)return;setState(()=>sending=true);try{final bytes=await x.readAsBytes();final ext=x.name.contains('.')?x.name.split('.').last.toLowerCase():'mp4';await ref.read(messagesRepositoryProvider).send(widget.userId,text.text.trim(),media:bytes,ext:ext,mediaType:'video',replyToId:replyTo?.id??'');text.clear();replyTo=null;await load(silent:true);}finally{if(mounted)setState(()=>sending=false);}}
-  Future<void> toggleVoice()async{
-    if(recording){
-      await recorder.stop(); await voiceSub?.cancel(); voiceSub=null;
-      final bytes=Uint8List.fromList(_voiceBytes); final ms=DateTime.now().difference(voiceStarted??DateTime.now()).inMilliseconds;
-      if(mounted) {
-        setState(()=>recording=false);
-      }
-      if(bytes.isNotEmpty){setState(()=>sending=true);try{await ref.read(messagesRepositoryProvider).send(widget.userId,'',media:bytes,ext:'wav',mediaType:'audio',durationMs:ms,replyToId:replyTo?.id??'');replyTo=null;await load(silent:true);}finally{if(mounted)setState(()=>sending=false);}}
-      return;
-    }
-    if(!await recorder.hasPermission()){if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Sesli mesaj için mikrofon izni gerekli.')));return;}
-    _voiceBytes.clear(); voiceStarted=DateTime.now();
-    final stream=await recorder.startStream(const RecordConfig(encoder:AudioEncoder.wav));
-    voiceSub=stream.listen(_voiceBytes.addAll); if(mounted)setState(()=>recording=true);
-  }
-  Future<void> cancelVoice()async{if(!recording)return;await recorder.cancel();await voiceSub?.cancel();voiceSub=null;_voiceBytes.clear();if(mounted)setState(()=>recording=false);}
-  void _toBottom(){WidgetsBinding.instance.addPostFrameCallback((_){if(scroll.hasClients)scroll.animateTo(scroll.position.maxScrollExtent,duration:const Duration(milliseconds:220),curve:Curves.easeOut);});}
-  String stamp(DateTime? d){if(d==null)return'';final x=d.toLocal();return'${x.hour.toString().padLeft(2,'0')}:${x.minute.toString().padLeft(2,'0')}';}
-  String _quotedText(String id){final m=msgs.where((x)=>x.id==id);if(m.isEmpty)return'Mesaj';final t=m.first;return t.body.isNotEmpty?t.body:(t.mediaUrl.isNotEmpty?'📷 Fotoğraf':'Mesaj');}
-  Future<void> _messageMenu(DirectMessage m,bool mine)async{
-    final me=Supabase.instance.client.auth.currentUser?.id;
-    final action=await showModalBottomSheet<String>(context:context,showDragHandle:true,builder:(x)=>SafeArea(child:Column(mainAxisSize:MainAxisSize.min,children:[
-      Padding(padding:const EdgeInsets.symmetric(horizontal:18,vertical:6),child:Row(mainAxisAlignment:MainAxisAlignment.spaceEvenly,children:reactEmojis.map((e)=>InkWell(borderRadius:BorderRadius.circular(24),onTap:()=>Navigator.pop(x,'react:$e'),child:Padding(padding:const EdgeInsets.all(8),child:Text(e,style:const TextStyle(fontSize:26))))).toList())),
-      const Divider(height:1),
-      ListTile(leading:const Icon(Icons.reply_outlined),title:const Text('Yanıtla'),onTap:()=>Navigator.pop(x,'reply')),
-      if(mine && m.body.trim().isNotEmpty)ListTile(leading:const Icon(Icons.edit_outlined),title:const Text('Mesajı düzenle'),onTap:()=>Navigator.pop(x,'edit')),
-      if(mine)ListTile(leading:const Icon(Icons.delete_outline,color:Colors.redAccent),title:const Text('Mesajı sil',style:TextStyle(color:Colors.redAccent)),onTap:()=>Navigator.pop(x,'delete')),
-    ])));
-    if(action==null||!mounted) {
-      return;
-    }
-    final r=ref.read(messagesRepositoryProvider);
-    if(action.startsWith('react:')){
-      final e=action.substring(6);
-      final myExisting=(reactions[m.id]??const[]).where((x)=>x.senderId==me).toList();
-      for(final x in myExisting){await r.removeReaction(x.rowId);}
-      if(myExisting.isEmpty||myExisting.first.emoji!=e){await r.react(widget.userId,m.id,e);}
-      await load(silent:true);
-    }else if(action=='reply'){setState(()=>replyTo=m);}
-    else if(action=='edit'){
-      var draft=m.body;
-      final value=await showDialog<String>(context:context,builder:(d)=>AlertDialog(
-        title:const Text('Mesajı düzenle'),
-        content:TextFormField(initialValue:m.body,autofocus:true,minLines:1,maxLines:6,maxLength:2000,onChanged:(v)=>draft=v,decoration:const InputDecoration(hintText:'Mesajını düzenle…')),
-        actions:[TextButton(onPressed:()=>Navigator.pop(d),child:const Text('Vazgeç')),FilledButton(onPressed:()=>Navigator.pop(d,draft.trim()),child:const Text('Kaydet'))],
-      ));
-      if(value!=null&&value.isNotEmpty&&value!=m.body){
-        try{await r.editMessage(m.id,value,replyToId:m.replyToId);await load(silent:true);}
-        catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Mesaj düzenlenemedi: $e')));}
-      }
-    }
-    else if(action=='delete'){
-      final ok=await showDialog<bool>(context:context,builder:(d)=>AlertDialog(title:const Text('Mesaj silinsin mi?'),content:const Text('Gönderdiğin bu mesaj kalıcı olarak silinecek.'),actions:[TextButton(onPressed:()=>Navigator.pop(d,false),child:const Text('Vazgeç')),FilledButton(onPressed:()=>Navigator.pop(d,true),child:const Text('Sil'))]));
-      if(ok==true){
-        final before=[...msgs];
-        setState(() { msgs=msgs.where((x)=>x.id!=m.id).toList(); reactions.remove(m.id); });
-        try{await r.deleteMessage(m.id);}
-        catch(e){
-          if(mounted){setState(()=>msgs=before);ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Mesaj silinemedi: $e')));}
-        }
-        await load(silent:true);
-      }
+
+  Future<void> _menu(ConversationPreview m, bool archived) async {
+    final red = Theme.of(context).colorScheme.error;
+    final v = await showModalBottomSheet<String>(
+      context: context,
+      builder: (s) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(leading: const Icon(Icons.person_outline_rounded), title: const Text('Profili gör'), onTap: () => Navigator.pop(s, 'profile')),
+          ListTile(leading: const Icon(Icons.archive_outlined), title: Text(archived ? 'Arşivden çıkar' : 'Arşivle'), onTap: () => Navigator.pop(s, 'archive')),
+          ListTile(leading: Icon(Icons.delete_outline_rounded, color: red), title: Text('Sohbeti sil', style: TextStyle(color: red)), onTap: () => Navigator.pop(s, 'delete')),
+          const SizedBox(height: 8),
+        ]),
+      ),
+    );
+    if (v == null || !mounted) return;
+    final repo = ref.read(messagesRepositoryProvider);
+    if (v == 'profile') {
+      context.push('/user/${m.userId}');
+    } else if (v == 'archive') {
+      await repo.setArchived(m.userId, !archived);
+      ref.invalidate(archivedConversationsProvider);
+    } else if (await confirmClearChat(context, m.displayName)) {
+      await repo.clearConversation(m.userId);
+      ref.invalidate(conversationsProvider);
     }
   }
-  @override Widget build(BuildContext c){
-    final me=Supabase.instance.client.auth.currentUser?.id,avatar=(p['avatar_url']??'').toString(),name=(p['display_name']??p['username']??'Sohbet').toString(),username=(p['username']??'').toString();
-    final status=otherTyping?'yazıyor...':otherOnline?'çevrimiçi':(username.isNotEmpty?'@$username':'');
-    return Scaffold(
-      backgroundColor:switch(chatTheme){1=>const Color(0xFF081A18),2=>const Color(0xFF171124),3=>const Color(0xFF17120B),_=>null},
-      appBar:AppBar(titleSpacing:4,actions:[
-        IconButton(tooltip:'Sohbet görünümü',onPressed:()=>showModalBottomSheet(context:c,showDragHandle:true,builder:(x)=>SafeArea(child:Padding(padding:const EdgeInsets.all(18),child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('Sohbet arka planı',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900)),const SizedBox(height:14),Wrap(spacing:12,children:[for(final e in const [(0,'Varsayılan',Color(0xFF0D1422)),(1,'Saha',Color(0xFF0B3B32)),(2,'Gece',Color(0xFF37245C)),(3,'Altın',Color(0xFF4B3517))])InkWell(onTap:(){setState(()=>chatTheme=e.$1);Navigator.pop(x);},child:Column(children:[CircleAvatar(radius:25,backgroundColor:e.$3,child:chatTheme==e.$1?const Icon(Icons.check,color:Colors.white):null),const SizedBox(height:5),Text(e.$2,style:const TextStyle(fontSize:11))]))])])))),icon:const Icon(Icons.palette_outlined)),
-        PopupMenuButton<String>(tooltip:'Sohbet işlemleri',onSelected:(v)async{
-          final r=ref.read(messagesRepositoryProvider);
-          if(v=='profile'){
-            if(c.mounted)c.push('/user/${widget.userId}');
-          }
-          else if(v=='archive'){
-            await r.setArchived(widget.userId,true);
-            if(!c.mounted) {
-              return;
-            }
-            ScaffoldMessenger.of(c).showSnackBar(const SnackBar(content:Text('Sohbet arşivlendi.')));
-            Navigator.pop(c);
-          }
-          else if(v=='clear'){
-            final ok=await showDialog<bool>(context:c,builder:(d)=>AlertDialog(title:const Text('Sohbet temizlensin mi?'),content:const Text('Eski mesajlar yalnızca senin görünümünden temizlenecek. Karşı tarafın geçmişi etkilenmez.'),actions:[TextButton(onPressed:()=>Navigator.pop(d,false),child:const Text('Vazgeç')),FilledButton(onPressed:()=>Navigator.pop(d,true),child:const Text('Temizle'))]));
-            if(!c.mounted||ok!=true) {
-              return;
-            }
-            await r.clearConversation(widget.userId);
-            if(!c.mounted) {
-              return;
-            }
-            setState((){msgs=[];reactions={};replyTo=null;});
-            ScaffoldMessenger.of(c).showSnackBar(const SnackBar(content:Text('Sohbet temizlendi. Yeni mesajlar sıfırdan görünecek.')));
-          }
-          else if(v=='delete'){
-            final ok=await showDialog<bool>(context:c,builder:(d)=>AlertDialog(title:const Text('Sohbet silinsin mi?'),content:const Text('Eski mesajlar senin görünümünden temizlenecek ve sohbet gelen kutundan kaldırılacak. Yeni mesaj gelirse boş geçmişle yeniden açılır.'),actions:[TextButton(onPressed:()=>Navigator.pop(d,false),child:const Text('Vazgeç')),FilledButton(onPressed:()=>Navigator.pop(d,true),child:const Text('Sil'))]));
-            if(!c.mounted||ok!=true) {
-              return;
-            }
-            await r.hideConversation(widget.userId);
-            if(c.mounted) {
-              Navigator.pop(c);
-            }
-          }
-        },itemBuilder:(_)=>const [PopupMenuItem(value:'profile',child:ListTile(leading:Icon(Icons.person_outline),title:Text('Profili gör'))),PopupMenuItem(value:'archive',child:ListTile(leading:Icon(Icons.archive_outlined),title:Text('Sohbeti arşivle'))),PopupMenuItem(value:'clear',child:ListTile(leading:Icon(Icons.cleaning_services_outlined),title:Text('Sohbeti temizle'))),PopupMenuDivider(),PopupMenuItem(value:'delete',child:ListTile(leading:Icon(Icons.delete_outline,color:Colors.redAccent),title:Text('Sohbeti sil',style:TextStyle(color:Colors.redAccent))))]),
-      ],title:InkWell(onTap:()=>c.push('/user/${widget.userId}'),child:Row(children:[
-        Stack(children:[CircleAvatar(radius:19,backgroundImage:avatar.isEmpty?null:NetworkImage(avatar),child:avatar.isEmpty?Text(name.isEmpty?'?':name[0].toUpperCase()):null),if(otherOnline)Positioned(right:0,bottom:0,child:Container(width:11,height:11,decoration:BoxDecoration(color:Colors.green,shape:BoxShape.circle,border:Border.all(color:Theme.of(c).colorScheme.surface,width:2))))]),const SizedBox(width:10),
-        Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(name,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:16,fontWeight:FontWeight.w900)),if(status.isNotEmpty)Text(status,style:Theme.of(c).textTheme.labelSmall?.copyWith(color:otherTyping||otherOnline?Colors.green:null))]))
-      ]))),
-      body:loading?const Center(child:CircularProgressIndicator()):error!=null?_Error(message:error!,retry:load):Column(children:[
-        Expanded(child:msgs.isEmpty?const Center(child:Text('İlk mesajı sen gönder 👋')):ListView.builder(
-          controller:scroll,padding:const EdgeInsets.fromLTRB(14,18,14,10),itemCount:msgs.length,itemBuilder:(_,i){final m=msgs[i],mine=m.senderId==me;final reacts=reactions[m.id]??const[];return Align(
-            alignment:mine?Alignment.centerRight:Alignment.centerLeft,child:GestureDetector(onLongPress:()=>_messageMenu(m,mine),child:Column(crossAxisAlignment:mine?CrossAxisAlignment.end:CrossAxisAlignment.start,children:[Container(
-              constraints:BoxConstraints(maxWidth:MediaQuery.sizeOf(c).width*.72),margin:const EdgeInsets.symmetric(vertical:4),
-              padding:EdgeInsets.fromLTRB(m.mediaUrl.isEmpty?14:6,m.mediaUrl.isEmpty?10:6,m.mediaUrl.isEmpty?14:6,7),
-              decoration:BoxDecoration(color:mine?Theme.of(c).colorScheme.primaryContainer:Theme.of(c).colorScheme.surfaceContainerHighest,borderRadius:BorderRadius.only(topLeft:const Radius.circular(20),topRight:const Radius.circular(20),bottomLeft:Radius.circular(mine?20:5),bottomRight:Radius.circular(mine?5:20))),
-              child:Column(crossAxisAlignment:CrossAxisAlignment.end,children:[
-                if(m.replyToId.isNotEmpty)Container(width:double.infinity,margin:const EdgeInsets.only(bottom:5),padding:const EdgeInsets.all(8),decoration:BoxDecoration(color:Theme.of(c).colorScheme.surface.withValues(alpha:.5),borderRadius:BorderRadius.circular(10),border:Border(left:BorderSide(color:Theme.of(c).colorScheme.primary,width:3))),child:Text(_quotedText(m.replyToId),maxLines:2,overflow:TextOverflow.ellipsis,style:Theme.of(c).textTheme.bodySmall)),
-                if(m.mediaUrl.isNotEmpty && m.mediaType=='audio') Container(padding:const EdgeInsets.symmetric(horizontal:8,vertical:6),child:Row(mainAxisSize:MainAxisSize.min,children:[IconButton.filledTonal(onPressed:()=>audioPlayer.play(UrlSource(m.mediaUrl)),icon:const Icon(Icons.play_arrow_rounded)),const SizedBox(width:8),const Icon(Icons.graphic_eq_rounded),const SizedBox(width:8),Text('${(m.durationMs/1000).ceil()} sn')])) ,
-                if(m.mediaUrl.isNotEmpty && (m.mediaType=='video'||looksLikeVideoUrl(m.mediaUrl))) ClipRRect(borderRadius:BorderRadius.circular(15),child:PostMediaView(url:m.mediaUrl,mediaType:'video')),
-                if(m.mediaUrl.isNotEmpty && m.mediaType!='audio' && m.mediaType!='video' && !looksLikeVideoUrl(m.mediaUrl)) GestureDetector(onTap:()=>showDialog(context:c,builder:(_)=>Dialog(insetPadding:const EdgeInsets.all(12),child:InteractiveViewer(child:Image.network(m.mediaUrl,fit:BoxFit.contain)))),child:ClipRRect(borderRadius:BorderRadius.circular(15),child:Image.network(m.mediaUrl,fit:BoxFit.cover,errorBuilder:(_,__,___)=>const SizedBox(height:120,child:Center(child:Icon(Icons.broken_image_outlined)))))),
-                if(m.body.isNotEmpty)Padding(padding:const EdgeInsets.fromLTRB(7,6,7,2),child:Text(m.body)),
-                Padding(padding:const EdgeInsets.symmetric(horizontal:7),child:Row(mainAxisSize:MainAxisSize.min,children:[Text(stamp(m.createdAt),style:Theme.of(c).textTheme.labelSmall),if(mine)...[const SizedBox(width:5),Icon(m.read?Icons.done_all:Icons.done,size:15,color:m.read?Colors.lightBlue:null)]]))
-              ])
-            ),
-            if(reacts.isNotEmpty)Transform.translate(offset:const Offset(0,-8),child:Container(padding:const EdgeInsets.symmetric(horizontal:7,vertical:2),decoration:BoxDecoration(color:Theme.of(c).colorScheme.surfaceContainerHighest,borderRadius:BorderRadius.circular(14),border:Border.all(color:Theme.of(c).dividerColor.withValues(alpha:.3))),child:Text(reacts.map((x)=>x.emoji).join(' '),style:const TextStyle(fontSize:13))))
-            ]))
-          );}
-        )),
-        if(replyTo!=null)Container(padding:const EdgeInsets.fromLTRB(16,8,8,8),color:Theme.of(c).colorScheme.surfaceContainerHighest,child:Row(children:[
-          Icon(Icons.reply,size:18,color:Theme.of(c).colorScheme.primary),const SizedBox(width:8),
-          Expanded(child:Text(replyTo!.body.isNotEmpty?replyTo!.body:'📷 Fotoğraf',maxLines:1,overflow:TextOverflow.ellipsis)),
-          IconButton(onPressed:()=>setState(()=>replyTo=null),icon:const Icon(Icons.close,size:18))
-        ])),
-        if(emoji)SizedBox(height:130,child:GridView.count(crossAxisCount:8,children:emojis.map((e)=>InkWell(onTap:(){text.text+=e;text.selection=TextSelection.collapsed(offset:text.text.length);},child:Center(child:Text(e,style:const TextStyle(fontSize:24))))).toList())),
-        SafeArea(top:false,child:Container(padding:const EdgeInsets.fromLTRB(8,7,8,9),decoration:BoxDecoration(border:Border(top:BorderSide(color:Theme.of(c).dividerColor.withValues(alpha:.3)))),child:Row(crossAxisAlignment:CrossAxisAlignment.end,children:[
-          IconButton(onPressed:()=>setState(()=>emoji=!emoji),icon:const Icon(Icons.emoji_emotions_outlined)),PopupMenuButton<String>(tooltip:'Medya ekle',icon:const Icon(Icons.add_circle_outline_rounded),onSelected:(v){if(v=='image')pickImage();if(v=='video')pickVideo();},itemBuilder:(_)=>const [PopupMenuItem(value:'image',child:ListTile(leading:Icon(Icons.image_outlined),title:Text('Fotoğraf'))),PopupMenuItem(value:'video',child:ListTile(leading:Icon(Icons.videocam_outlined),title:Text('Video')))]),
-          Expanded(child:TextField(controller:text,onChanged:(_)=>_sendTyping(),maxLines:5,minLines:1,textCapitalization:TextCapitalization.sentences,decoration:InputDecoration(hintText:'Mesaj yaz...',filled:true,border:OutlineInputBorder(borderRadius:BorderRadius.circular(24),borderSide:BorderSide.none)))),
-          const SizedBox(width:4),if(recording)...[IconButton(onPressed:cancelVoice,icon:const Icon(Icons.delete_outline_rounded,color:Colors.redAccent)),IconButton.filled(onPressed:toggleVoice,icon:const Icon(Icons.stop_rounded))]else if(text.text.trim().isEmpty)IconButton.filledTonal(onPressed:sending?null:toggleVoice,icon:const Icon(Icons.mic_rounded)),sending?const Padding(padding:EdgeInsets.all(12),child:SizedBox(width:20,height:20,child:CircularProgressIndicator(strokeWidth:2))):IconButton.filled(onPressed:send,icon:const Icon(Icons.send_rounded))
-        ])))
-      ])
+
+  @override
+  Widget build(BuildContext context) {
+    final chats = ref.watch(conversationsProvider);
+    final archived = ref.watch(archivedConversationsProvider).valueOrNull ?? const <String>{};
+    final all = chats.valueOrNull ?? const <ConversationPreview>[];
+    final hidden = all.where((m) => archived.contains(m.userId)).length;
+    final q = _q.trim().toLowerCase();
+    final list = [
+      for (final m in all)
+        if (archived.contains(m.userId) == _archive && (q.isEmpty || '${m.displayName} ${m.username} ${m.lastMessage}'.toLowerCase().contains(q))) m,
+    ];
+    final t = Theme.of(context).textTheme;
+    final c = Theme.of(context).colorScheme;
+    return PopScope(
+      canPop: !_archive,
+      onPopInvokedWithResult: (did, _) {
+        if (!did) setState(() => _archive = false);
+      },
+      child: Scaffold(
+        appBar: PageHeader(title: _archive ? 'Arşiv' : 'Mesajlar', actions: [IconButton(tooltip: 'Yeni mesaj', onPressed: _new, icon: const Icon(Icons.edit_outlined))]),
+        body: chats.when(
+          skipLoadingOnReload: true,
+          skipLoadingOnRefresh: true,
+          skipError: chats.hasValue,
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (_, __) => EmptyNote(text: 'Mesajlar yüklenemedi. Bağlantını kontrol et.', action: 'Tekrar dene', onAction: () => ref.invalidate(conversationsProvider)),
+          data: (_) => all.isEmpty
+              ? EmptyNote(title: 'Henüz mesajın yok', text: 'Takım arkadaşını ya da takip ettiğin bir sporcuyu bul, yaz.', action: 'Mesaj yaz', onAction: _new)
+              : RefreshIndicator(
+                  onRefresh: () async => ref.invalidate(conversationsProvider),
+                  child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.only(bottom: 24), children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                      child: TextField(onChanged: (v) => setState(() => _q = v), decoration: const InputDecoration(hintText: 'Sohbetlerde ara', prefixIcon: Icon(Icons.search_rounded))),
+                    ),
+                    if (!_archive && hidden > 0 && q.isEmpty) ListTile(leading: const Icon(Icons.archive_outlined), title: const Text('Arşiv'), trailing: Text('$hidden', style: t.bodyMedium), onTap: () => setState(() => _archive = true)),
+                    if (list.isEmpty) Padding(padding: const EdgeInsets.all(36), child: Text(q.isEmpty ? 'Burada sohbet yok.' : 'Aramana uyan sohbet yok.', textAlign: TextAlign.center)),
+                    for (final m in list)
+                      InkWell(
+                        onTap: () => context.push('/messages/${m.userId}'),
+                        onLongPress: () => _menu(m, _archive),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                          child: Row(children: [
+                            Avatar(name: m.displayName, url: m.avatarUrl, size: 56),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                Text(m.displayName, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.titleMedium?.copyWith(height: 1.25)),
+                                const SizedBox(height: 2),
+                                Text(m.lastMessage, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.bodyMedium?.copyWith(color: m.unread > 0 ? c.onSurface : c.onSurfaceVariant, fontWeight: m.unread > 0 ? FontWeight.w600 : FontWeight.w400)),
+                              ]),
+                            ),
+                            const SizedBox(width: 10),
+                            Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                              Text(shortAgo(m.updatedAt), style: t.bodySmall),
+                              const SizedBox(height: 5),
+                              if (m.unread > 0) Badge(label: Text(m.unread > 99 ? '99+' : '${m.unread}', semanticsLabel: '${m.unread} okunmamış')) else const SizedBox(height: 16),
+                            ]),
+                          ]),
+                        ),
+                      ),
+                  ]),
+                ),
+        ),
+      ),
     );
   }
 }
-class _Error extends StatelessWidget{
-  final String message;final Future<void> Function({bool silent}) retry;const _Error({required this.message,required this.retry});
-  @override Widget build(BuildContext c)=>Center(child:Padding(padding:const EdgeInsets.all(24),child:Column(mainAxisSize:MainAxisSize.min,children:[const Icon(Icons.error_outline,size:48),const SizedBox(height:12),const Text('Bir şey ters gitti',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900)),const SizedBox(height:8),Text(message,textAlign:TextAlign.center),const SizedBox(height:14),FilledButton.icon(onPressed:()=>retry(),icon:const Icon(Icons.refresh),label:const Text('Tekrar dene'))])));
+
+Future<bool> confirmClearChat(BuildContext context, String name) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('Sohbet silinsin mi?'),
+        content: Text('$name ile mesajların yalnızca senin için silinir. O yine görebilir.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d), child: const Text('Vazgeç')),
+          TextButton(style: TextButton.styleFrom(foregroundColor: Theme.of(d).colorScheme.error), onPressed: () => Navigator.pop(d, true), child: const Text('Sil')),
+        ],
+      ),
+    ) ??
+    false;
+
+/// Gönderilmekte olan mesaj; sunucu onaylayınca gerçek mesajla yer değiştirir.
+class _Pending {
+  _Pending(this.text, {this.bytes, this.ext = 'jpg', this.type = 'text', this.ms = 0, this.replyTo = '', this.video});
+  final String text, ext, type, replyTo;
+  final Uint8List? bytes;
+  final XFile? video;
+  final int ms;
+  bool failed = false;
+}
+
+class ChatScreen extends ConsumerStatefulWidget {
+  const ChatScreen({super.key, required this.userId});
+  final String userId;
+  @override
+  ConsumerState<ChatScreen> createState() => _ChatScreenState();
+}
+
+class _ChatScreenState extends ConsumerState<ChatScreen> {
+  final _text = TextEditingController(), _focus = FocusNode(), _scroll = ScrollController();
+  final _recorder = AudioRecorder();
+  final _voice = BytesBuilder(copy: false);
+  final _pending = <_Pending>[];
+  List<DirectMessage> _messages = [];
+  Map<String, List<MessageReaction>> _reactions = {};
+  Map<String, dynamic> _person = {};
+  DirectMessage? _reply;
+  RealtimeChannel? _presence;
+  StreamSubscription<Uint8List>? _voiceSub;
+  Timer? _typingOff, _typingWait, _voiceTick;
+  DateTime? _voiceAt;
+  bool _loading = true, _failed = false, _online = false, _typing = false, _again = false, _busy = false;
+
+  String get _me => Supabase.instance.client.auth.currentUser?.id ?? '';
+  MessagesRepository get _repo => ref.read(messagesRepositoryProvider);
+  String get _name => '${_person['display_name'] ?? ''}'.trim().isEmpty ? '${_person['username'] ?? 'Sohbet'}' : '${_person['display_name']}';
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    _joinPresence();
+    _text.addListener(_typed);
+  }
+
+  @override
+  void dispose() {
+    _typingOff?.cancel();
+    _typingWait?.cancel();
+    _voiceTick?.cancel();
+    _voiceSub?.cancel();
+    _recorder.dispose();
+    if (_presence != null) Supabase.instance.client.removeChannel(_presence!);
+    _text.dispose();
+    _focus.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    // Üst üste gelen canlı olaylarda tek istek, en son hâliyle.
+    if (_busy) {
+      _again = true;
+      return;
+    }
+    _busy = true;
+    try {
+      final r = await Future.wait<Object?>([_repo.thread(widget.userId), if (_person.isEmpty) ref.read(profileRepositoryProvider).getProfileById(widget.userId)]);
+      if (!mounted) return;
+      final d = r[0]! as ThreadData;
+      setState(() {
+        _messages = d.messages.reversed.toList();
+        _reactions = d.reactions;
+        if (r.length > 1) _person = (r[1] as Map<String, dynamic>?) ?? {};
+        _loading = _failed = false;
+      });
+      ref.invalidate(unreadMessagesProvider);
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _failed = _messages.isEmpty;
+        });
+      }
+    } finally {
+      _busy = false;
+      if (_again && mounted) {
+        _again = false;
+        unawaited(_load());
+      }
+    }
+  }
+
+  void _joinPresence() {
+    if (_me.isEmpty) return;
+    final pair = [_me, widget.userId]..sort();
+    final show = ref.read(privacySettingsProvider).showOnlineStatus;
+    final ch = _presence = Supabase.instance.client.channel('dm_${pair.join('_')}', opts: const RealtimeChannelConfig(self: false));
+    ch
+        .onPresenceSync((_) {
+          final on = ch.presenceState().any((s) => s.presences.any((x) => x.payload['user_id'] == widget.userId));
+          if (mounted) setState(() => _online = on);
+        })
+        .onBroadcast(
+          event: 'typing',
+          callback: (p) {
+            if (p['user_id'] != widget.userId || !mounted) return;
+            setState(() => _typing = true);
+            _typingOff?.cancel();
+            _typingOff = Timer(const Duration(seconds: 4), () => mounted ? setState(() => _typing = false) : null);
+          },
+        )
+        .subscribe((status, _) async {
+          if (status == RealtimeSubscribeStatus.subscribed && show) await ch.track({'user_id': _me});
+        });
+  }
+
+  void _typed() {
+    setState(() {});
+    if (_text.text.isEmpty || (_typingWait?.isActive ?? false)) return;
+    _typingWait = Timer(const Duration(seconds: 3), () {});
+    _presence?.sendBroadcastMessage(event: 'typing', payload: {'user_id': _me});
+  }
+
+  Future<void> _deliver(_Pending p) async {
+    setState(() {
+      p.failed = false;
+      if (!_pending.contains(p)) _pending.insert(0, p);
+    });
+    try {
+      var bytes = p.bytes;
+      if (p.video != null) bytes = await (await prepareVideo(p.video!)).file.readAsBytes();
+      await _repo.send(widget.userId, p.text, media: bytes, ext: p.ext, mediaType: p.type, durationMs: p.ms, replyToId: p.replyTo);
+      await _load();
+      if (mounted) setState(() => _pending.remove(p));
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => p.failed = true);
+      final closed = e is PostgrestException && e.code == '42501';
+      showMessage(context, e is VideoTooLarge ? '$e' : closed ? 'Bu kişi mesaj kabul etmiyor.' : 'Mesaj gitmedi. Tekrar göndermek için üstüne dokun.');
+    }
+  }
+
+  void _sendText() {
+    final t = _text.text.trim();
+    if (t.isEmpty) return;
+    HapticFeedback.lightImpact();
+    final reply = _reply?.id ?? '';
+    _text.clear();
+    setState(() => _reply = null);
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+    _deliver(_Pending(t, replyTo: reply));
+  }
+
+  Future<void> _attach() async {
+    final v = await showModalBottomSheet<String>(
+      context: context,
+      builder: (s) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(leading: const Icon(Icons.photo_library_outlined), title: const Text('Fotoğraf seç'), onTap: () => Navigator.pop(s, 'photo')),
+          ListTile(leading: const Icon(Icons.photo_camera_outlined), title: const Text('Fotoğraf çek'), onTap: () => Navigator.pop(s, 'camera')),
+          ListTile(leading: const Icon(Icons.videocam_outlined), title: const Text('Video seç'), onTap: () => Navigator.pop(s, 'video')),
+          const SizedBox(height: 8),
+        ]),
+      ),
+    );
+    if (v == null) return;
+    final reply = _reply?.id ?? '';
+    final picker = ImagePicker();
+    if (v == 'video') {
+      final f = await picker.pickVideo(source: ImageSource.gallery, maxDuration: const Duration(minutes: 2));
+      if (f == null || !mounted) return;
+      setState(() => _reply = null);
+      return _deliver(_Pending('', video: f, ext: 'mp4', type: 'video', replyTo: reply));
+    }
+    final f = await picker.pickImage(source: v == 'camera' ? ImageSource.camera : ImageSource.gallery, imageQuality: 84, maxWidth: 1600);
+    if (f == null) return;
+    final b = await f.readAsBytes();
+    if (!mounted) return;
+    setState(() => _reply = null);
+    await _deliver(_Pending('', bytes: b, ext: f.name.contains('.') ? f.name.split('.').last : 'jpg', type: 'image', replyTo: reply));
+  }
+
+  Future<void> _record() async {
+    if (!await _recorder.hasPermission()) {
+      if (mounted) showMessage(context, 'Sesli mesaj için mikrofon izni gerekli. Telefonunun ayarlarından açabilirsin.');
+      return;
+    }
+    _voice.clear();
+    final stream = await _recorder.startStream(const RecordConfig(encoder: AudioEncoder.pcm16bits, sampleRate: 16000, numChannels: 1));
+    _voiceSub = stream.listen(_voice.add);
+    HapticFeedback.mediumImpact();
+    setState(() => _voiceAt = DateTime.now());
+    _voiceTick = Timer.periodic(const Duration(milliseconds: 500), (_) {
+      if (!mounted) return;
+      setState(() {});
+      if (DateTime.now().difference(_voiceAt!) > const Duration(minutes: 3)) _finishVoice(true);
+    });
+  }
+
+  Future<void> _finishVoice(bool send) async {
+    final at = _voiceAt;
+    if (at == null) return;
+    _voiceTick?.cancel();
+    final ms = DateTime.now().difference(at).inMilliseconds;
+    setState(() => _voiceAt = null);
+    await _recorder.stop();
+    await _voiceSub?.cancel();
+    final pcm = _voice.takeBytes();
+    if (!send || !mounted) return;
+    if (ms < 700 || pcm.isEmpty) return showMessage(context, 'Kayıt çok kısa.');
+    final reply = _reply?.id ?? '';
+    setState(() => _reply = null);
+    await _deliver(_Pending('', bytes: wavFromPcm(pcm, 16000), ext: 'wav', type: 'audio', ms: ms, replyTo: reply));
+  }
+
+  Future<void> _menu(DirectMessage m) async {
+    HapticFeedback.mediumImpact();
+    final mine = m.senderId == _me;
+    final red = Theme.of(context).colorScheme.error;
+    final v = await showModalBottomSheet<String>(
+      context: context,
+      builder: (s) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+            child: Row(children: [
+              for (final e in const ['❤️', '😂', '👍', '🔥', '😮', '😢']) Expanded(child: InkWell(borderRadius: BorderRadius.circular(24), onTap: () => Navigator.pop(s, 'r:$e'), child: Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text(e, textAlign: TextAlign.center, style: const TextStyle(fontSize: 30))))),
+            ]),
+          ),
+          ListTile(leading: const Icon(Icons.reply_rounded), title: const Text('Yanıtla'), onTap: () => Navigator.pop(s, 'reply')),
+          if (m.body.isNotEmpty) ListTile(leading: const Icon(Icons.copy_rounded), title: const Text('Kopyala'), onTap: () => Navigator.pop(s, 'copy')),
+          if (mine && m.body.isNotEmpty && splitSharedPost(m.body).postId.isEmpty) ListTile(leading: const Icon(Icons.edit_outlined), title: const Text('Düzenle'), onTap: () => Navigator.pop(s, 'edit')),
+          if (mine) ListTile(leading: Icon(Icons.delete_outline_rounded, color: red), title: Text('Herkesten sil', style: TextStyle(color: red)), onTap: () => Navigator.pop(s, 'delete')),
+          const SizedBox(height: 8),
+        ]),
+      ),
+    );
+    if (v == null || !mounted) return;
+    try {
+      if (v.startsWith('r:')) {
+        await _react(m, v.substring(2));
+      } else if (v == 'reply') {
+        setState(() => _reply = m);
+        _focus.requestFocus();
+      } else if (v == 'copy') {
+        await Clipboard.setData(ClipboardData(text: m.body));
+        if (mounted) showMessage(context, 'Kopyalandı.');
+      } else if (v == 'edit') {
+        var draft = m.body;
+        final value = await showDialog<String>(
+          context: context,
+          builder: (d) => AlertDialog(
+            title: const Text('Mesajı düzenle'),
+            content: TextFormField(initialValue: m.body, autofocus: true, minLines: 1, maxLines: 6, maxLength: 2000, onChanged: (x) => draft = x),
+            actions: [TextButton(onPressed: () => Navigator.pop(d), child: const Text('Vazgeç')), TextButton(onPressed: () => Navigator.pop(d, draft.trim()), child: const Text('Kaydet'))],
+          ),
+        );
+        if (value == null || value.isEmpty || value == m.body) return;
+        await _repo.editMessage(m.id, value, replyToId: m.replyToId);
+        await _load();
+      } else {
+        setState(() => _messages.removeWhere((x) => x.id == m.id));
+        await _repo.deleteMessage(m.id);
+      }
+    } catch (_) {
+      if (mounted) showMessage(context, 'İşlem tamamlanamadı. Bağlantını kontrol et.');
+      await _load();
+    }
+  }
+
+  Future<void> _react(DirectMessage m, String emoji) async {
+    final own = [for (final x in _reactions[m.id] ?? const <MessageReaction>[]) if (x.senderId == _me) x];
+    for (final x in own) {
+      await _repo.removeReaction(x.rowId);
+    }
+    if (own.isEmpty || own.first.emoji != emoji) await _repo.react(widget.userId, m.id, emoji);
+    await _load();
+  }
+
+  Future<void> _chatMenu() async {
+    final red = Theme.of(context).colorScheme.error;
+    final v = await showModalBottomSheet<String>(
+      context: context,
+      builder: (s) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(leading: const Icon(Icons.person_outline_rounded), title: const Text('Profili gör'), onTap: () => Navigator.pop(s, 'profile')),
+          ListTile(leading: const Icon(Icons.archive_outlined), title: const Text('Sohbeti arşivle'), onTap: () => Navigator.pop(s, 'archive')),
+          ListTile(leading: Icon(Icons.delete_outline_rounded, color: red), title: Text('Sohbeti sil', style: TextStyle(color: red)), onTap: () => Navigator.pop(s, 'delete')),
+          const SizedBox(height: 8),
+        ]),
+      ),
+    );
+    if (v == null || !mounted) return;
+    if (v == 'profile') {
+      context.push('/user/${widget.userId}');
+      return;
+    }
+    if (v == 'delete' && !await confirmClearChat(context, _name)) return;
+    v == 'archive' ? await _repo.setArchived(widget.userId, true) : await _repo.clearConversation(widget.userId);
+    ref.invalidate(archivedConversationsProvider);
+    ref.invalidate(conversationsProvider);
+    if (mounted) context.canPop() ? context.pop() : context.go('/home');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen(dmChangesProvider, (_, __) => _load());
+    final c = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
+    final status = _typing ? 'yazıyor' : _online ? 'Çevrimiçi' : '${_person['username'] ?? ''}'.isEmpty ? '' : '@${_person['username']}';
+    return Scaffold(
+      appBar: AppBar(
+        toolbarHeight: 64,
+        titleSpacing: 0,
+        leading: IconButton(tooltip: 'Geri', onPressed: () => context.canPop() ? context.pop() : context.go('/home'), icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 22)),
+        title: InkWell(
+          onTap: () => context.push('/user/${widget.userId}'),
+          child: Row(children: [
+            Avatar(name: _name, url: '${_person['avatar_url'] ?? ''}', size: 42),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(_loading ? '' : _name, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.titleMedium?.copyWith(height: 1.2)),
+                if (status.isNotEmpty) Text(status, maxLines: 1, style: t.bodySmall?.copyWith(height: 1.2, color: _typing || _online ? const Color(0xFF1F7A3D) : null)),
+              ]),
+            ),
+          ]),
+        ),
+        actions: [IconButton(tooltip: 'Sohbet seçenekleri', onPressed: _chatMenu, icon: const Icon(Icons.more_horiz_rounded)), const SizedBox(width: 4)],
+        bottom: PreferredSize(preferredSize: const Size.fromHeight(1), child: Divider(color: c.outlineVariant)),
+      ),
+      body: Column(children: [
+        Expanded(
+          child: _loading
+              ? const Center(child: CircularProgressIndicator())
+              : _failed
+                  ? EmptyNote(
+                      text: 'Sohbet yüklenemedi. Bağlantını kontrol et.',
+                      action: 'Tekrar dene',
+                      onAction: () {
+                        setState(() => _loading = true);
+                        _load();
+                      },
+                    )
+                  : _messages.isEmpty && _pending.isEmpty
+                      ? Center(child: Padding(padding: const EdgeInsets.all(32), child: Text('$_name ile sohbetin burada başlayacak.', textAlign: TextAlign.center, style: t.bodyLarge)))
+                      : ListView.builder(
+                          controller: _scroll,
+                          reverse: true,
+                          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                          padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
+                          itemCount: _pending.length + _messages.length,
+                          itemBuilder: (_, i) => i < _pending.length ? _pendingBubble(_pending[i], c) : _row(i - _pending.length, c, t),
+                        ),
+        ),
+        _composer(c, t),
+      ]),
+    );
+  }
+
+  Widget _pendingBubble(_Pending p, ColorScheme c) => Align(
+        alignment: Alignment.centerRight,
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: GestureDetector(
+            onTap: p.failed ? () => _deliver(p) : null,
+            onLongPress: p.failed ? () => setState(() => _pending.remove(p)) : null,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Opacity(
+                opacity: .7,
+                child: p.type == 'image'
+                    ? ClipRRect(borderRadius: BorderRadius.circular(18), child: Image.memory(p.bytes!, width: 210, fit: BoxFit.cover))
+                    : _Bubble(mine: true, child: Text(p.type == 'audio' ? 'Sesli mesaj' : p.type == 'video' ? 'Video' : p.text, style: TextStyle(fontSize: 16, color: c.onPrimary))),
+              ),
+              Padding(padding: const EdgeInsets.only(top: 3, right: 4), child: Text(p.failed ? 'Gitmedi, tekrar göndermek için dokun' : 'Gönderiliyor', style: TextStyle(fontSize: 13, color: p.failed ? c.error : c.onSurfaceVariant))),
+            ]),
+          ),
+        ),
+      );
+
+  Widget _row(int i, ColorScheme c, TextTheme t) {
+    final m = _messages[i];
+    final mine = m.senderId == _me;
+    final older = i + 1 < _messages.length ? _messages[i + 1] : null;
+    final newer = i > 0 ? _messages[i - 1] : null;
+    bool sameDay(DateTime? a, DateTime? b) => a != null && b != null && a.toLocal().day == b.toLocal().day && a.toLocal().month == b.toLocal().month && a.toLocal().year == b.toLocal().year;
+    final gap = older == null || m.createdAt == null || older.createdAt == null || m.createdAt!.difference(older.createdAt!).inMinutes > 60 || !sameDay(m.createdAt, older.createdAt);
+    final lastOfGroup = newer == null || newer.senderId != m.senderId;
+    final reacts = _reactions[m.id] ?? const <MessageReaction>[];
+    final shared = splitSharedPost(m.body);
+    final ink = mine ? c.onPrimary : c.onSurface;
+    final emojiOnly = m.mediaUrl.isEmpty && m.replyToId.isEmpty && RegExp(r'^(?:\p{Extended_Pictographic}|\u200d|\ufe0f|[\u{1F3FB}-\u{1F3FF}]|\s){1,12}$', unicode: true).hasMatch(m.body);
+    final quoted = m.replyToId.isEmpty ? null : _messages.where((x) => x.id == m.replyToId).firstOrNull;
+
+    final parts = <Widget>[
+      if (m.replyToId.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 3),
+          child: _Bubble(mine: mine, quote: true, child: Text(quoted == null ? 'Silinmiş mesaj' : quoted.body.isEmpty ? (quoted.mediaType == 'audio' ? 'Sesli mesaj' : quoted.mediaType == 'video' ? 'Video' : 'Fotoğraf') : quoted.body, maxLines: 2, overflow: TextOverflow.ellipsis, style: t.bodySmall)),
+        ),
+      if (shared.postId.isNotEmpty) SharedPostCard(postId: shared.postId),
+      if (m.mediaUrl.isNotEmpty)
+        if (m.mediaType == 'audio')
+          _Bubble(mine: mine, child: VoiceNote(url: m.mediaUrl, ms: m.durationMs, color: ink))
+        else if (m.mediaType == 'video')
+          GestureDetector(
+            onTap: () => showPostMediaViewer(context, url: m.mediaUrl, mediaType: 'video'),
+            child: Container(width: 210, height: 150, decoration: BoxDecoration(color: Palet.nightDeep, borderRadius: BorderRadius.circular(18)), child: const Icon(Icons.play_circle_fill_rounded, size: 56, color: Colors.white, semanticLabel: 'Videoyu oynat')),
+          )
+        else
+          GestureDetector(
+            onTap: () => showPhotoViewer(context, [m.mediaUrl]),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(18),
+              child: CachedNetworkImage(imageUrl: m.mediaUrl, cacheKey: m.mediaUrl.split('?').first, width: 220, height: 260, fit: BoxFit.cover, memCacheWidth: 660, placeholder: (_, __) => Container(width: 220, height: 260, color: c.surfaceContainerLow), errorWidget: (_, __, ___) => Container(width: 220, height: 90, alignment: Alignment.center, color: c.surfaceContainerLow, child: const Text('Fotoğraf açılamadı'))),
+            ),
+          ),
+      if (shared.text.isNotEmpty)
+        Padding(
+          padding: EdgeInsets.only(top: m.mediaUrl.isNotEmpty || shared.postId.isNotEmpty ? 4 : 0),
+          child: emojiOnly ? Text(m.body, style: const TextStyle(fontSize: 44, height: 1.2)) : _Bubble(mine: mine, tail: lastOfGroup, child: RichBody(shared.text, linkColor: mine ? c.onPrimary : null, style: TextStyle(fontSize: 16, height: 1.35, color: ink))),
+        ),
+    ];
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (gap && m.createdAt != null) Padding(padding: const EdgeInsets.symmetric(vertical: 14), child: Text(_stamp(m.createdAt!), textAlign: TextAlign.center, style: t.bodySmall)),
+      Align(
+        alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+        child: Padding(
+          padding: EdgeInsets.only(bottom: lastOfGroup ? 8 : 3),
+          child: GestureDetector(
+            onLongPress: () => _menu(m),
+            onDoubleTap: () => _react(m, '❤️').catchError((_) {}),
+            onHorizontalDragEnd: (d) {
+              if ((d.primaryVelocity ?? 0).abs() > 300) {
+                setState(() => _reply = m);
+                _focus.requestFocus();
+              }
+            },
+            child: Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, children: [
+              ...parts,
+              if (reacts.isNotEmpty)
+                Transform.translate(
+                  offset: const Offset(0, -5),
+                  child: Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2), decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(14), border: Border.all(color: c.outlineVariant)), child: Text(reacts.map((x) => x.emoji).toSet().join(' '), style: const TextStyle(fontSize: 15))),
+                ),
+              if (i == 0 && mine && m.read && _pending.isEmpty) Padding(padding: const EdgeInsets.only(top: 3, right: 4), child: Text('Görüldü', style: t.bodySmall)),
+            ]),
+          ),
+        ),
+      ),
+    ]);
+  }
+
+  String _stamp(DateTime d) {
+    final x = d.toLocal(), n = DateTime.now();
+    final clock = '${x.hour.toString().padLeft(2, '0')}:${x.minute.toString().padLeft(2, '0')}';
+    final days = DateTime(n.year, n.month, n.day).difference(DateTime(x.year, x.month, x.day)).inDays;
+    return days == 0 ? 'Bugün $clock' : days == 1 ? 'Dün $clock' : '${x.day} ${months[x.month - 1]}${x.year == n.year ? '' : ' ${x.year}'} $clock';
+  }
+
+  Widget _composer(ColorScheme c, TextTheme t) {
+    final at = _voiceAt;
+    final typing = _text.text.trim().isNotEmpty;
+    Widget round(IconData icon, String tip, VoidCallback tap) => IconButton.filled(tooltip: tip, onPressed: tap, style: IconButton.styleFrom(backgroundColor: c.primary, foregroundColor: c.onPrimary, minimumSize: const Size(48, 48)), icon: Icon(icon));
+    OutlineInputBorder line(BorderSide s) => OutlineInputBorder(borderRadius: BorderRadius.circular(25), borderSide: s);
+    return Container(
+      decoration: BoxDecoration(color: c.surface, border: Border(top: BorderSide(color: c.outlineVariant))),
+      child: SafeArea(
+        top: false,
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          if (_reply != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 6, 4, 0),
+              child: Row(children: [
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(_reply!.senderId == _me ? 'Kendine yanıt' : '$_name kişisine yanıt', style: t.labelMedium),
+                    Text(_reply!.body.isEmpty ? 'Medya' : _reply!.body, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.bodySmall),
+                  ]),
+                ),
+                IconButton(tooltip: 'Yanıttan vazgeç', onPressed: () => setState(() => _reply = null), icon: const Icon(Icons.close_rounded)),
+              ]),
+            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 8, 10, 8),
+            child: at != null
+                ? Row(children: [
+                    IconButton(tooltip: 'Kaydı sil', onPressed: () => _finishVoice(false), icon: Icon(Icons.delete_outline_rounded, color: c.error)),
+                    const Icon(Icons.fiber_manual_record_rounded, color: Palet.live, size: 16),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text('Kaydediliyor, ${_clock(DateTime.now().difference(at).inSeconds)}', style: t.titleSmall)),
+                    round(Icons.arrow_upward_rounded, 'Sesli mesajı gönder', () => _finishVoice(true)),
+                  ])
+                : Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                    IconButton(tooltip: 'Fotoğraf ya da video', onPressed: _attach, icon: const Icon(Icons.image_outlined, size: 27)),
+                    Expanded(
+                      child: TextField(
+                        controller: _text,
+                        focusNode: _focus,
+                        minLines: 1,
+                        maxLines: 5,
+                        maxLength: 1900,
+                        textCapitalization: TextCapitalization.sentences,
+                        decoration: InputDecoration(hintText: 'Mesaj yaz', counterText: '', filled: true, fillColor: c.surfaceContainerLow, isDense: true, contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13), border: line(BorderSide.none), enabledBorder: line(BorderSide.none), focusedBorder: line(BorderSide(color: c.primary, width: 1.5))),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    typing ? round(Icons.arrow_upward_rounded, 'Gönder', _sendText) : round(Icons.mic_none_rounded, 'Sesli mesaj', _record),
+                  ]),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+String _clock(int s) => '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
+
+/// Ham sesin başına WAV başlığı koyar; başlıksız dosyayı oynatıcılar açamaz.
+Uint8List wavFromPcm(Uint8List pcm, int rate) {
+  final h = ByteData(44);
+  void s(int at, String v) {
+    for (var i = 0; i < v.length; i++) {
+      h.setUint8(at + i, v.codeUnitAt(i));
+    }
+  }
+
+  s(0, 'RIFF');
+  h.setUint32(4, 36 + pcm.length, Endian.little);
+  s(8, 'WAVEfmt ');
+  h
+    ..setUint32(16, 16, Endian.little)
+    ..setUint16(20, 1, Endian.little)
+    ..setUint16(22, 1, Endian.little)
+    ..setUint32(24, rate, Endian.little)
+    ..setUint32(28, rate * 2, Endian.little)
+    ..setUint16(32, 2, Endian.little)
+    ..setUint16(34, 16, Endian.little);
+  s(36, 'data');
+  h.setUint32(40, pcm.length, Endian.little);
+  return Uint8List.fromList([...h.buffer.asUint8List(), ...pcm]);
+}
+
+class _Bubble extends StatelessWidget {
+  const _Bubble({required this.mine, required this.child, this.quote = false, this.tail = false});
+  final bool mine, quote, tail;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    const r = Radius.circular(20), small = Radius.circular(5);
+    return Container(
+      constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .76),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      decoration: BoxDecoration(
+        color: quote ? null : mine ? c.primary : c.surfaceContainerHigh,
+        border: quote ? Border.all(color: c.outlineVariant) : null,
+        borderRadius: BorderRadius.only(topLeft: r, topRight: r, bottomLeft: !mine && tail ? small : r, bottomRight: mine && tail ? small : r),
+      ),
+      child: child,
+    );
+  }
+}
+
+class VoiceNote extends StatefulWidget {
+  const VoiceNote({super.key, required this.url, required this.ms, required this.color});
+  final String url;
+  final int ms;
+  final Color color;
+  @override
+  State<VoiceNote> createState() => _VoiceNoteState();
+}
+
+class _VoiceNoteState extends State<VoiceNote> {
+  static AudioPlayer? _current; // Aynı anda tek ses.
+  final _p = AudioPlayer();
+  final _subs = <StreamSubscription<Object?>>[];
+  Duration _at = Duration.zero;
+  bool _on = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _subs.addAll([
+      _p.onPositionChanged.listen((d) => mounted ? setState(() => _at = d) : null),
+      _p.onPlayerStateChanged.listen((s) => mounted ? setState(() => _on = s == PlayerState.playing) : null),
+      _p.onPlayerComplete.listen((_) => mounted ? setState(() => _at = Duration.zero) : null),
+    ]);
+  }
+
+  @override
+  void dispose() {
+    for (final s in _subs) {
+      s.cancel();
+    }
+    if (_current == _p) _current = null;
+    _p.dispose();
+    super.dispose();
+  }
+
+  Future<void> _tap() async {
+    try {
+      if (_on) return await _p.pause();
+      if (_current != null && _current != _p) await _current!.pause();
+      _current = _p;
+      _at > Duration.zero ? await _p.resume() : await _p.play(UrlSource(widget.url));
+    } catch (_) {
+      if (mounted) showMessage(context, 'Ses açılamadı.');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        width: 190,
+        child: Row(children: [
+          InkResponse(onTap: _tap, child: Icon(_on ? Icons.pause_rounded : Icons.play_arrow_rounded, size: 34, color: widget.color, semanticLabel: _on ? 'Duraklat' : 'Sesli mesajı oynat')),
+          const SizedBox(width: 8),
+          Expanded(child: LinearProgressIndicator(value: widget.ms <= 0 ? 0 : (_at.inMilliseconds / widget.ms).clamp(0, 1), color: widget.color, backgroundColor: widget.color.withValues(alpha: .3), borderRadius: BorderRadius.circular(2))),
+          const SizedBox(width: 10),
+          Text(_clock(((_on || _at > Duration.zero ? _at.inMilliseconds : widget.ms) / 1000).round()), style: TextStyle(color: widget.color, fontSize: 14, fontWeight: FontWeight.w600)),
+        ]),
+      );
+}
+
+/// Sohbette paylaşılan gönderi.
+class SharedPostCard extends ConsumerWidget {
+  const SharedPostCard({super.key, required this.postId});
+  final String postId;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final post = ref.watch(postByIdProvider(postId));
+    final c = Theme.of(context).colorScheme;
+    final item = post.valueOrNull;
+    final image = item == null ? '' : item.isVideo ? item.coverUrl : item.imageUrl;
+    return SizedBox(
+      width: 250,
+      child: Card(
+        child: InkWell(
+          onTap: item == null ? null : () => context.push(item.isVideo ? '/reels?post=$postId' : '/post/$postId'),
+          child: item == null
+              ? Padding(padding: const EdgeInsets.all(18), child: Text(post.isLoading ? 'Gönderi yükleniyor' : 'Bu gönderi artık görünmüyor.', style: Theme.of(context).textTheme.bodyMedium))
+              : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Padding(
+                    padding: const EdgeInsets.all(10),
+                    child: Row(children: [Avatar(name: item.author, url: item.authorAvatarUrl, size: 30), const SizedBox(width: 8), Expanded(child: Text(item.author, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleSmall))]),
+                  ),
+                  if (image.isNotEmpty || item.isVideo)
+                    AspectRatio(
+                      aspectRatio: 1,
+                      child: Stack(fit: StackFit.expand, children: [
+                        if (image.isEmpty) const ColoredBox(color: Palet.navy) else CachedNetworkImage(imageUrl: image, fit: BoxFit.cover, memCacheWidth: 750, errorWidget: (_, __, ___) => ColoredBox(color: c.surfaceContainerLow)),
+                        if (item.isVideo) const Center(child: Icon(Icons.play_circle_fill_rounded, color: Colors.white, size: 54)),
+                      ]),
+                    ),
+                  if (cleanPostText(item.body).isNotEmpty) Padding(padding: const EdgeInsets.all(10), child: Text(cleanPostText(item.body), maxLines: 3, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodyMedium)),
+                ]),
+        ),
+      ),
+    );
+  }
 }

@@ -49,7 +49,7 @@ class _MusicPickerSheetState extends State<_MusicPickerSheet> {
       final tracks = await MusicService.instance.search(q);
       if (mounted) setState(() => _tracks = tracks);
     } catch (_) {
-      if (mounted) setState(() => _error = "Müzik kataloğu yüklenemedi. Bağlantı veya katalog erişimini Test Merkezi'nden kontrol et.");
+      if (mounted) setState(() => _error = 'Müzikler yüklenemedi. Bağlantını kontrol et.');
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -68,64 +68,44 @@ class _MusicPickerSheetState extends State<_MusicPickerSheet> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    return SafeArea(
-      child: SizedBox(
-        height: MediaQuery.sizeOf(context).height * .72,
-        child: Column(children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(18, 4, 18, 12),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('Müzik', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900)),
-              const SizedBox(height: 4),
-              Text('Katalog yalnız lisanslı, royalty-free veya size ait sesleri kullanacak şekilde tasarlandı.', style: Theme.of(context).textTheme.bodySmall),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _query,
-                onChanged: (v) {
-                  _debounce?.cancel();
-                  _debounce = Timer(const Duration(milliseconds: 350), () => _load(v));
-                },
-                decoration: const InputDecoration(prefixIcon: Icon(Icons.search_rounded), hintText: 'Şarkı veya sanatçı ara…'),
+  Widget build(BuildContext context) => SafeArea(
+        child: Padding(
+          padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+          child: SizedBox(
+            height: MediaQuery.sizeOf(context).height * .6,
+            child: Column(children: [
+              Text('Müzik ekle', style: Theme.of(context).textTheme.titleLarge),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                child: TextField(
+                  controller: _query,
+                  onChanged: (v) {
+                    _debounce?.cancel();
+                    _debounce = Timer(const Duration(milliseconds: 350), () => _load(v));
+                  },
+                  decoration: const InputDecoration(prefixIcon: Icon(Icons.search_rounded), hintText: 'Parça ya da sanatçı'),
+                ),
+              ),
+              if (_loading) const LinearProgressIndicator(),
+              Expanded(
+                child: ListView(children: [
+                  ListTile(leading: const Icon(Icons.graphic_eq_rounded), title: const Text('Kendi sesi'), subtitle: const Text('Müzik eklenmez.'), onTap: () => Navigator.pop(context, const MusicTrack(id: 'original', title: 'Orijinal ses', artist: '', audioUrl: ''))),
+                  if (_error.isNotEmpty) Padding(padding: const EdgeInsets.all(20), child: Text(_error, textAlign: TextAlign.center)),
+                  if (!_loading && _error.isEmpty && _tracks.isEmpty) const Padding(padding: EdgeInsets.all(20), child: Text('Bu adda bir parça yok.', textAlign: TextAlign.center)),
+                  for (final t in _tracks)
+                    ListTile(
+                      leading: IconButton(tooltip: _playing == t.id ? 'Durdur' : 'Dinle', onPressed: () => _preview(t), icon: Icon(_playing == t.id ? Icons.stop_circle_outlined : Icons.play_circle_outline_rounded, size: 30)),
+                      title: Text(t.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      subtitle: Text(t.artist, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      onTap: () async {
+                        await _player.stop();
+                        if (context.mounted) Navigator.pop(context, t);
+                      },
+                    ),
+                ]),
               ),
             ]),
           ),
-          ListTile(
-            leading: const CircleAvatar(child: Icon(Icons.graphic_eq_rounded)),
-            title: const Text('Orijinal ses', style: TextStyle(fontWeight: FontWeight.w800)),
-            subtitle: const Text('Videonun kendi sesini kullan.'),
-            onTap: () => Navigator.pop(context, const MusicTrack(id: 'original', title: 'Orijinal ses', artist: '', audioUrl: '')),
-          ),
-          const Divider(height: 1),
-          if (_error.isNotEmpty) Padding(padding: const EdgeInsets.all(14), child: Text(_error, style: TextStyle(color: Theme.of(context).colorScheme.error))),
-          Expanded(
-            child: _loading
-                ? const Center(child: CircularProgressIndicator())
-                : _tracks.isEmpty
-                    ? const Center(child: Padding(padding: EdgeInsets.all(24), child: Text('Bu aramada parça bulunamadı.')))
-                    : ListView.builder(
-                        itemCount: _tracks.length,
-                        itemBuilder: (_, i) {
-                          final t = _tracks[i];
-                          return ListTile(
-                            leading: CircleAvatar(
-                              backgroundImage: t.coverUrl.isEmpty ? null : NetworkImage(t.coverUrl),
-                              child: t.coverUrl.isEmpty ? const Icon(Icons.music_note_rounded) : null,
-                            ),
-                            title: Text(t.title, style: const TextStyle(fontWeight: FontWeight.w800)),
-                            subtitle: Text('${t.artist}${t.licenseLabel.isEmpty ? '' : ' • ${t.licenseLabel}'}', maxLines: 1, overflow: TextOverflow.ellipsis),
-                            trailing: IconButton(
-                              tooltip: _playing == t.id ? 'Durdur' : 'Önizle',
-                              onPressed: () => _preview(t),
-                              icon: Icon(_playing == t.id ? Icons.stop_circle_outlined : Icons.play_circle_outline_rounded),
-                            ),
-                            onTap: () async { await _player.stop(); if (context.mounted) Navigator.pop(context, t); },
-                          );
-                        },
-                      ),
-          ),
-        ]),
-      ),
-    );
-  }
+        ),
+      );
 }

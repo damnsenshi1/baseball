@@ -63,6 +63,9 @@ class UserProfileNotifier extends StateNotifier<UserProfile> {
     String? coverUrl,
     String? avatarFrame,
     String? profileTheme,
+    String? mainSport,
+    String? position,
+    String? city,
   }) async {
     try {
       final profileRepository = _ref.read(profileRepositoryProvider);
@@ -75,6 +78,9 @@ class UserProfileNotifier extends StateNotifier<UserProfile> {
         coverUrl: coverUrl,
         avatarFrame: avatarFrame ?? state.avatarFrame,
         profileTheme: profileTheme ?? state.profileTheme,
+        mainSport: mainSport,
+        position: position,
+        city: city,
       );
       await profileRepository.saveUserInterests(interests);
       await profileRepository.saveFavoriteTeams(teams);
@@ -92,6 +98,9 @@ class UserProfileNotifier extends StateNotifier<UserProfile> {
   coverUrl: coverUrl,
   avatarFrame: avatarFrame,
   profileTheme: profileTheme,
+  mainSport: mainSport,
+  position: position,
+  city: city,
 );
     } catch (_) {
       rethrow;

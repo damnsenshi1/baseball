@@ -3,6 +3,7 @@ import '../../moderation/report_service.dart';
 import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/qa/qa_diagnostics.dart';
 import '../../auth/data/account_switcher.dart';
 
 final socialRepositoryProvider = Provider<SocialRepository>(
@@ -63,6 +64,11 @@ class CommentItem {
     this.likedByMe = false,
     this.createdAt,
   });
+
+  CommentItem withLike(bool liked, int count) => CommentItem(
+        id: id, userId: userId, author: author, username: username, avatarUrl: avatarUrl, body: body,
+        parentId: parentId, mediaUrl: mediaUrl, mediaType: mediaType, likeCount: count, likedByMe: liked, createdAt: createdAt,
+      );
 }
 
 class SocialRepository {
@@ -74,20 +80,12 @@ class SocialRepository {
   }
 
   Future<ProfileStats> getStats(String id) async {
-    final p = await _client.from('posts').select('id').eq('user_id', id);
-    final f = await _client
-        .from('follows')
-        .select('follower_id')
-        .eq('following_id', id);
-    final g = await _client
-        .from('follows')
-        .select('following_id')
-        .eq('follower_id', id);
-    return ProfileStats(
-      posts: (p as List).length,
-      followers: (f as List).length,
-      following: (g as List).length,
-    );
+    final r = await Future.wait([
+      _client.from('posts').count(CountOption.exact).eq('user_id', id).eq('is_hidden', false),
+      _client.from('follows').count(CountOption.exact).eq('following_id', id),
+      _client.from('follows').count(CountOption.exact).eq('follower_id', id),
+    ]);
+    return ProfileStats(posts: r[0], followers: r[1], following: r[2]);
   }
 
   Future<ProfileStats> getMyStats() => getStats(_userId);
@@ -107,10 +105,7 @@ class SocialRepository {
           .eq('user_id', _userId)
           .eq('post_id', postId);
     } else {
-      await _client.from('post_bookmarks').insert({
-        'user_id': _userId,
-        'post_id': postId,
-      });
+      await _client.from('post_bookmarks').upsert({'user_id': _userId, 'post_id': postId}, onConflict: 'user_id,post_id', ignoreDuplicates: true);
     }
   }
 
@@ -135,9 +130,6 @@ class SocialRepository {
     if(id==_userId)return 'none';
     final result=await _client.rpc('request_follow_v10',params:{'p_target':id});
     final state=(result??'none').toString();
-    try{
-      await _client.from('notifications').insert({'user_id':id,'actor_id':_userId,'type':state=='requested'?'follow_request':'follow','message':state=='requested'?'sana takip isteği gönderdi':'seni takip etmeye başladı','is_read':false});
-    }catch(_){}
     return state;
   }
 
@@ -188,7 +180,8 @@ class SocialRepository {
   }
 
   Future<List<SocialUser>> searchUsers(String query) async {
-    final q = query.trim();
+    // Virgül, ayraç ve yüzde işareti sorgunun yapısını bozar.
+    final q = query.replaceAll(RegExp(r'[,()%*\\"@]'), ' ').trim();
     if (q.length < 2) return [];
     final rows = await _client
         .from('profiles')
@@ -197,6 +190,30 @@ class SocialRepository {
         .neq('id', _userId)
         .limit(30);
     return _hydrateUsers(List<Map<String, dynamic>>.from(rows as List));
+  }
+
+  /// Takip etmediğin sporcular; önce seninle aynı dalda olanlar, sonra yeniler.
+  Future<List<SocialUser>> suggestions() async {
+    final r = await Future.wait<dynamic>([
+      _client.from('profiles').select('main_sport').eq('id', _userId).maybeSingle(),
+      _client.from('profiles').select('id,username,display_name,avatar_url,bio,main_sport').neq('id', _userId).not('username', 'is', null).order('created_at', ascending: false).limit(60),
+    ]);
+    final sport = '${(r[0] as Map?)?['main_sport'] ?? ''}';
+    final rows = List<Map<String, dynamic>>.from(r[1] as List);
+    bool same(Map<String, dynamic> x) => sport.isNotEmpty && x['main_sport'] == sport;
+    final list = await _hydrateUsers([...rows.where(same), ...rows.where((x) => !same(x))]);
+    return [for (final u in list) if (!u.following) u].take(12).toList();
+  }
+
+  /// Son paylaşımlarda en çok geçen etiketler.
+  Future<List<String>> popularTags() async {
+    final rows = await _client.from('post_tags').select('tag').order('created_at', ascending: false).limit(300);
+    final n = <String, int>{};
+    for (final r in rows) {
+      final t = '${r['tag']}'.trim();
+      if (t.isNotEmpty) n[t] = (n[t] ?? 0) + 1;
+    }
+    return (n.keys.toList()..sort((a, b) => n[b]!.compareTo(n[a]!))).take(10).toList();
   }
 
   Future<List<SocialUser>> followers(String id) async {
@@ -348,30 +365,18 @@ class SocialRepository {
         .insert({'post_id': postId, 'user_id': _userId, 'content': v, if(parentId.isNotEmpty)'parent_id':parentId,if(mediaUrl.isNotEmpty)'media_url':mediaUrl,'media_type':mediaUrl.isEmpty?'text':mediaType})
         .select('id')
         .single();
-    await _client.rpc(
-      'award_activity',
-      params: {'activity': 'comment', 'event_key': 'comment:${r['id']}'},
-    );
-    await notifyMentions(v,postId:postId);
+    // Yorum kaydedildi; puan yazılamazsa yorum başarısız sayılmaz.
     try {
-      final post = await _client.from('posts').select('user_id').eq('id', postId).maybeSingle();
-      final owner = post?['user_id']?.toString();
-      if (owner != null && owner.isNotEmpty && owner != _userId) {
-        await _client.from('notifications').insert({
-          'user_id': owner,
-          'actor_id': _userId,
-          'type': 'comment',
-          'post_id': postId,
-          'message': 'gönderine yorum yaptı',
-          'is_read': false,
-        });
-      }
-    } catch (_) {}
+      await _client.rpc('award_activity', params: {'activity': 'comment', 'event_key': 'comment:${r['id']}'});
+    } catch (e) {
+      QaDiagnostics.record(e, kind: 'award_activity', context: 'comment');
+    }
+    await notifyMentions(v,postId:postId);
   }
 
 
   Future<void> toggleCommentLike(String commentId,bool liked) async {
-    if(liked){await _client.from('comment_likes').delete().eq('comment_id',commentId).eq('user_id',_userId);}else{await _client.from('comment_likes').insert({'comment_id':commentId,'user_id':_userId});}
+    if(liked){await _client.from('comment_likes').delete().eq('comment_id',commentId).eq('user_id',_userId);}else{await _client.from('comment_likes').upsert({'comment_id':commentId,'user_id':_userId},onConflict:'comment_id,user_id',ignoreDuplicates:true);}
   }
 
   Future<bool> reportComment(String commentId, {String reason = 'Yorum bildirimi', String details = ''}) async {
@@ -389,8 +394,8 @@ class SocialRepository {
     await _client.from('comments').update({'content':v}).eq('id',id).eq('user_id',_userId);
   }
 
-  Future<void> deleteComment(String id) async =>
-      _client.from('comments').delete().eq('id', id).eq('user_id', _userId);
+  /// Kendi yorumunu ya da kendi gönderisine yazılan yorumu siler.
+  Future<void> deleteComment(String id) => _client.from('comments').delete().eq('id', id);
 
   Future<void> notifyMentions(String text,{String postId=''}) async {
     final names=RegExp(r'@([A-Za-z0-9_.]{1,32})').allMatches(text).map((m)=>m.group(1)!).toSet();
@@ -402,11 +407,10 @@ class SocialRepository {
         'p_post_id':postId.isEmpty?null:postId,
         'p_message':'senden bir yorumda bahsetti',
       });
-      return;
-    }catch(_){}
-    final rows=await _client.from('profiles').select('id,username').inFilter('username',names.toList());
-    for(final p in (rows as List)){final id=p['id'].toString();if(id==_userId)continue;try{await _client.from('notifications').insert({'user_id':id,'actor_id':_userId,'type':'mention','post_id':postId.isEmpty?null:postId,'message':'senden bahsetti'});}catch(_){}}
+    }catch(_){/* Etiket bildirimi gitmese de yorum yerinde kalır. */}
   }
+  Future<void> unblockUser(String userId) => _client.from('blocks').delete().eq('blocker_id', _userId).eq('blocked_id', userId);
+
   Future<void> blockUser(String userId) async {
     if (userId == _userId) return;
     await _client.from('blocks').upsert({'blocker_id': _userId, 'blocked_id': userId}, onConflict: 'blocker_id,blocked_id');
@@ -423,15 +427,22 @@ final bookmarksProvider = FutureProvider<Set<String>>((ref) {
   ref.watch(authScopeProvider);
   return ref.read(socialRepositoryProvider).getMyBookmarks();
 });
-final commentsProvider = FutureProvider.family<List<CommentItem>, String>((ref, id) {
+/// Bildirim tablosu değişince yenilenir; bağlantı koparsa liste yerinde kalır.
+final notificationsProvider = FutureProvider<List<AppNotification>>((ref) async {
   ref.watch(authScopeProvider);
-  return ref.read(socialRepositoryProvider).getComments(id);
-});
-final notificationsProvider = StreamProvider<List<AppNotification>>((ref) async* {
-  ref.watch(authScopeProvider);
-  final client=Supabase.instance.client; final uid=client.auth.currentUser?.id;
-  if(uid==null){yield const <AppNotification>[];return;}
-  final repo=ref.read(socialRepositoryProvider);
-  yield await repo.notifications();
-  await for(final _ in client.from('notifications').stream(primaryKey:['id']).eq('user_id',uid)){yield await repo.notifications();}
+  final client = Supabase.instance.client;
+  final uid = client.auth.currentUser?.id;
+  if (uid == null) return const [];
+  final channel = client
+      .channel('notifications_${uid}_${identityHashCode(ref)}')
+      .onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: 'notifications',
+        filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'user_id', value: uid),
+        callback: (_) => ref.invalidateSelf(),
+      )
+      .subscribe((_, __) {});
+  ref.onDispose(() => client.removeChannel(channel));
+  return ref.read(socialRepositoryProvider).notifications();
 });

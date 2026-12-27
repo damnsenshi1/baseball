@@ -2,8 +2,8 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import '../../core/design/bb.dart';
 import '../../core/session/user_prefs.dart';
-import '../../core/qa/qa_diagnostics.dart';
 
 class FitnessGuideScreen extends StatefulWidget {
   const FitnessGuideScreen({super.key});
@@ -14,10 +14,10 @@ class FitnessGuideScreen extends StatefulWidget {
 
 class _FitnessGuideScreenState extends State<FitnessGuideScreen> {
   static const _prefsKey = 'fitness_lab_v2';
-  static const goals = ['Genel Fitness', 'Güç', 'Kas Kazanımı', 'Dayanıklılık'];
-  static const activityTypes = ['Fitness', 'Koşu', 'Yürüyüş', 'Bisiklet', 'Yüzme', 'Mobilite', 'Diğer'];
+  static const goals = ['Formda kalmak', 'Güçlenmek', 'Kas kazanmak', 'Dayanıklılık'];
+  static const activityTypes = ['Takım antrenmanı', 'Maç', 'Koşu', 'Ağırlık', 'Yürüyüş', 'Bisiklet', 'Yüzme', 'Esneme', 'Diğer'];
 
-  String goal = 'Genel Fitness';
+  String goal = 'Formda kalmak';
   int weeklyTarget = 150;
   List<Map<String, dynamic>> sessions = [];
   Map<String, double> prs = {};
@@ -34,7 +34,8 @@ class _FitnessGuideScreenState extends State<FitnessGuideScreen> {
     if (raw != null) {
       try {
         final data = jsonDecode(raw) as Map<String, dynamic>;
-        goal = (data['goal'] ?? goal).toString();
+        final saved = '${data['goal']}';
+        if (goals.contains(saved)) goal = saved;
         weeklyTarget = (data['weekly_target'] as num?)?.toInt() ?? weeklyTarget;
         sessions = List<Map<String, dynamic>>.from(
           (data['sessions'] as List? ?? const []).map((e) => Map<String, dynamic>.from(e as Map)),
@@ -103,392 +104,167 @@ class _FitnessGuideScreenState extends State<FitnessGuideScreen> {
   }
 
   List<String> get recommendation => switch (goal) {
-        'Güç' => const [
-            'Haftada 3 ana direnç antrenmanı',
-            'Temel hareketlerde kontrollü progresyon',
-            'Ağır günlerin arasına toparlanma koy',
+        'Güçlenmek' => const [
+            'Haftada 3 gün ağırlık çalış',
+            'Temel hareketlerde ağırlığı azar azar artır',
+            'Ağır günlerin arasında dinlen',
           ],
-        'Kas Kazanımı' => const [
-            'Haftada 3–5 direnç seansı',
-            'Kas grubu başına düzenli çalışma hacmi',
-            'Uyku ve beslenmeyi antrenman kadar önemse',
+        'Kas kazanmak' => const [
+            'Haftada 3–5 gün ağırlık çalış',
+            'Her kas grubunu haftada iki kez çalıştır',
+            'Uykuna antrenman kadar özen göster',
           ],
         'Dayanıklılık' => const [
-            'Haftada 2 kolay + 1 tempo/kısa yoğunluk seansı',
-            'Yükü haftadan haftaya kademeli artır',
-            'Kolay günleri gerçekten kolay tut',
+            'Haftada 2 kolay, 1 tempolu gün yap',
+            'Süreyi haftadan haftaya azar azar uzat',
+            'Kolay günlerde konuşabilecek tempoda kal',
           ],
         _ => const [
-            'Haftada 2–3 direnç antrenmanı',
-            'Düzenli yürüyüş veya kardiyo',
-            'Mobilite + toparlanma günü ekle',
+            'Haftada 2–3 gün ağırlık çalış',
+            'Aralarda yürü ya da hafif koş',
+            'Bir günü esneme ve dinlenmeye ayır',
           ],
       };
 
   @override
   Widget build(BuildContext context) {
-    QaDiagnostics.markArea('Fitness Lab');
-    if (loading) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    }
-    final scheme = Theme.of(context).colorScheme;
-    final progress = weeklyTarget <= 0 ? 0.0 : (weekMinutes / weeklyTarget).clamp(0.0, 1.0);
-
+    if (loading) return const Scaffold(appBar: PageHeader(title: 'Antrenman'), body: Center(child: CircularProgressIndicator()));
+    final t = Theme.of(context).textTheme;
+    final left = weeklyTarget - weekMinutes;
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Fitness Lab', style: TextStyle(fontWeight: FontWeight.w900)),
-        actions: [
-          IconButton(onPressed: _editGoal, tooltip: 'Hedefi düzenle', icon: const Icon(Icons.tune_rounded)),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _addSession,
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('Antrenman ekle'),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
-        children: [
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(colors: [scheme.primary, scheme.tertiary]),
-              borderRadius: BorderRadius.circular(26),
-            ),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Icon(Icons.monitor_heart_outlined, color: Colors.white, size: 30),
-              const SizedBox(height: 12),
-              const Text('Haftalık hareket özeti', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 23)),
-              const SizedBox(height: 4),
-              Text(goal, style: const TextStyle(color: Colors.white70)),
-              const SizedBox(height: 16),
-              LinearProgressIndicator(value: progress, minHeight: 9, borderRadius: BorderRadius.circular(99), color: Colors.white, backgroundColor: Colors.white24),
-              const SizedBox(height: 9),
-              Text('$weekMinutes / $weeklyTarget dk', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900)),
+      appBar: PageHeader(title: 'Antrenman', actions: [TextButton(onPressed: _editGoal, child: const Text('Hedefim'))]),
+      body: ListView(padding: const EdgeInsets.only(bottom: 24), children: [
+        NavyPanel(
+          margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('$weekMinutes dakika', style: display(50, color: Palet.cream, height: 1)),
+            const SizedBox(height: 4),
+            Text(left > 0 ? 'Son 7 günde. Hedefine $left dakika kaldı.' : 'Son 7 günde. Haftalık hedefini tamamladın.', style: const TextStyle(fontSize: 16)),
+            const SizedBox(height: 14),
+            ClipRRect(borderRadius: BorderRadius.circular(6), child: LinearProgressIndicator(value: (weekMinutes / weeklyTarget).clamp(0, 1).toDouble(), minHeight: 10, backgroundColor: Colors.white24, color: Palet.cream)),
+            const SizedBox(height: 12),
+            Text('Bugün $todayMinutes dakika, bu hafta ${weekSessions.length} antrenman, $streak gün seri', style: const TextStyle(fontSize: 14.5)),
+          ]),
+        ),
+        SectionTitle('Hedefin: ${goal.toLowerCase()}'),
+        for (final x in recommendation) Padding(padding: const EdgeInsets.fromLTRB(16, 5, 16, 5), child: Text(x, style: t.bodyLarge)),
+        SectionTitle('Son antrenmanların', action: sessions.isEmpty ? '' : 'Temizle', onAction: _clearHistory),
+        if (sessions.isEmpty) Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Text('Bugünkü antrenmanını ekle, haftan burada birikir.', style: t.bodyLarge)),
+        for (final s in sessions.take(10)) _session(s),
+        SectionTitle('Rekorların', action: 'Ekle', onAction: _addRecord),
+        if (prs.isEmpty) Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Text('5 kilometre süren ya da kaldırdığın en yüksek ağırlık gibi rekorlarını yaz.', style: t.bodyLarge)),
+        for (final e in prs.entries)
+          ListTile(
+            title: Text(e.key),
+            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+              Text(e.value == e.value.roundToDouble() ? '${e.value.round()}' : e.value.toStringAsFixed(1).replaceAll('.', ','), style: display(24)),
+              IconButton(
+                tooltip: 'Rekoru sil',
+                icon: const Icon(Icons.close_rounded),
+                onPressed: () {
+                  setState(() => prs.remove(e.key));
+                  _persist();
+                },
+              ),
             ]),
           ),
-          const SizedBox(height: 14),
-          Row(children: [
-            Expanded(child: _metric(context, 'Bugün', '$todayMinutes dk', Icons.today_rounded)),
-            const SizedBox(width: 10),
-            Expanded(child: _metric(context, '7 gün', '${weekSessions.length} seans', Icons.calendar_view_week_rounded)),
-            const SizedBox(width: 10),
-            Expanded(child: _metric(context, 'Seri', '$streak gün', Icons.local_fire_department_rounded)),
-          ]),
-          const SizedBox(height: 16),
-          _sectionTitle('Bugün ne yapayım?', Icons.auto_awesome_rounded),
-          const SizedBox(height: 8),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(children: [
-                for (final item in recommendation)
-                  ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(Icons.check_circle_outline_rounded, color: scheme.primary),
-                    title: Text(item),
-                  ),
-              ]),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Row(children: [
-            Expanded(child: _sectionTitle('Son aktiviteler', Icons.history_rounded)),
-            TextButton(onPressed: sessions.isEmpty ? null : _clearHistory, child: const Text('Temizle')),
-          ]),
-          if (sessions.isEmpty)
-            const Card(child: Padding(padding: EdgeInsets.all(24), child: Center(child: Text('Henüz antrenman kaydı yok. İlk seansını ekle.'))))
-          else
-            ...sessions.take(8).map(_sessionTile),
-          const SizedBox(height: 16),
-          Row(children: [
-            Expanded(child: _sectionTitle('Kişisel rekorlar', Icons.emoji_events_outlined)),
-            TextButton.icon(onPressed: _editPr, icon: const Icon(Icons.add, size: 18), label: const Text('Ekle')),
-          ]),
-          if (prs.isEmpty)
-            const Card(child: Padding(padding: EdgeInsets.all(18), child: Text('5K süresi, squat/bench gibi kendi takip etmek istediğin rekorları ekleyebilirsin.')))
-          else
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: prs.entries.map((e) => Chip(label: Text('${e.key}: ${_formatNumber(e.value)}'))).toList(),
-            ),
-          const SizedBox(height: 16),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text(
-                'Fitness Lab genel aktivite ve performans takibi içindir; tıbbi değerlendirme veya kişiye özel tedavi yerine geçmez.',
-                style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12.5),
-              ),
-            ),
-          ),
-        ],
-      ),
+        Padding(padding: const EdgeInsets.fromLTRB(16, 26, 16, 0), child: Text('Kayıtların yalnızca bu telefonda durur. Buradaki öneriler geneldir, doktor ya da antrenör tavsiyesinin yerine geçmez.', style: t.bodySmall)),
+      ]),
+      bottomNavigationBar: SafeArea(minimum: const EdgeInsets.fromLTRB(16, 8, 16, 12), child: FilledButton(onPressed: _addSession, child: const Text('Antrenman ekle'))),
     );
   }
 
-  Widget _metric(BuildContext context, String label, String value, IconData icon) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
-        decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.surfaceContainerHigh,
-          borderRadius: BorderRadius.circular(18),
-        ),
-        child: Column(children: [
-          Icon(icon, size: 20),
-          const SizedBox(height: 6),
-          Text(value, maxLines: 1, style: const TextStyle(fontWeight: FontWeight.w900)),
-          const SizedBox(height: 2),
-          Text(label, style: Theme.of(context).textTheme.labelSmall),
-        ]),
-      );
-
-  Widget _sectionTitle(String title, IconData icon) => Row(children: [
-        Icon(icon, size: 21),
-        const SizedBox(width: 8),
-        Text(title, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
-      ]);
-
-  Widget _sessionTile(Map<String, dynamic> session) {
-    final d = _dateOf(session);
-    final minutes = (session['minutes'] as num?)?.toInt() ?? 0;
-    final type = (session['type'] ?? 'Aktivite').toString();
-    return Card(
-      child: ListTile(
-        leading: const CircleAvatar(child: Icon(Icons.directions_run_rounded)),
-        title: Text(type, style: const TextStyle(fontWeight: FontWeight.w800)),
-        subtitle: Text(d == null ? '$minutes dk' : '$minutes dk • ${d.day}.${d.month}.${d.year}'),
-        trailing: IconButton(
-          tooltip: 'Sil',
-          onPressed: () async {
-            setState(() => sessions.remove(session));
-            await _persist();
-          },
-          icon: const Icon(Icons.delete_outline_rounded),
-        ),
+  Widget _session(Map<String, dynamic> s) {
+    final d = _dateOf(s);
+    return ListTile(
+      title: Text('${s['type'] ?? 'Antrenman'}'),
+      subtitle: Text('${s['minutes'] ?? 0} dakika${d == null ? '' : ', ${d.day}.${d.month.toString().padLeft(2, '0')}.${d.year}'}'),
+      trailing: IconButton(
+        tooltip: 'Antrenmanı sil',
+        icon: const Icon(Icons.close_rounded),
+        onPressed: () {
+          setState(() => sessions.remove(s));
+          _persist();
+        },
       ),
     );
   }
 
   Future<void> _editGoal() async {
-    var nextGoal = goal;
-    var nextTarget = weeklyTarget.toDouble();
+    var g = goal;
+    var m = weeklyTarget.toDouble();
     final ok = await showModalBottomSheet<bool>(
       context: context,
-      showDragHandle: true,
-      builder: (sheet) => StatefulBuilder(builder: (sheet, setSheet) => SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
-              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Text('Fitness hedefin', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
-                const SizedBox(height: 12),
-                Wrap(spacing: 8, runSpacing: 8, children: [
-                  for (final x in goals) ChoiceChip(label: Text(x), selected: nextGoal == x, onSelected: (_) => setSheet(() => nextGoal = x)),
-                ]),
-                const SizedBox(height: 18),
-                Text('Haftalık hedef: ${nextTarget.round()} dakika', style: const TextStyle(fontWeight: FontWeight.w800)),
-                Slider(min: 60, max: 420, divisions: 12, value: nextTarget.clamp(60, 420), onChanged: (v) => setSheet(() => nextTarget = v)),
-                SizedBox(width: double.infinity, child: FilledButton(onPressed: () => Navigator.pop(sheet, true), child: const Text('Kaydet'))),
-              ]),
-            ),
-          )),
-    );
-    if (ok == true) {
-      setState(() { goal = nextGoal; weeklyTarget = nextTarget.round(); });
-      await _persist();
-    }
-  }
-
-  Future<void> _addSession() async {
-    QaDiagnostics.markArea('Fitness Session Editor');
-    final result = await showModalBottomSheet<Map<String, dynamic>>(
-      context: context,
       isScrollControlled: true,
-      showDragHandle: true,
-      builder: (_) => const _SessionEditorSheet(activityTypes: activityTypes),
-    );
-    if (result != null && mounted) {
-      setState(() => sessions.insert(0, result));
-      await _persist();
-      QaDiagnostics.markEvent('fitness_session_saved');
-    }
-  }
-
-  Future<void> _editPr() async {
-    QaDiagnostics.markArea('Fitness PR Editor');
-    final result = await showDialog<MapEntry<String, double>>(
-      context: context,
-      builder: (_) => const _PrEditorDialog(),
-    );
-    if (result != null && mounted) {
-      setState(() => prs[result.key] = result.value);
-      await _persist();
-      QaDiagnostics.markEvent('fitness_pr_saved');
-    }
-  }
-
-  Future<void> _clearHistory() async {
-    final yes = await showDialog<bool>(context: context, builder: (d) => AlertDialog(
-      title: const Text('Aktivite geçmişini temizle?'),
-      content: const Text('Bu işlem yalnız Fitness Lab kayıtlarını temizler.'),
-      actions: [TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Vazgeç')), FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Temizle'))],
-    ));
-    if (yes == true) {
-      setState(() => sessions = []);
-      await _persist();
-    }
-  }
-
-  String _formatNumber(double n) => n == n.roundToDouble() ? n.round().toString() : n.toStringAsFixed(1);
-}
-
-class _SessionEditorSheet extends StatefulWidget {
-  const _SessionEditorSheet({required this.activityTypes});
-  final List<String> activityTypes;
-
-  @override
-  State<_SessionEditorSheet> createState() => _SessionEditorSheetState();
-}
-
-class _SessionEditorSheetState extends State<_SessionEditorSheet> {
-  late String _type;
-  final _minutes = TextEditingController(text: '30');
-  final _formKey = GlobalKey<FormState>();
-
-  @override
-  void initState() {
-    super.initState();
-    _type = widget.activityTypes.first;
-  }
-
-  @override
-  void dispose() {
-    _minutes.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(18, 0, 18, 18 + MediaQuery.viewInsetsOf(context).bottom),
-        child: Form(
-          key: _formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Antrenman kaydı', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
+      builder: (sheet) => StatefulBuilder(
+        builder: (sheet, set) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Hedefin ne?', style: Theme.of(sheet).textTheme.headlineSmall),
               const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                initialValue: _type,
-                decoration: const InputDecoration(labelText: 'Aktivite'),
-                items: widget.activityTypes.map((x) => DropdownMenuItem(value: x, child: Text(x))).toList(),
-                onChanged: (v) => setState(() => _type = v ?? _type),
-              ),
-              const SizedBox(height: 10),
-              TextFormField(
-                controller: _minutes,
-                autofocus: false,
-                keyboardType: TextInputType.number,
-                textInputAction: TextInputAction.done,
-                decoration: const InputDecoration(labelText: 'Süre (dakika)', helperText: '1–600 dakika'),
-                validator: (value) {
-                  final m = int.tryParse((value ?? '').trim()) ?? 0;
-                  return m < 1 || m > 600 ? '1 ile 600 arasında bir süre gir.' : null;
-                },
-                onFieldSubmitted: (_) => _save(),
-              ),
-              const SizedBox(height: 14),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton.icon(
-                  icon: const Icon(Icons.check_rounded),
-                  label: const Text('Kaydet'),
-                  onPressed: _save,
-                ),
-              ),
-            ],
+              Wrap(spacing: 8, runSpacing: 8, children: [for (final x in goals) ChoiceChip(label: Text(x), selected: x == g, onSelected: (_) => set(() => g = x))]),
+              const SizedBox(height: 20),
+              Text('Haftada ${m.round()} dakika', style: Theme.of(sheet).textTheme.titleMedium),
+              Slider(min: 60, max: 420, divisions: 12, value: m.clamp(60, 420), onChanged: (v) => set(() => m = v)),
+              const SizedBox(height: 8),
+              SizedBox(width: double.infinity, child: FilledButton(onPressed: () => Navigator.pop(sheet, true), child: const Text('Kaydet'))),
+            ]),
           ),
         ),
       ),
     );
-  }
-
-  void _save() {
-    if (!(_formKey.currentState?.validate() ?? false)) {
-      return;
-    }
-    final m = int.parse(_minutes.text.trim());
-    Navigator.pop(context, <String, dynamic>{
-      'type': _type,
-      'minutes': m,
-      'date': DateTime.now().toIso8601String(),
+    if (ok != true) return;
+    setState(() {
+      goal = g;
+      weeklyTarget = m.round();
     });
-  }
-}
-
-class _PrEditorDialog extends StatefulWidget {
-  const _PrEditorDialog();
-
-  @override
-  State<_PrEditorDialog> createState() => _PrEditorDialogState();
-}
-
-class _PrEditorDialogState extends State<_PrEditorDialog> {
-  final _name = TextEditingController();
-  final _value = TextEditingController();
-  final _formKey = GlobalKey<FormState>();
-
-  @override
-  void dispose() {
-    _name.dispose();
-    _value.dispose();
-    super.dispose();
+    await _persist();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Kişisel rekor ekle'),
-      content: Form(
-        key: _formKey,
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextFormField(
-            controller: _name,
-            decoration: const InputDecoration(labelText: 'Örn. 5K / Bench / Squat'),
-            validator: (v) => (v ?? '').trim().isEmpty ? 'Rekor adı gir.' : null,
+  Future<void> _addSession() async {
+    var type = activityTypes.first;
+    var m = 45.0;
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheet) => StatefulBuilder(
+        builder: (sheet, set) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Ne yaptın?', style: Theme.of(sheet).textTheme.headlineSmall),
+              const SizedBox(height: 12),
+              Wrap(spacing: 8, runSpacing: 8, children: [for (final x in activityTypes) ChoiceChip(label: Text(x), selected: x == type, onSelected: (_) => set(() => type = x))]),
+              const SizedBox(height: 20),
+              Text('${m.round()} dakika', style: display(34)),
+              Slider(min: 5, max: 180, divisions: 35, value: m, onChanged: (v) => set(() => m = v)),
+              const SizedBox(height: 8),
+              SizedBox(width: double.infinity, child: FilledButton(onPressed: () => Navigator.pop(sheet, true), child: const Text('Ekle'))),
+            ]),
           ),
-          const SizedBox(height: 8),
-          TextFormField(
-            controller: _value,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: const InputDecoration(labelText: 'Değer'),
-            validator: (v) {
-              final n = double.tryParse((v ?? '').replaceAll(',', '.'));
-              return n == null || n <= 0 ? 'Geçerli bir değer gir.' : null;
-            },
-            onFieldSubmitted: (_) => _save(),
-          ),
-        ]),
+        ),
       ),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Vazgeç')),
-        FilledButton(onPressed: _save, child: const Text('Kaydet')),
-      ],
     );
+    if (ok != true || !mounted) return;
+    setState(() => sessions.insert(0, {'type': type, 'minutes': m.round(), 'date': DateTime.now().toIso8601String()}));
+    await _persist();
   }
 
-  void _save() {
-    if (!(_formKey.currentState?.validate() ?? false)) {
-      return;
-    }
-    Navigator.pop(
-      context,
-      MapEntry(_name.text.trim(), double.parse(_value.text.replaceAll(',', '.'))),
-    );
+  Future<void> _addRecord() async {
+    final name = await askText(context, title: 'Hangi rekor?', hint: 'Örneğin: 5 kilometre, dakika', yes: 'Devam et');
+    if (name == null || !mounted) return;
+    final value = await askText(context, title: name, hint: 'Yalnızca sayı yaz', yes: 'Kaydet', max: 10);
+    if (value == null || !mounted) return;
+    final n = double.tryParse(value.replaceAll(',', '.'));
+    if (n == null || n <= 0) return showMessage(context, 'Rekoru sayı olarak yaz, örneğin 24,5.');
+    setState(() => prs[name] = n);
+    await _persist();
+  }
+
+  Future<void> _clearHistory() async {
+    if (!await askConfirm(context, title: 'Antrenmanların silinsin mi?', yes: 'Sil', danger: true)) return;
+    setState(() => sessions = []);
+    await _persist();
   }
 }
-

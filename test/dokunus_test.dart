@@ -1,0 +1,105 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'destek/uygulama.dart';
+
+/// Ekranların içinde dolaşan denemeler: pencere açılır, işlem yapılır, hata çıkmaz.
+void main() {
+  LiveTestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(uygulamayiKur);
+
+  Future<void> dokun(WidgetTester t, Finder f, {int kez = 10}) async {
+    await t.ensureVisible(f.first);
+    await t.pump();
+    await t.tap(f.first);
+    await bekle(t, kez);
+    expect(t.takeException(), isNull);
+  }
+
+  void deneme(String ad, String yol, Future<void> Function(WidgetTester t) is_, {double yazi = 1.3}) => testWidgets(ad, (t) async {
+        await ekranAc(t, yol, yazi: yazi);
+        await is_(t);
+        expect(t.takeException(), isNull);
+      });
+
+  deneme('topluluk mesajı gönderilir', '/communities/k1', (t) async {
+    await t.enterText(find.byType(TextField).last, 'Ben gelirim');
+    await t.pump();
+    await dokun(t, find.byTooltip('Gönder'));
+    expect(sunucu.tables['community_messages']!.last['body'], 'Ben gelirim');
+    await dokun(t, find.byTooltip('Topluluk bilgisi'));
+    expect(find.text('Katılmak isteyenler'), findsOneWidget);
+    await resim(t, 'pencere-topluluk-bilgi');
+  });
+  deneme('topluluk kurma sayfası', '/communities', (t) async {
+    await dokun(t, find.byTooltip('Topluluk kur'));
+    await resim(t, 'pencere-topluluk-kur');
+  });
+  deneme('destek mesajı kaydedilir', '/support-center', (t) async {
+    await dokun(t, find.text('Yeni mesaj yaz'));
+    await t.enterText(find.byType(TextField).first, 'Deneme konusu');
+    await t.enterText(find.byType(TextField).last, 'Bir öneri yazıyorum');
+    await resim(t, 'pencere-destek');
+    await dokun(t, find.text('Gönder'));
+    expect(sunucu.tables['support_tickets']!.last['subject'], 'Deneme konusu');
+  });
+  deneme('mağaza ürünü açılır', '/store', (t) async {
+    await dokun(t, find.text('Ateş Serisi'));
+    expect(find.text('100 puana al'), findsOneWidget);
+    await resim(t, 'pencere-magaza');
+  });
+  deneme('antrenman eklenir', '/fitness', (t) async {
+    await dokun(t, find.text('Antrenman ekle'));
+    await resim(t, 'pencere-antrenman');
+    await dokun(t, find.text('Ekle').last);
+    expect(find.text('Takım antrenmanı'), findsOneWidget);
+  });
+  deneme('kültür sayfası', '/sport-culture', (t) async {
+    await dokun(t, find.text('Blue Lock'));
+    await resim(t, 'pencere-kultur');
+  });
+  deneme('arama sonuç verir', '/search', (t) async {
+    await t.tap(find.byType(TextField));
+    await t.enterText(find.byType(TextField), 'emre');
+    await bekle(t, 24);
+    expect(find.text('Emre Mutlu'), findsWidgets);
+    await resim(t, 'pencere-arama');
+  });
+  deneme('spor bilgisi oynanır', '/game', (t) async {
+    await dokun(t, find.text('Sporcuyu bul'));
+    await resim(t, 'pencere-soru');
+    for (var i = 0; i < 5; i++) {
+      await t.tap(find.descendant(of: find.byType(ListView), matching: find.byType(InkWell)).first);
+      await Future<void>.delayed(const Duration(milliseconds: 1000));
+      await bekle(t, 3);
+    }
+    expect(find.text('Yeniden oyna'), findsOneWidget);
+  });
+  deneme('refleks oyunu', '/game', (t) async {
+    await dokun(t, find.text('Refleks'));
+    await t.tap(find.text('Hazır mısın?'));
+    await bekle(t, 2);
+    expect(find.text('Bekle'), findsOneWidget);
+    await t.tap(find.text('Bekle'));
+    await bekle(t, 2);
+    expect(find.text('Erken bastın'), findsOneWidget);
+  });
+  deneme('eş sporcu geçilir', '/fan-match', (t) async => dokun(t, find.text('Geç')));
+  deneme('çıkış sorusu', '/settings', (t) async {
+    await t.scrollUntilVisible(find.text('Çıkış yap'), 300, scrollable: find.byType(Scrollable).first);
+    await dokun(t, find.text('Çıkış yap'));
+    expect(find.text('Çıkış yapılsın mı?'), findsOneWidget);
+    await dokun(t, find.text('Vazgeç'));
+  });
+  deneme('yardımcı yer gösterir', '/ai-assistant', (t) async {
+    await t.enterText(find.byType(TextField), 'bildirimleri nasıl kapatırım');
+    await dokun(t, find.byTooltip('Sor'));
+    expect(find.text('Beni götür'), findsOneWidget);
+  });
+  deneme('koleksiyon oluşturulur', '/collections', (t) async {
+    await dokun(t, find.byTooltip('Yeni koleksiyon'));
+    await t.enterText(find.byType(TextField), 'Antrenman fikirleri');
+    await dokun(t, find.text('Oluştur'));
+    expect(sunucu.tables['content_collections']!.last['name'], 'Antrenman fikirleri');
+  });
+}

@@ -69,7 +69,7 @@ class AppSettings {
   final String languageCode; // Global uygulama dili
 
   const AppSettings({
-    this.themeMode = ThemeMode.system,
+    this.themeMode = ThemeMode.light,
     this.notifications = true,
     this.followNotifications = true,
     this.followedPostNotifications = true,
@@ -171,11 +171,11 @@ class AppSettingsNotifier extends StateNotifier<AppSettings> {
   Future<void> load() async {
     final t = await UserPrefs.getString('theme');
     final settings = AppSettings(
-      themeMode: t == 'light'
-          ? ThemeMode.light
-          : t == 'dark'
-              ? ThemeMode.dark
-              : ThemeMode.system,
+      themeMode: switch (t) {
+        'dark' => ThemeMode.dark,
+        'system' => ThemeMode.system,
+        _ => ThemeMode.light,
+      },
       notifications: await UserPrefs.getBool('notifications') ?? true,
       followNotifications: await UserPrefs.getBool('notify_follow') ?? true,
       followedPostNotifications:

@@ -1,5 +1,6 @@
 import '../../moderation/report_service.dart';
 import '../../moderation/sanction_guard.dart';
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,147 +9,81 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../shared/models/sport_category.dart';
 import '../models/feed_item.dart';
 import '../../auth/data/account_switcher.dart';
+import '../../../core/design/bb.dart' show shortAgo;
 import '../../../core/qa/qa_diagnostics.dart';
 
 final postsRepositoryProvider = Provider<PostsRepository>(
   (ref) => PostsRepository(),
 );
 
+const _postColumns =
+    'id,user_id,content,sport,topic,media_url,media_urls,media_ratio,match_info,created_at,visibility,allow_comments,location_label,media_type,audio_url,audio_title,audio_artist,cover_url,scheduled_for,published_at,is_hidden';
+
 class PostsRepository {
   final SupabaseClient _client = Supabase.instance.client;
+  static const pageSize = 15;
 
-  Future<void> _notifyPostOwner(String postId, String type, String message) async {
+  /// Bir sayfa akış. [before] verilirse ondan eski gönderiler gelir.
+  /// Bağlantı yoksa ilk sayfa için son kaydedilen akış gösterilir.
+  Future<List<FeedItem>> getFeed({DateTime? before, bool followingOnly = false, bool videosOnly = false}) async {
     final user = _client.auth.currentUser;
-    if (user == null) return;
+    if (user == null) return const [];
     try {
-      final post = await _client.from('posts').select('user_id').eq('id', postId).maybeSingle();
-      final owner = post?['user_id']?.toString();
-      if (owner == null || owner.isEmpty || owner == user.id) return;
-      await _client.from('notifications').insert({
-        'user_id': owner,
-        'actor_id': user.id,
-        'type': type,
-        'post_id': postId,
-        'message': message,
-        'is_read': false,
-      });
-    } catch (_) {}
-  }
-
-
-  Future<List<FeedItem>> getFeed() async {
-    final user=_client.auth.currentUser;
-    if(user==null)return [];
-    try {
-      var hidden=<String>{};
-      var muted=<String>{};
-      try {
-        final hiddenRows=await _client.from('hidden_posts').select('post_id').eq('user_id',user.id);
-        hidden=(hiddenRows as List).map((e)=>e['post_id'].toString()).toSet();
-      } catch (_) {}
-      try {
-        final mutedRows=await _client.from('user_mutes').select('muted_user_id').eq('owner_id',user.id);
-        muted=(mutedRows as List).map((e)=>e['muted_user_id'].toString()).toSet();
-      } catch (_) {}
-      dynamic raw;
-      try {
-        raw = await _client
-            .from('posts')
-            .select('id,user_id,content,sport,topic,media_url,created_at,visibility,allow_comments,location_label,media_type,audio_url,audio_title,audio_artist,cover_url,scheduled_for,published_at,is_hidden')
-            .eq('is_hidden', false)
-            .order('created_at', ascending: false)
-            .limit(100);
-      } catch (_) {
-        raw = await _client
-            .from('posts')
-            .select('id,user_id,content,sport,topic,media_url,created_at')
-            .order('created_at', ascending: false)
-            .limit(100);
-      }
-      final base=List<Map<String,dynamic>>.from(raw as List).where((p)=>!hidden.contains(p['id'].toString())&&!muted.contains(p['user_id'].toString())).toList();
-      final originals=await _hydrate(base);
-      if (originals.isNotEmpty) await _saveFeedCache(user.id, originals);
-      return originals;
+      final hiddenMuted = await Future.wait([
+        _client.from('hidden_posts').select('post_id').eq('user_id', user.id),
+        _client.from('user_mutes').select('muted_user_id').eq('owner_id', user.id),
+        if (followingOnly) _client.from('follows').select('following_id').eq('follower_id', user.id),
+      ]);
+      final hidden = [for (final e in hiddenMuted[0]) e['post_id'].toString()];
+      final muted = [for (final e in hiddenMuted[1]) if (e['muted_user_id'] != null) e['muted_user_id'].toString()];
+      var q = _client.from('posts').select(_postColumns).eq('is_hidden', false);
+      if (hidden.isNotEmpty) q = q.not('id', 'in', '(${hidden.join(',')})');
+      if (muted.isNotEmpty) q = q.not('user_id', 'in', '(${muted.join(',')})');
+      if (followingOnly) q = q.inFilter('user_id', [user.id, for (final e in hiddenMuted[2]) e['following_id'].toString()]);
+      if (videosOnly) q = q.eq('media_type', 'video');
+      if (before != null) q = q.lt('created_at', before.toUtc().toIso8601String());
+      final rows = await q.order('created_at', ascending: false).limit(pageSize);
+      final items = await _hydrate(List<Map<String, dynamic>>.from(rows));
+      if (before == null && !followingOnly && !videosOnly) unawaited(_saveFeedCache(user.id, rows));
+      return items;
     } catch (_) {
-      return _readFeedCache(user.id);
+      if (before != null || followingOnly || videosOnly) rethrow;
+      final cached = await _readFeedCache(user.id);
+      if (cached.isEmpty) rethrow;
+      return cached;
     }
   }
 
-  String _feedCacheKey(String userId) => 'v23_feed_cache_$userId';
+  String _feedCacheKey(String userId) => 'feed_cache_v3_$userId';
 
-  Future<void> _saveFeedCache(String userId, List<FeedItem> items) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final rows = items.take(60).map((x) => {
-        'id': x.id,
-        'type': x.type.name,
-        'sport': x.sport.dbValue,
-        'title': x.title,
-        'subtitle': x.subtitle,
-        'author': x.author,
-        'time': x.timeLabel,
-        'body': x.body,
-        'image': x.imageUrl,
-        'likes': x.likeCount,
-        'comments': x.commentCount,
-        'trending': x.isTrending,
-        'following': x.isFollowing,
-        'tags': x.tags,
-        'user_id': x.userId,
-        'username': x.authorUsername,
-        'liked': x.isLikedByMe,
-        'avatar': x.authorAvatarUrl,
-        'visibility': x.visibility,
-        'allow_comments': x.allowComments,
-        'location': x.locationLabel,
-        'media_type': x.mediaType,
-        'audio_url': x.audioUrl,
-        'audio_title': x.audioTitle,
-        'audio_artist': x.audioArtist,
-        'pinned': x.isPinned,
-        'collaborators': x.collaboratorNames,
-      }).toList();
-      await prefs.setString(_feedCacheKey(userId), jsonEncode(rows));
-    } catch (_) {}
+  Future<void> _saveFeedCache(String userId, List<Map<String, dynamic>> rows) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_feedCacheKey(userId), jsonEncode({'posts': rows, 'profiles': _lastProfiles}));
   }
+
+  Map<String, dynamic> _lastProfiles = const {};
 
   Future<List<FeedItem>> _readFeedCache(String userId) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_feedCacheKey(userId));
-      if (raw == null || raw.isEmpty) return const [];
-      final rows = (jsonDecode(raw) as List).cast<Map<String, dynamic>>();
-      return rows.map((x) {
-        final typeName=(x['type']??'userPost').toString();
-        final type=FeedItemType.values.firstWhere((v)=>v.name==typeName,orElse:()=>FeedItemType.userPost);
-        return FeedItem(
-          id:(x['id']??'').toString(), type:type, sport:SportCategoryX.fromDb((x['sport']??'').toString()),
-          title:(x['title']??'').toString(), subtitle:(x['subtitle']??'').toString(), author:(x['author']??'').toString(),
-          timeLabel:(x['time']??'').toString(), body:(x['body']??'').toString(), imageUrl:(x['image']??'').toString(),
-          likeCount:(x['likes'] as num?)?.toInt()??0, commentCount:(x['comments'] as num?)?.toInt()??0,
-          isTrending:x['trending']==true, isFollowing:x['following']==true,
-          tags:((x['tags'] as List?)??const[]).map((e)=>e.toString()).toList(), userId:(x['user_id']??'').toString(),
-          authorUsername:(x['username']??'').toString(), isLikedByMe:x['liked']==true, authorAvatarUrl:(x['avatar']??'').toString(),
-          visibility:(x['visibility']??'public').toString(), allowComments:x['allow_comments']!=false,
-          locationLabel:(x['location']??'').toString(), mediaType:(x['media_type']??'auto').toString(),
-          audioUrl:(x['audio_url']??'').toString(), audioTitle:(x['audio_title']??'').toString(), audioArtist:(x['audio_artist']??'').toString(),
-          isPinned:x['pinned']==true, collaboratorNames:((x['collaborators'] as List?)??const[]).map((e)=>e.toString()).toList(),
-        );
-      }).where((x)=>x.id.isNotEmpty).toList();
-    } catch (_) {
-      return const [];
-    }
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_feedCacheKey(userId));
+    if (raw == null) return const [];
+    final data = jsonDecode(raw) as Map<String, dynamic>;
+    final profiles = Map<String, dynamic>.from(data['profiles'] as Map);
+    return [
+      for (final p in data['posts'] as List)
+        _item(Map<String, dynamic>.from(p as Map), Map<String, dynamic>.from((profiles[p['user_id']] ?? const {}) as Map)),
+    ];
   }
 
   Future<FeedItem?> getPostById(String postId) async {
-    final row=await _client.from('posts').select('id,user_id,content,sport,topic,media_url,created_at,visibility,allow_comments,location_label,media_type,audio_url,audio_title,audio_artist,cover_url,scheduled_for,published_at,is_hidden').eq('id',postId).eq('is_hidden',false).maybeSingle();
+    final row=await _client.from('posts').select(_postColumns).eq('id',postId).eq('is_hidden',false).maybeSingle();
     if(row==null)return null; final list=await _hydrate([Map<String,dynamic>.from(row)]); return list.isEmpty?null:list.first;
   }
 
   Future<List<FeedItem>> getPostsByUser(String userId) async {
     final raw = await _client
         .from('posts')
-        .select('id,user_id,content,sport,topic,media_url,created_at,visibility,allow_comments,location_label,media_type,audio_url,audio_title,audio_artist,cover_url,scheduled_for,published_at,is_hidden')
+        .select(_postColumns)
         .eq('user_id', userId)
         .eq('is_hidden', false)
         .order('created_at', ascending: false);
@@ -192,7 +127,7 @@ class PostsRepository {
     if (q.length < 2) return [];
     final raw = await _client
         .from('posts')
-        .select('id,user_id,content,sport,topic,media_url,created_at,visibility,allow_comments,location_label,media_type,audio_url,audio_title,audio_artist,cover_url,scheduled_for,published_at,is_hidden')
+        .select(_postColumns)
         .ilike('content', '%$q%')
         .eq('is_hidden', false)
         .order('created_at', ascending: false)
@@ -205,7 +140,7 @@ class PostsRepository {
     if (user == null) return [];
     final raw = await _client
         .from('posts')
-        .select('id,user_id,content,sport,topic,media_url,created_at,visibility,allow_comments,location_label,media_type,audio_url,audio_title,audio_artist,cover_url,scheduled_for,published_at,is_hidden')
+        .select(_postColumns)
         .eq('user_id', user.id)
         .eq('is_hidden', false)
         .order('created_at', ascending: false);
@@ -246,7 +181,7 @@ class PostsRepository {
     if (ids.isEmpty) return [];
     final raw = await _client
         .from('posts')
-        .select('id,user_id,content,sport,topic,media_url,created_at,visibility,allow_comments,location_label,media_type,audio_url,audio_title,audio_artist,cover_url,scheduled_for,published_at,is_hidden')
+        .select(_postColumns)
         .inFilter('id', ids)
         .eq('is_hidden', false)
         .order('created_at', ascending: false);
@@ -257,114 +192,127 @@ class PostsRepository {
     posts = posts.where((p) => p['is_hidden'] != true).toList();
     final user = _client.auth.currentUser;
     if (user == null || posts.isEmpty) return [];
-    final userIds = posts.map((p) => p['user_id'].toString()).toSet().toList();
-    final followRows = await _client
-        .from('follows')
-        .select('following_id')
-        .eq('follower_id', user.id);
-    final followingIds = (followRows as List)
-        .map((e) => e['following_id'].toString())
-        .toSet();
-    final rawProfiles = await _client
-        .from('profiles')
-        .select('id,username,display_name,avatar_url')
-        .inFilter('id', userIds);
-    final profiles = <String, Map<String, dynamic>>{
-      for (final p in List<Map<String, dynamic>>.from(rawProfiles as List))
-        p['id'].toString(): p,
-    };
-    final postIds = posts.map((p) => p['id'].toString()).toList();
-    final rawLikes = await _client
-        .from('post_likes')
-        .select('post_id,user_id')
-        .inFilter('post_id', postIds);
-    final rawComments = await _client
-        .from('comments')
-        .select('post_id')
-        .inFilter('post_id', postIds);
-    final rawPolls = await _client.from('post_polls').select('post_id,question,options').inFilter('post_id', postIds);
-    final rawVotes = await _client.from('post_poll_votes').select('post_id,user_id,option_index').inFilter('post_id', postIds);
-    final rawTags = await _client.from('post_tags').select('post_id,tag').inFilter('post_id', postIds);
-    final rawPins = await _client.from('profile_pins').select('post_id,user_id,position').inFilter('post_id', postIds);
-    final rawCollabs = await _client.from('post_collaborators').select('post_id,user_id,status').inFilter('post_id', postIds).eq('status','accepted');
-    final collabIds=List<Map<String,dynamic>>.from(rawCollabs as List).map((e)=>e['user_id'].toString()).toSet().toList();
-    final collabProfiles=collabIds.isEmpty?const <Map<String,dynamic>>[]:List<Map<String,dynamic>>.from(await _client.from('profiles').select('id,display_name,username').inFilter('id',collabIds) as List);
-    final collabProfileMap={for(final p in collabProfiles)p['id'].toString():p};
-    final collabMap=<String,List<String>>{};
-    for(final x in List<Map<String,dynamic>>.from(rawCollabs as List)){
-      final p=collabProfileMap[x['user_id'].toString()]??const <String,dynamic>{};
-      final name=(p['display_name']??p['username']??'').toString().trim();
-      if(name.isNotEmpty)collabMap.putIfAbsent(x['post_id'].toString(),()=>[]).add(name);
+    final ids = [for (final p in posts) p['id'].toString()];
+    final authors = {for (final p in posts) p['user_id'].toString()}.toList();
+    final r = await Future.wait<List<Map<String, dynamic>>>([
+      _client.from('profiles').select('id,username,display_name,avatar_url').inFilter('id', authors),
+      _client.rpc('feed_meta', params: {'p_ids': ids}).then((v) => List<Map<String, dynamic>>.from(v as List)),
+      _client.from('follows').select('following_id').eq('follower_id', user.id).inFilter('following_id', authors),
+      _client.from('post_polls').select('post_id,question,options').inFilter('post_id', ids),
+      _client.from('post_poll_votes').select('post_id,user_id,option_index').inFilter('post_id', ids),
+      _client.from('profile_pins').select('post_id').inFilter('post_id', ids),
+      _client.from('post_collaborators').select('post_id,user_id').inFilter('post_id', ids).eq('status', 'accepted'),
+    ]);
+    final profiles = {for (final p in r[0]) p['id'].toString(): p};
+    _lastProfiles = profiles;
+    final meta = {for (final m in r[1]) m['post_id'].toString(): m};
+    final following = {for (final f in r[2]) f['following_id'].toString()};
+    final polls = {for (final x in r[3]) x['post_id'].toString(): x};
+    final pinned = {for (final x in r[5]) x['post_id'].toString()};
+    final votes = <String, List<int>>{};
+    final mine = <String, int>{};
+    for (final v in r[4]) {
+      final id = v['post_id'].toString();
+      final i = (v['option_index'] as num?)?.toInt() ?? -1;
+      final a = votes.putIfAbsent(id, () => List.filled((polls[id]?['options'] as List?)?.length ?? 0, 0));
+      if (i >= 0 && i < a.length) a[i]++;
+      if (v['user_id'] == user.id) mine[id] = i;
     }
-    final tagMap=<String,List<String>>{};
-    for(final x in List<Map<String,dynamic>>.from(rawTags as List)){tagMap.putIfAbsent(x['post_id'].toString(),()=>[]).add(x['tag'].toString());}
-    final pinnedIds=List<Map<String,dynamic>>.from(rawPins as List).map((x)=>x['post_id'].toString()).toSet();
-    final polls = <String, Map<String,dynamic>>{for(final x in List<Map<String,dynamic>>.from(rawPolls as List)) x['post_id'].toString():x};
-    final pollCounts=<String,List<int>>{}; final myPollChoice=<String,int>{};
-    for(final v in List<Map<String,dynamic>>.from(rawVotes as List)){
-      final pid=v['post_id'].toString(); final i=(v['option_index'] as num?)?.toInt()??-1; if(i<0)continue;
-      final len=((polls[pid]?['options'] as List?)?.length??0); final a=pollCounts.putIfAbsent(pid,()=>List.filled(len,0)); if(i<a.length)a[i]++;
-      if(v['user_id']==user.id)myPollChoice[pid]=i;
+    final partners = <String, List<String>>{};
+    if (r[6].isNotEmpty) {
+      final people = await _client.from('profiles').select('id,display_name,username').inFilter('id', {for (final x in r[6]) x['user_id'].toString()}.toList());
+      final names = {for (final p in people) p['id'].toString(): (p['display_name'] ?? p['username'] ?? '').toString()};
+      for (final x in r[6]) {
+        final n = names[x['user_id'].toString()] ?? '';
+        if (n.isNotEmpty) partners.putIfAbsent(x['post_id'].toString(), () => []).add(n);
+      }
     }
-    final likeCounts = <String, int>{};
-    final commentCounts = <String, int>{};
-    final likedByMe = <String>{};
-    for (final like in List<Map<String, dynamic>>.from(rawLikes as List)) {
-      final postId = like['post_id'].toString();
-      likeCounts[postId] = (likeCounts[postId] ?? 0) + 1;
-      if (like['user_id'] == user.id) likedByMe.add(postId);
-    }
-    for (final comment in List<Map<String, dynamic>>.from(
-      rawComments as List,
-    )) {
-      final postId = comment['post_id'].toString();
-      commentCounts[postId] = (commentCounts[postId] ?? 0) + 1;
-    }
-    return posts.map((post) {
-      final id = post['id'].toString();
-      final profile =
-          profiles[post['user_id'].toString()] ?? const <String, dynamic>{};
-      final displayName = (profile['display_name'] as String?)?.trim();
-      final username = (profile['username'] as String?)?.trim() ?? '';
-      final author = displayName?.isNotEmpty == true
-          ? displayName!
-          : (username.isNotEmpty ? username : 'BASEBALL kullanıcısı');
-      return FeedItem(
-        id: id,
-        type: _postType(post),
-        sport: SportCategoryX.fromDb(post['sport']?.toString()),
-        title: author,
-        subtitle: username.isEmpty ? '' : '@$username',
-        author: author,
-        timeLabel: _relativeTime(
-          DateTime.tryParse(post['created_at']?.toString() ?? ''),
+    return [
+      for (final p in posts)
+        _item(
+          p,
+          profiles[p['user_id'].toString()] ?? const {},
+          meta: meta[p['id'].toString()] ?? const {},
+          following: following.contains(p['user_id'].toString()),
+          poll: polls[p['id'].toString()],
+          votes: votes[p['id'].toString()] ?? const [],
+          myVote: mine[p['id'].toString()] ?? -1,
+          pinned: pinned.contains(p['id'].toString()),
+          partners: partners[p['id'].toString()] ?? const [],
         ),
-        body: post['content']?.toString() ?? '',
-        imageUrl: post['media_url']?.toString() ?? '',
-        likeCount: likeCounts[id] ?? 0,
-        commentCount: commentCounts[id] ?? 0,
-        isLikedByMe: likedByMe.contains(id),
-        isFollowing: followingIds.contains(post['user_id'].toString()),
-        isTrending: (likeCounts[id] ?? 0) > 0 || (commentCounts[id] ?? 0) > 0,
-        userId: post['user_id']?.toString() ?? '',
-        authorUsername: username,
-        authorAvatarUrl: (profile['avatar_url'] ?? '').toString(),
-        tags: tagMap[id]?.isNotEmpty == true ? tagMap[id]! : [(post['topic'] ?? 'Tartışma').toString()],
-        pollQuestion: (polls[id]?['question'] ?? '').toString(),
-        pollOptions: ((polls[id]?['options'] as List?) ?? const []).map((e)=>e.toString()).toList(),
-        pollVotes: pollCounts[id] ?? const [],
-        pollMyChoice: myPollChoice[id] ?? -1,
-        visibility: (post['visibility'] ?? 'public').toString(),
-        allowComments: post['allow_comments'] != false,
-        locationLabel: (post['location_label'] ?? '').toString(),
-        mediaType: (post['media_type'] ?? 'auto').toString(),
-        audioUrl: (post['audio_url'] ?? '').toString(),
-        audioTitle: (post['audio_title'] ?? '').toString(),
-        audioArtist: (post['audio_artist'] ?? '').toString(),
-        isPinned: pinnedIds.contains(id),
-        collaboratorNames: collabMap[id] ?? const [],
-      );
-    }).toList();
+    ];
+  }
+
+  static FeedItem _item(
+    Map<String, dynamic> post,
+    Map<String, dynamic> profile, {
+    Map<String, dynamic> meta = const {},
+    bool following = false,
+    Map<String, dynamic>? poll,
+    List<int> votes = const [],
+    int myVote = -1,
+    bool pinned = false,
+    List<String> partners = const [],
+  }) {
+    String s(Object? v) => (v ?? '').toString().trim();
+    int n(String k) => (meta[k] as num?)?.toInt() ?? 0;
+    final username = s(profile['username']);
+    final name = s(profile['display_name']);
+    final author = name.isNotEmpty ? name : (username.isNotEmpty ? username : 'BASEBALL sporcusu');
+    final created = DateTime.tryParse(s(post['created_at']));
+    final media = s(post['media_url']);
+    final all = [for (final u in (post['media_urls'] as List?) ?? const []) u.toString()];
+    return FeedItem(
+      id: s(post['id']),
+      type: _postType(post),
+      sport: SportCategoryX.fromDb(post['sport']?.toString()),
+      title: author,
+      subtitle: username.isEmpty ? '' : '@$username',
+      author: author,
+      timeLabel: shortAgo(created),
+      createdAt: created,
+      body: s(post['content']),
+      imageUrl: media,
+      mediaUrls: all.isNotEmpty ? all : [if (media.isNotEmpty) media],
+      mediaRatio: (post['media_ratio'] as num?)?.toDouble(),
+      coverUrl: s(post['cover_url']),
+      match: post['match_info'] is Map ? Map<String, dynamic>.from(post['match_info'] as Map) : null,
+      likeCount: n('likes'),
+      commentCount: n('comments'),
+      repostCount: n('reposts'),
+      isLikedByMe: meta['liked'] == true,
+      isReposted: meta['reposted'] == true,
+      isSaved: meta['saved'] == true,
+      isFollowing: following,
+      isTrending: n('likes') + n('comments') > 0,
+      userId: s(post['user_id']),
+      authorUsername: username,
+      authorAvatarUrl: s(profile['avatar_url']),
+      tags: [if (s(post['topic']).isNotEmpty) s(post['topic'])],
+      pollQuestion: s(poll?['question']),
+      pollOptions: [for (final o in (poll?['options'] as List?) ?? const []) o.toString()],
+      pollVotes: votes,
+      pollMyChoice: myVote,
+      visibility: s(post['visibility']).isEmpty ? 'public' : s(post['visibility']),
+      allowComments: post['allow_comments'] != false,
+      locationLabel: s(post['location_label']),
+      mediaType: s(post['media_type']).isEmpty ? 'auto' : s(post['media_type']),
+      audioUrl: s(post['audio_url']),
+      audioTitle: s(post['audio_title']),
+      audioArtist: s(post['audio_artist']),
+      isPinned: pinned,
+      collaboratorNames: partners,
+    );
+  }
+
+  /// Gönderiyi beğenenler, en yeni önce.
+  Future<List<Map<String, dynamic>>> likers(String postId) async {
+    final rows = await _client.from('post_likes').select('user_id').eq('post_id', postId).order('created_at', ascending: false).limit(200);
+    final ids = [for (final r in rows) r['user_id'].toString()];
+    if (ids.isEmpty) return const [];
+    final people = await _client.from('profiles').select('id,username,display_name,avatar_url').inFilter('id', ids);
+    final by = {for (final p in people) p['id'].toString(): p};
+    return [for (final id in ids) if (by[id] != null) by[id]!];
   }
 
   Future<void> createPost({
@@ -372,6 +320,9 @@ class PostsRepository {
     required SportCategory sport,
     Uint8List? mediaBytes,
     String mediaExtension = 'jpg',
+    List<({Uint8List bytes, String extension})> photos = const [],
+    double? mediaRatio,
+    Map<String, dynamic>? match,
     String pollQuestion = '',
     List<String> pollOptions = const [],
     String topic = 'Tartışma',
@@ -393,23 +344,23 @@ class PostsRepository {
     }
     await SanctionGuard(_client).ensureCanWrite();
     final text = content.trim();
-    if (text.isEmpty) throw ArgumentError('Gönderi boş olamaz.');
+    if (text.isEmpty && photos.isEmpty && mediaBytes == null && existingMediaUrl.trim().isEmpty && match == null && pollQuestion.trim().isEmpty) throw ArgumentError('Gönderi boş olamaz.');
     if (text.length > 2000) {
       throw ArgumentError('Gönderi 2000 karakterden uzun olamaz.');
     }
     String mediaUrl = existingMediaUrl.trim();
-    if (mediaBytes != null) {
-      final path =
-          '${user.id}/${DateTime.now().millisecondsSinceEpoch}.${mediaExtension.replaceAll('.', '')}';
-      await _client.storage
-          .from('post-media')
-          .uploadBinary(
-            path,
-            mediaBytes,
-            fileOptions: FileOptions(upsert: false, contentType: _contentType(mediaExtension)),
-          );
-      mediaUrl = _client.storage.from('post-media').getPublicUrl(path);
-    }
+    final files = [...photos, if (mediaBytes != null) (bytes: mediaBytes, extension: mediaExtension)];
+    final stamp = DateTime.now().millisecondsSinceEpoch;
+    final urls = await Future.wait([
+      for (var i = 0; i < files.length; i++)
+        () async {
+          final ext = files[i].extension.replaceAll('.', '').toLowerCase();
+          final path = '${user.id}/$stamp-$i.$ext';
+          await _client.storage.from('post-media').uploadBinary(path, files[i].bytes, fileOptions: FileOptions(upsert: false, contentType: _contentType(ext), cacheControl: '31536000'));
+          return _client.storage.from('post-media').getPublicUrl(path);
+        }(),
+    ]);
+    if (urls.isNotEmpty) mediaUrl = urls.first;
     final inserted = await _client
         .from('posts')
         .insert({
@@ -418,10 +369,13 @@ class PostsRepository {
           'sport': sport.dbValue,
           'topic': topic,
           'media_url': mediaUrl,
+          'media_urls': urls,
+          'match_info': match,
+          'media_ratio': mediaRatio?.clamp(0.2, 5),
           'visibility': visibility,
           'allow_comments': allowComments,
           'location_label': locationLabel.trim().isEmpty ? null : locationLabel.trim(),
-          'media_type': mediaType == 'auto' ? _mediaTypeFromExtension(mediaExtension, hasMedia: mediaBytes != null || mediaUrl.isNotEmpty) : mediaType,
+          'media_type': mediaType == 'auto' ? _mediaTypeFromExtension(mediaExtension, hasMedia: mediaUrl.isNotEmpty) : mediaType,
           'audio_url': audioUrl.trim().isEmpty ? null : audioUrl.trim(),
           'audio_title': audioTitle.trim().isEmpty ? null : audioTitle.trim(),
           'audio_artist': audioArtist.trim().isEmpty ? null : audioArtist.trim(),
@@ -444,22 +398,14 @@ class PostsRepository {
           try {
             await _client.from('post_mentions').upsert([for(final p in people){'post_id':postId,'user_id':p['id'],'mentioned_by':user.id}],onConflict:'post_id,user_id');
           } catch (_) {}
-          var delivered=false;
           try {
             await _client.rpc('send_mention_notifications',params:{
               'p_usernames':mentions.toList(),
               'p_type':mediaType=='video'?'reel_mention':'post_mention',
               'p_post_id':postId,
-              'p_message':mediaType=='video'?'seni bir Reels içeriğinde etiketledi':'seni bir gönderide etiketledi',
+              'p_message':mediaType=='video'?'seni bir videoda etiketledi':'seni bir gönderide etiketledi',
             });
-            delivered=true;
           } catch (_) {}
-          if(!delivered){
-            for(final p in people){
-              final target=p['id'].toString();if(target==user.id)continue;
-              try{await _client.from('notifications').insert({'user_id':target,'actor_id':user.id,'type':'mention','post_id':postId,'message':'seni bir gönderide etiketledi','is_read':false});}catch(_){}
-            }
-          }
         }
       }catch(_){}
     }
@@ -474,18 +420,6 @@ class PostsRepository {
       if(!invited){
         try {
           await _client.from('post_collaborators').upsert({'post_id':postId,'user_id':collaborator,'invited_by':user.id,'status':'pending'},onConflict:'post_id,user_id');
-          try {
-            await _client.from('notifications').insert({
-              'user_id': collaborator,
-              'actor_id': user.id,
-              'type': 'collab_invite',
-              'post_id': postId,
-              'message': 'seni ortak gönderiye davet etti',
-              'is_read': false,
-            });
-          } catch (e) {
-            QaDiagnostics.record(e, kind: 'collab_notification', context: 'Post Composer');
-          }
         } catch (e) {
           // Gönderi DB'ye yazıldıktan sonra collab yardımcı katmanı patlarsa
           // kullanıcıya "gönderi başarısız" gösterip aynı postu tekrar
@@ -562,31 +496,19 @@ class PostsRepository {
     final user=_client.auth.currentUser;if(user==null)throw const AuthException('Oturum yok');
     final mine=await isReposted(postId);
     if(mine){await _client.from('post_reposts').delete().eq('post_id',postId).eq('user_id',user.id);}
-    else{await _client.from('post_reposts').insert({'post_id':postId,'user_id':user.id});await _notifyPostOwner(postId,'repost','gönderini yeniden paylaştı');}
+    else{await _client.from('post_reposts').insert({'post_id':postId,'user_id':user.id});}
   }
 
   Future<void> toggleLike(String postId, bool currentlyLiked) async {
     final user = _client.auth.currentUser;
-    if (user == null) {
-      throw const AuthException('Kullanıcı oturumu bulunamadı.');
-    }
+    if (user == null) throw const AuthException('Oturum yok');
     if (currentlyLiked) {
-      await _client
-          .from('post_likes')
-          .delete()
-          .eq('post_id', postId)
-          .eq('user_id', user.id);
-    } else {
-      await _client.from('post_likes').insert({
-        'post_id': postId,
-        'user_id': user.id,
-      });
-      await _client.rpc(
-        'award_activity',
-        params: {'activity': 'like', 'event_key': 'like:$postId'},
-      );
-      await _notifyPostOwner(postId, 'like', 'gönderini beğendi');
+      await _client.from('post_likes').delete().eq('post_id', postId).eq('user_id', user.id);
+      return;
     }
+    await _client.from('post_likes').upsert({'post_id': postId, 'user_id': user.id}, onConflict: 'post_id,user_id', ignoreDuplicates: true);
+    // Puan beğeninin kendisi için kritik değildir.
+    unawaited(_client.rpc('award_activity', params: {'activity': 'like', 'event_key': 'like:$postId'}).then((_) {}, onError: (Object e) => QaDiagnostics.record(e, kind: 'award_activity', context: 'like')));
   }
 
   Future<void> setPinned(String postId, bool pinned, {int position = 0}) async {
@@ -639,16 +561,6 @@ class PostsRepository {
     final out=<String>{};
     for(final m in RegExp(r'(?<!\w)#([A-Za-z0-9_çğıöşüÇĞİÖŞÜ]{2,40})').allMatches(text)){final tag=(m.group(1)??'').toLowerCase();if(tag.isNotEmpty)out.add(tag);}
     return out.take(20).toList();
-  }
-
-  String _relativeTime(DateTime? date) {
-    if (date == null) return '';
-    final diff = DateTime.now().toUtc().difference(date.toUtc());
-    if (diff.inMinutes < 1) return 'şimdi';
-    if (diff.inMinutes < 60) return '${diff.inMinutes} dk';
-    if (diff.inHours < 24) return '${diff.inHours} sa';
-    if (diff.inDays < 7) return '${diff.inDays} gün';
-    return '${date.day}.${date.month}.${date.year}';
   }
 }
 

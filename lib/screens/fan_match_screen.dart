@@ -2,373 +2,113 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../core/design/bb.dart';
 import '../features/fan_match/data/fan_match_repository.dart';
 
-class FanMatchScreen extends ConsumerWidget {
+/// Aynı sporu yapan, aynı takımı tutan sporcularla tanışma.
+class FanMatchScreen extends ConsumerStatefulWidget {
   const FanMatchScreen({super.key});
+  @override
+  ConsumerState<FanMatchScreen> createState() => _FanMatchState();
+}
+
+class _FanMatchState extends ConsumerState<FanMatchScreen> {
+  final _gone = <String>{};
+
+  Future<void> _answer(FanMatchCandidate u, bool like) async {
+    setState(() => _gone.add(u.id));
+    try {
+      final both = await ref.read(fanMatchRepositoryProvider).react(u.id, like);
+      if (!both || !mounted) return;
+      ref.invalidate(fanMatchesProvider);
+      if (await askConfirm(context, title: '${u.displayName} ile eşleştiniz', text: 'O da seninle tanışmak istedi. İlk mesajı sen at.', yes: 'Mesaj yaz') && mounted) context.push('/messages/${u.id}');
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _gone.remove(u.id));
+      showMessage(context, 'Kaydedilemedi. Bağlantını kontrol et.');
+    }
+  }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final data = ref.watch(fanMatchCandidatesProvider);
-
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme, t = Theme.of(context).textTheme;
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Fan Match'),
-        actions: [
-          IconButton(
-            tooltip: 'Eşleşmelerim',
-            onPressed: () => context.push('/fan-matches'),
-            icon: const Icon(Icons.favorite),
-          ),
-        ],
-      ),
-      body: data.when(
-        loading: () => const Center(
-          child: CircularProgressIndicator(),
-        ),
-        error: (error, _) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Text(
-              'Fan Match yüklenemedi:\n$error',
-              textAlign: TextAlign.center,
-            ),
-          ),
-        ),
-        data: (items) {
-          if (items.isEmpty) {
-            return const _Empty();
-          }
-
-          final user = items.first;
-
-          return Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              children: [
-                Expanded(
-                  child: Card(
-                    clipBehavior: Clip.antiAlias,
-                    child: Column(
-                      children: [
-                        Expanded(
-                          child: Container(
-                            width: double.infinity,
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                colors: [
-                                  Theme.of(context)
-                                      .colorScheme
-                                      .primaryContainer,
-                                  Theme.of(context)
-                                      .colorScheme
-                                      .surfaceContainerHighest,
-                                ],
-                              ),
-                            ),
-                            child: Center(
-                              child: CircleAvatar(
-                                radius: 72,
-                                backgroundImage: user.avatarUrl.isEmpty
-                                    ? null
-                                    : NetworkImage(user.avatarUrl),
-                                child: user.avatarUrl.isEmpty
-                                    ? Text(
-                                        user.displayName.isEmpty
-                                            ? '?'
-                                            : user.displayName[0]
-                                                .toUpperCase(),
-                                        style: const TextStyle(
-                                          fontSize: 48,
-                                          fontWeight: FontWeight.w900,
-                                        ),
-                                      )
-                                    : null,
-                              ),
-                            ),
-                          ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.all(20),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      user.displayName,
-                                      style: const TextStyle(
-                                        fontSize: 26,
-                                        fontWeight: FontWeight.w900,
-                                      ),
-                                    ),
-                                  ),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                      vertical: 7,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .primaryContainer,
-                                      borderRadius: BorderRadius.circular(20),
-                                    ),
-                                    child: Text(
-                                      '%${user.compatibility} uyum',
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w900,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
+      appBar: PageHeader(title: 'Eş sporcu', actions: [TextButton(onPressed: () => context.push('/fan-matches'), child: const Text('Eşleşmelerim'))]),
+      body: ref.watch(fanMatchCandidatesProvider).when(
+            loading: () => const Center(child: CircularProgressIndicator()),
+            error: (_, __) => EmptyNote(text: 'Sporcular yüklenemedi.', action: 'Tekrar dene', onAction: () => ref.invalidate(fanMatchCandidatesProvider)),
+            data: (all) {
+              final list = [for (final u in all) if (!_gone.contains(u.id)) u];
+              if (list.isEmpty) {
+                return EmptyNote(
+                  title: 'Şimdilik bu kadar',
+                  text: 'Yeni sporcular katıldıkça burada görünür. Spor ve takımlarını doldurursan sana daha uygun kişiler çıkar.',
+                  action: 'Sporlarımı düzenle',
+                  onAction: () => context.push('/sports-following'),
+                );
+              }
+              final u = list.first;
+              final both = {...u.teams, ...u.sports}.take(5);
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                child: Column(children: [
+                  Expanded(
+                    child: GestureDetector(
+                      onTap: () => context.push('/user/${u.id}'),
+                      child: Container(
+                        width: double.infinity,
+                        decoration: BoxDecoration(color: c.tertiaryContainer, borderRadius: BorderRadius.circular(26)),
+                        child: Center(
+                          child: SingleChildScrollView(
+                            padding: const EdgeInsets.all(22),
+                            child: Column(children: [
+                              Avatar(name: u.displayName, url: u.avatarUrl, size: 156),
+                              const SizedBox(height: 18),
+                              Text(u.displayName, textAlign: TextAlign.center, style: display(38, color: c.onTertiaryContainer, height: 1)),
                               const SizedBox(height: 4),
-                              Text(
-                                '@${user.username}',
-                                style: TextStyle(
-                                  color: Theme.of(context)
-                                      .colorScheme
-                                      .onSurfaceVariant,
-                                ),
-                              ),
-                              if (user.bio.isNotEmpty) ...[
-                                const SizedBox(height: 10),
-                                Text(user.bio),
-                              ],
-                              const SizedBox(height: 14),
-                              Wrap(
-                                spacing: 7,
-                                runSpacing: 7,
-                                children: [
-                                  ...user.teams.take(3).map(
-                                        (team) => Chip(
-                                          avatar: const Icon(
-                                            Icons.shield_outlined,
-                                            size: 16,
-                                          ),
-                                          label: Text(team),
-                                        ),
-                                      ),
-                                  ...user.sports.take(3).map(
-                                        (sport) => Chip(
-                                          avatar: const Icon(
-                                            Icons.sports,
-                                            size: 16,
-                                          ),
-                                          label: Text(sport),
-                                        ),
-                                      ),
-                                ],
-                              ),
-                            ],
+                              Text('Seninle yüzde ${u.compatibility} uyumlu', style: t.bodyLarge?.copyWith(color: c.onTertiaryContainer, fontWeight: FontWeight.w600)),
+                              if (u.bio.isNotEmpty) ...[const SizedBox(height: 14), Text(u.bio, textAlign: TextAlign.center, maxLines: 4, overflow: TextOverflow.ellipsis, style: t.bodyLarge?.copyWith(color: c.onTertiaryContainer))],
+                              if (both.isNotEmpty) ...[const SizedBox(height: 16), Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 8, children: [for (final x in both) Chip(label: Text(x))])],
+                            ]),
                           ),
                         ),
-                      ],
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                  children: [
-                    FloatingActionButton(
-                      heroTag: 'fan_match_pass',
-                      onPressed: () async {
-                        await ref
-                            .read(fanMatchRepositoryProvider)
-                            .react(user.id, false);
-
-                        ref.invalidate(fanMatchCandidatesProvider);
-                      },
-                      child: const Icon(Icons.close),
-                    ),
-                    FilledButton.icon(
-                      onPressed: () {
-                        context.push('/user/${user.id}');
-                      },
-                      icon: const Icon(Icons.person_outline),
-                      label: const Text('Profil'),
-                    ),
-                    FloatingActionButton(
-                      heroTag: 'fan_match_like',
-                      onPressed: () async {
-                        final matched = await ref
-                            .read(fanMatchRepositoryProvider)
-                            .react(user.id, true);
-
-                        ref.invalidate(fanMatchCandidatesProvider);
-                        ref.invalidate(fanMatchesProvider);
-
-                        if (!context.mounted || !matched) {
-                          return;
-                        }
-
-                        await showDialog<void>(
-                          context: context,
-                          builder: (dialogContext) {
-                            return AlertDialog(
-                              icon: const Icon(
-                                Icons.favorite,
-                                size: 48,
-                              ),
-                              title: const Text('Fan Match!'),
-                              content: Text(
-                                '${user.displayName} ile karşılıklı '
-                                'eşleştiniz.',
-                              ),
-                              actions: [
-                                TextButton(
-                                  onPressed: () {
-                                    Navigator.pop(dialogContext);
-                                  },
-                                  child: const Text('Kapat'),
-                                ),
-                                FilledButton(
-                                  onPressed: () {
-                                    Navigator.pop(dialogContext);
-                                    context.push('/user/${user.id}');
-                                  },
-                                  child: const Text('Profile Git'),
-                                ),
-                              ],
-                            );
-                          },
-                        );
-                      },
-                      child: const Icon(Icons.favorite),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          );
-        },
-      ),
+                  const SizedBox(height: 14),
+                  Row(children: [
+                    Expanded(child: OutlinedButton(onPressed: () => _answer(u, false), child: const Text('Geç'))),
+                    const SizedBox(width: 12),
+                    Expanded(flex: 2, child: FilledButton(onPressed: () => _answer(u, true), child: const FittedBox(child: Text('Tanışmak isterim')))),
+                  ]),
+                ]),
+              );
+            },
+          ),
     );
   }
 }
 
 class FanMatchesScreen extends ConsumerWidget {
   const FanMatchesScreen({super.key});
-
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final matches = ref.watch(fanMatchesProvider);
-
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Eşleşmelerim'),
-      ),
-      body: matches.when(
-        loading: () => const Center(
-          child: CircularProgressIndicator(),
-        ),
-        error: (error, _) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Text(
-              'Eşleşmeler yüklenemedi:\n$error',
-              textAlign: TextAlign.center,
+  Widget build(BuildContext context, WidgetRef ref) => Scaffold(
+        appBar: const PageHeader(title: 'Eşleşmelerim'),
+        body: ref.watch(fanMatchesProvider).when(
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (_, __) => EmptyNote(text: 'Eşleşmeler yüklenemedi.', action: 'Tekrar dene', onAction: () => ref.invalidate(fanMatchesProvider)),
+              data: (list) => list.isEmpty
+                  ? const EmptyNote(title: 'Henüz eşleşme yok', text: 'İkiniz de tanışmak isterseniz sporcu burada görünür.')
+                  : ListView(children: [
+                      for (final u in list)
+                        ListTile(
+                          leading: Avatar(name: u.displayName, url: u.avatarUrl, size: 48),
+                          title: Text(u.displayName, maxLines: 1, overflow: TextOverflow.ellipsis),
+                          subtitle: Text('@${u.username}'),
+                          trailing: OutlinedButton(style: OutlinedButton.styleFrom(minimumSize: const Size(0, 40)), onPressed: () => context.push('/messages/${u.id}'), child: const Text('Mesaj')),
+                          onTap: () => context.push('/user/${u.id}'),
+                        ),
+                    ]),
             ),
-          ),
-        ),
-        data: (items) {
-          if (items.isEmpty) {
-            return const Center(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Text(
-                  'Henüz karşılıklı Fan Match yok.',
-                  textAlign: TextAlign.center,
-                ),
-              ),
-            );
-          }
-
-          return RefreshIndicator(
-            onRefresh: () async {
-              ref.invalidate(fanMatchesProvider);
-            },
-            child: ListView.separated(
-              padding: const EdgeInsets.all(12),
-              itemCount: items.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 6),
-              itemBuilder: (context, index) {
-                final user = items[index];
-
-                return Card(
-                  child: ListTile(
-                    onTap: () => context.push('/user/${user.id}'),
-                    leading: CircleAvatar(
-                      backgroundImage: user.avatarUrl.isEmpty
-                          ? null
-                          : NetworkImage(user.avatarUrl),
-                      child: user.avatarUrl.isEmpty
-                          ? Text(
-                              user.displayName.isEmpty
-                                  ? '?'
-                                  : user.displayName[0].toUpperCase(),
-                            )
-                          : null,
-                    ),
-                    title: Text(
-                      user.displayName,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    subtitle: Text('@${user.username}'),
-                    trailing: const Icon(Icons.chevron_right),
-                  ),
-                );
-              },
-            ),
-          );
-        },
-      ),
-    );
-  }
-}
-
-class _Empty extends StatelessWidget {
-  const _Empty();
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(28),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(
-              Icons.people_alt_outlined,
-              size: 60,
-            ),
-            const SizedBox(height: 12),
-            const Text(
-              'Şimdilik yeni eşleşme yok',
-              style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.w900,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'Yeni kullanıcılar geldikçe ve ilgi alanlarını '
-              'doldurdukça burada görünecek.',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+      );
 }

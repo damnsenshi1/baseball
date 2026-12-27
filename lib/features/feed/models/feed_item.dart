@@ -43,6 +43,19 @@ class FeedItem {
   final String audioArtist;
   final bool isPinned;
   final List<String> collaboratorNames;
+  final DateTime? createdAt;
+
+  /// Tüm fotoğraflar; tek medyalı gönderide [imageUrl] ile aynıdır.
+  final List<String> mediaUrls;
+  final double? mediaRatio;
+  final String coverUrl;
+
+  /// Gönderiye eklenen maç (spor, lig, kimlik, takımlar ve o anki skor).
+  final Map<String, dynamic>? match;
+  final int repostCount;
+  final bool isReposted, isSaved;
+
+  bool get isVideo => type == FeedItemType.video;
 
   const FeedItem({
     required this.id,
@@ -76,5 +89,13 @@ class FeedItem {
     this.audioArtist = '',
     this.isPinned = false,
     this.collaboratorNames = const [],
+    this.createdAt,
+    this.mediaUrls = const [],
+    this.mediaRatio,
+    this.coverUrl = '',
+    this.match,
+    this.repostCount = 0,
+    this.isReposted = false,
+    this.isSaved = false,
   });
 }

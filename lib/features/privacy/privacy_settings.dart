@@ -1,120 +1,77 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../../core/design/tokens.dart';
-import '../../core/session/user_prefs.dart';
+import '../../core/design/bb.dart';
 import '../auth/data/account_switcher.dart';
+import '../social/data/social_repository.dart';
 
-/// Modül 12 — Sosyal gizlilik ayarları. Kullanıcıya özel saklanır.
+/// Gizlilik tercihleri sunucuda durur ve sunucu tarafından uygulanır.
 class PrivacySettings {
-  const PrivacySettings({
-    this.whoCanFollow = 'everyone', // everyone | approved
-    this.whoCanMessage = 'everyone', // everyone | following | nobody
-    this.profileVisibility = 'public', // public | followers | private
-    this.showLastSeen = true,
-    this.showOnlineStatus = true,
-    this.allowMentions = 'everyone', // everyone | following | nobody
-    this.shareLocation = false, // Modül 16: konum gizliliği
-  });
+  const PrivacySettings({this.privateAccount = false, this.messages = 'everyone', this.mentions = 'everyone', this.showOnlineStatus = true, this.loaded = false});
+  final bool privateAccount, showOnlineStatus, loaded;
 
-  final String whoCanFollow;
-  final String whoCanMessage;
-  final String profileVisibility;
-  final bool showLastSeen;
-  final bool showOnlineStatus;
-  final String allowMentions;
-  final bool shareLocation;
+  /// everyone, following, nobody
+  final String messages, mentions;
 
-  PrivacySettings copyWith({
-    String? whoCanFollow,
-    String? whoCanMessage,
-    String? profileVisibility,
-    bool? showLastSeen,
-    bool? showOnlineStatus,
-    String? allowMentions,
-    bool? shareLocation,
-  }) =>
-      PrivacySettings(
-        whoCanFollow: whoCanFollow ?? this.whoCanFollow,
-        whoCanMessage: whoCanMessage ?? this.whoCanMessage,
-        profileVisibility: profileVisibility ?? this.profileVisibility,
-        showLastSeen: showLastSeen ?? this.showLastSeen,
+  PrivacySettings copyWith({bool? privateAccount, String? messages, String? mentions, bool? showOnlineStatus}) => PrivacySettings(
+        privateAccount: privateAccount ?? this.privateAccount,
+        messages: messages ?? this.messages,
+        mentions: mentions ?? this.mentions,
         showOnlineStatus: showOnlineStatus ?? this.showOnlineStatus,
-        allowMentions: allowMentions ?? this.allowMentions,
-        shareLocation: shareLocation ?? this.shareLocation,
+        loaded: true,
       );
 }
 
 class PrivacySettingsNotifier extends StateNotifier<PrivacySettings> {
   PrivacySettingsNotifier() : super(const PrivacySettings()) {
-    _load();
+    load();
+  }
+  final _c = Supabase.instance.client;
+
+  Future<bool> load() async {
+    final uid = _c.auth.currentUser?.id;
+    if (uid == null) return false;
+    try {
+      final r = await _c.from('profiles').select('is_private,dm_policy,mention_policy,show_online').eq('id', uid).single();
+      if (mounted) state = PrivacySettings(privateAccount: r['is_private'] == true, messages: '${r['dm_policy'] ?? 'everyone'}', mentions: '${r['mention_policy'] ?? 'everyone'}', showOnlineStatus: r['show_online'] != false, loaded: true);
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
-  Future<void> _load() async {
-    final s = PrivacySettings(
-      whoCanFollow: await UserPrefs.getString('privacy_follow') ?? 'everyone',
-      whoCanMessage:
-          await UserPrefs.getString('privacy_message') ?? 'everyone',
-      profileVisibility:
-          await UserPrefs.getString('privacy_profile') ?? 'public',
-      showLastSeen: await UserPrefs.getBool('privacy_last_seen') ?? true,
-      showOnlineStatus: await UserPrefs.getBool('privacy_online') ?? true,
-      allowMentions:
-          await UserPrefs.getString('privacy_mentions') ?? 'everyone',
-      shareLocation: await UserPrefs.getBool('privacy_location') ?? false,
-    );
-    var resolved=s;
-    final uid=Supabase.instance.client.auth.currentUser?.id;
-    if(uid!=null){try{final row=await Supabase.instance.client.from('profiles').select('follow_approval_required').eq('id',uid).maybeSingle();resolved=s.copyWith(whoCanFollow:row?['follow_approval_required']==true?'approved':'everyone');}catch(_){}}
-    if (mounted) state = resolved;
-  }
-
-  Future<void> setWhoCanFollow(String v) async {
-    state = state.copyWith(whoCanFollow: v);
-    await UserPrefs.setString('privacy_follow', v);
-    final uid=Supabase.instance.client.auth.currentUser?.id;
-    if(uid!=null){await Supabase.instance.client.from('profiles').update({'follow_approval_required':v=='approved'}).eq('id',uid);}
-  }
-
-  Future<void> setWhoCanMessage(String v) async {
-    state = state.copyWith(whoCanMessage: v);
-    await UserPrefs.setString('privacy_message', v);
-  }
-
-  Future<void> setProfileVisibility(String v) async {
-    state = state.copyWith(profileVisibility: v);
-    await UserPrefs.setString('privacy_profile', v);
-  }
-
-  Future<void> setShowLastSeen(bool v) async {
-    state = state.copyWith(showLastSeen: v);
-    await UserPrefs.setBool('privacy_last_seen', v);
-  }
-
-  Future<void> setShowOnlineStatus(bool v) async {
-    state = state.copyWith(showOnlineStatus: v);
-    await UserPrefs.setBool('privacy_online', v);
-  }
-
-  Future<void> setAllowMentions(String v) async {
-    state = state.copyWith(allowMentions: v);
-    await UserPrefs.setString('privacy_mentions', v);
-  }
-
-  Future<void> setShareLocation(bool v) async {
-    state = state.copyWith(shareLocation: v);
-    await UserPrefs.setBool('privacy_location', v);
+  Future<bool> change(PrivacySettings next, Map<String, dynamic> row) async {
+    final before = state;
+    state = next;
+    try {
+      await _c.from('profiles').update(row).eq('id', _c.auth.currentUser!.id);
+      return true;
+    } catch (_) {
+      if (mounted) state = before;
+      return false;
+    }
   }
 }
 
-final privacySettingsProvider =
-    StateNotifierProvider<PrivacySettingsNotifier, PrivacySettings>((ref) {
+final privacySettingsProvider = StateNotifierProvider<PrivacySettingsNotifier, PrivacySettings>((ref) {
   ref.watch(authScopeProvider);
   return PrivacySettingsNotifier();
 });
 
-/// Gizlilik ayarları ekranı.
+final blockedPeopleProvider = FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) async {
+  ref.watch(authScopeProvider);
+  final c = Supabase.instance.client;
+  final uid = c.auth.currentUser?.id;
+  if (uid == null) return const [];
+  final rows = await c.from('blocks').select('blocked_id').eq('blocker_id', uid);
+  if (rows.isEmpty) return const [];
+  return c.from('profiles').select('id,username,display_name,avatar_url').inFilter('id', [for (final r in rows) r['blocked_id']]);
+});
+
+const _who = {'everyone': 'Herkes', 'following': 'Takip ettiklerim', 'nobody': 'Hiç kimse'};
+
 class PrivacySettingsScreen extends ConsumerWidget {
   const PrivacySettingsScreen({super.key});
 
@@ -122,124 +79,94 @@ class PrivacySettingsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(privacySettingsProvider);
     final n = ref.read(privacySettingsProvider.notifier);
+    Future<void> save(PrivacySettings next, Map<String, dynamic> row) async {
+      if (!await n.change(next, row) && context.mounted) showMessage(context, 'Kaydedilemedi. Bağlantını kontrol et.');
+    }
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('Gizlilik')),
-      body: ListView(
-        padding: const EdgeInsets.all(AppTokens.s16),
-        children: [
-          _choiceTile(
-            context,
-            title: 'Kim takip edebilir',
-            value: s.whoCanFollow,
-            options: const {
-              'everyone': 'Herkes',
-              'approved': 'Onayladıklarım',
-            },
-            onChanged: n.setWhoCanFollow,
-          ),
-          _choiceTile(
-            context,
-            title: 'Kim mesaj atabilir',
-            value: s.whoCanMessage,
-            options: const {
-              'everyone': 'Herkes',
-              'following': 'Takip ettiklerim',
-              'nobody': 'Hiç kimse',
-            },
-            onChanged: n.setWhoCanMessage,
-          ),
-          _choiceTile(
-            context,
-            title: 'Profil görünürlüğü',
-            value: s.profileVisibility,
-            options: const {
-              'public': 'Herkese açık',
-              'followers': 'Takipçilerim',
-              'private': 'Gizli',
-            },
-            onChanged: n.setProfileVisibility,
-          ),
-          _choiceTile(
-            context,
-            title: 'Bahsetme (mention) izni',
-            value: s.allowMentions,
-            options: const {
-              'everyone': 'Herkes',
-              'following': 'Takip ettiklerim',
-              'nobody': 'Hiç kimse',
-            },
-            onChanged: n.setAllowMentions,
-          ),
-          Card(
-            child: Column(
-              children: [
-                SwitchListTile(
-                  title: const Text('Son görülme'),
-                  subtitle: const Text('Son görülme zamanın gösterilsin'),
-                  value: s.showLastSeen,
-                  onChanged: n.setShowLastSeen,
-                ),
-                SwitchListTile(
-                  title: const Text('Çevrimiçi durumu'),
-                  subtitle: const Text('Çevrimiçi olduğun görünsün'),
-                  value: s.showOnlineStatus,
-                  onChanged: n.setShowOnlineStatus,
-                ),
-                SwitchListTile(
-                  title: const Text('Konum paylaşımı'),
-                  subtitle:
-                      const Text('Fan Match için yaklaşık konum kullanılır'),
-                  value: s.shareLocation,
-                  onChanged: n.setShareLocation,
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _choiceTile(
-    BuildContext context, {
-    required String title,
-    required String value,
-    required Map<String, String> options,
-    required Future<void> Function(String) onChanged,
-  }) {
-    return Card(
-      child: ListTile(
-        title: Text(title),
-        subtitle: Text(options[value] ?? value),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () => showModalBottomSheet(
-          context: context,
-          showDragHandle: true,
-          builder: (ctx) => SafeArea(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ListTile(
-                    title: Text(title,
-                        style:
-                            const TextStyle(fontWeight: FontWeight.bold))),
-                for (final e in options.entries)
-                  ListTile(
-                    title: Text(e.value),
-                    trailing: value == e.key
-                        ? const Icon(Icons.check_circle)
-                        : null,
-                    onTap: () {
-                      onChanged(e.key);
-                      Navigator.of(ctx).pop();
-                    },
-                  ),
-              ],
-            ),
-          ),
+    Future<void> pick(String title, String value, void Function(String) done) async {
+      final v = await showModalBottomSheet<String>(
+        context: context,
+        builder: (sheet) => SafeArea(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(title, style: Theme.of(sheet).textTheme.titleLarge),
+            const SizedBox(height: 8),
+            for (final e in _who.entries) ListTile(title: Text(e.value), trailing: e.key == value ? const Icon(Icons.check_rounded) : null, onTap: () => Navigator.pop(sheet, e.key)),
+            const SizedBox(height: 8),
+          ]),
         ),
-      ),
+      );
+      if (v != null && v != value) done(v);
+    }
+
+    Widget row(String title, String value, VoidCallback tap) => ListTile(
+          title: Text(title),
+          trailing: Row(mainAxisSize: MainAxisSize.min, children: [Text(value, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)), const SizedBox(width: 4), const Icon(Icons.chevron_right_rounded)]),
+          onTap: tap,
+        );
+    return Scaffold(
+      appBar: const PageHeader(title: 'Gizlilik'),
+      body: !s.loaded
+          ? EmptyNote(text: 'Gizlilik tercihlerin yükleniyor.', action: 'Yenile', onAction: n.load)
+          : ListView(children: [
+              SwitchListTile(title: const Text('Gizli hesap'), subtitle: const Text('Gönderi ve videolarını yalnızca kabul ettiğin takipçiler görür.'), value: s.privateAccount, onChanged: (v) => save(s.copyWith(privateAccount: v), {'is_private': v})),
+              const Divider(),
+              row('Kim mesaj atabilir', _who[s.messages] ?? '', () => pick('Kim mesaj atabilir', s.messages, (v) => save(s.copyWith(messages: v), {'dm_policy': v}))),
+              const Divider(),
+              row('Kim etiketleyebilir', _who[s.mentions] ?? '', () => pick('Kim etiketleyebilir', s.mentions, (v) => save(s.copyWith(mentions: v), {'mention_policy': v}))),
+              const Divider(),
+              SwitchListTile(title: const Text('Çevrimiçi görün'), subtitle: const Text('Sohbet ettiğin kişi o an sohbette olduğunu görür.'), value: s.showOnlineStatus, onChanged: (v) => save(s.copyWith(showOnlineStatus: v), {'show_online': v})),
+              const Divider(),
+              ListTile(title: const Text('Yakın arkadaşlar'), trailing: const Icon(Icons.chevron_right_rounded), onTap: () => context.push('/close-friends')),
+              const Divider(),
+              ListTile(title: const Text('Engellenenler'), trailing: const Icon(Icons.chevron_right_rounded), onTap: () => showModalBottomSheet<void>(context: context, isScrollControlled: true, builder: (_) => const _Blocked())),
+              const Divider(),
+            ]),
     );
   }
+}
+
+class _Blocked extends ConsumerWidget {
+  const _Blocked();
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.sizeOf(context).height * .6,
+          child: Column(children: [
+            Text('Engellenenler', style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 8),
+            Expanded(
+              child: ref.watch(blockedPeopleProvider).when(
+                    loading: () => const Center(child: CircularProgressIndicator()),
+                    error: (_, __) => EmptyNote(text: 'Liste yüklenemedi.', action: 'Tekrar dene', onAction: () => ref.invalidate(blockedPeopleProvider)),
+                    data: (list) => list.isEmpty
+                        ? const EmptyNote(text: 'Engellediğin kimse yok.')
+                        : ListView.builder(
+                            itemCount: list.length,
+                            itemBuilder: (_, i) {
+                              final p = list[i];
+                              final user = '${p['username'] ?? ''}', name = '${p['display_name'] ?? ''}'.isEmpty ? user : '${p['display_name']}';
+                              return ListTile(
+                                leading: Avatar(name: name, url: '${p['avatar_url'] ?? ''}', size: 44),
+                                title: Text(name),
+                                subtitle: Text('@$user'),
+                                trailing: OutlinedButton(
+                                  style: OutlinedButton.styleFrom(minimumSize: const Size(0, 40)),
+                                  onPressed: () async {
+                                    try {
+                                      await ref.read(socialRepositoryProvider).unblockUser('${p['id']}');
+                                      ref.invalidate(blockedPeopleProvider);
+                                    } catch (_) {
+                                      if (context.mounted) showMessage(context, 'Engel kaldırılamadı. Tekrar dene.');
+                                    }
+                                  },
+                                  child: const Text('Engeli kaldır'),
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+            ),
+          ]),
+        ),
+      );
 }
