@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sport_hub/core/media/upload_queue.dart';
 import 'package:sport_hub/features/live_scores/goal_celebration.dart';
 
+import 'destek/ornek_veri.dart';
 import 'destek/uygulama.dart';
 
 /// Ekranların içinde dolaşan denemeler: pencere açılır, işlem yapılır, hata çıkmaz.
@@ -75,6 +76,12 @@ void main() {
     expect(find.text('Mağaza'), findsOneWidget);
     await dokun(t, find.text('Mağaza'));
     expect(find.text('Çerçeveler'), findsOneWidget);
+  });
+  deneme('takipçi çıkarılır', '/connections/$ben/followers', (t) async {
+    await dokun(t, find.byTooltip('Takipçiyi çıkar'));
+    await resim(t, 'pencere-takipci');
+    await dokun(t, find.text('Çıkar'));
+    expect(find.text('Henüz takipçi yok.'), findsOneWidget);
   });
   deneme('gol kutlaması', '/home', yazi: 1, (t) async {
     GoalCelebration.show(t.state<NavigatorState>(find.byType(Navigator).first).overlay!, 'Chelsea gol attı: Coventry City 0–2 Chelsea, 57. dakika. Cole Palmer', sound: false);

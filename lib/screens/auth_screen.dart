@@ -16,6 +16,7 @@ import '../core/system_bars.dart';
 import '../features/auth/data/auth_repository.dart';
 import '../features/auth/helpers/auth_error_mapper.dart';
 import '../features/auth/helpers/auth_validators.dart';
+import '../features/auth/presentation/code_field.dart';
 import '../features/moderation/sanction_screen.dart';
 import '../features/profile/data/profile_repository.dart';
 
@@ -57,6 +58,10 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   StreamSubscription<AuthState>? _authSub;
   bool _waitingGoogle = false;
 
+  /// Dolu ise bu adrese gelen onay kodu bekleniyor.
+  String? _confirming;
+  bool _fresh = false;
+  final _code = TextEditingController();
   final _email = TextEditingController();
   final _password = TextEditingController();
   final _username = TextEditingController();
@@ -83,7 +88,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   void dispose() {
     _debounce?.cancel();
     _authSub?.cancel();
-    for (final c in [_email, _password, _username, _name]) {
+    for (final c in [_code, _email, _password, _username, _name]) {
       c.dispose();
     }
     super.dispose();
@@ -175,7 +180,11 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
         if (mounted) await _enter();
       }
     } catch (e) {
-      _say(AuthErrorMapper.map(e));
+      if ('$e'.toLowerCase().contains('email not confirmed') && email.contains('@')) {
+        await _askCode(email, fresh: false);
+      } else {
+        _say(AuthErrorMapper.map(e));
+      }
     } finally {
       _set(() => _busy = false);
     }
@@ -183,14 +192,53 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
 
   Future<void> _createAccount(String email, String password) async {
     final auth = ref.read(authRepositoryProvider);
-    final profiles = ref.read(profileRepositoryProvider);
     final r = await auth.signUp(email: email, password: password, username: _username.text, displayName: _name.text.trim());
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('remember_email', email);
     if (r.session == null && auth.currentSession == null) {
-      _set(() => _register = false);
-      return _say('Hesabın açıldı. $email adresine gelen onay bağlantısına bas, sonra giriş yap.', info: true);
+      // Kayıtlı adrese sunucu yeni hesap açmaz, kimlik listesi boş döner.
+      if (r.user?.identities?.isEmpty ?? false) return _say('Bu e-posta zaten kayıtlı. Giriş yapabilir ya da şifreni yenileyebilirsin.');
+      return _askCode(email, fresh: true);
     }
+    await _finishAccount();
+  }
+
+  /// Onay kodu adımı. Giriş denemesinden gelindiyse yeni kod istenir.
+  Future<void> _askCode(String email, {required bool fresh}) async {
+    _set(() {
+      _confirming = email;
+      _fresh = fresh;
+      _message = null;
+      _code.clear();
+    });
+    if (!fresh) await _resend();
+  }
+
+  Future<void> _resend() async {
+    _say(null);
+    try {
+      await ref.read(authRepositoryProvider).resendSignUp(_confirming!);
+    } catch (e) {
+      _say(AuthErrorMapper.map(e));
+    }
+  }
+
+  Future<void> _confirm() async {
+    if (_busy) return;
+    if (_code.text.length < 6) return _say('Kodun tamamını yaz.');
+    setState(() => _busy = true);
+    try {
+      await ref.read(authRepositoryProvider).confirmSignUp(_confirming!, _code.text);
+      _fresh ? await _finishAccount() : await _enter();
+    } catch (e) {
+      _say(AuthErrorMapper.map(e));
+    } finally {
+      _set(() => _busy = false);
+    }
+  }
+
+  Future<void> _finishAccount() async {
+    final profiles = ref.read(profileRepositoryProvider);
     String? url;
     if (_photo != null) {
       try {
@@ -273,14 +321,14 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
               constraints: BoxConstraints(minHeight: box.maxHeight),
               child: IntrinsicHeight(
                 child: Column(children: [
-                  _BallHeader(small: _register),
+                  _BallHeader(small: _register || _confirming != null),
                   Expanded(
                     child: Center(
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 480),
                         child: Padding(
                           padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
-                          child: AutofillGroup(
+                          child: _confirming != null ? _codeStep(c) : AutofillGroup(
                             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                               Text(_register ? 'Aramıza katıl' : _returning ? 'Tekrar hoş geldin' : 'Hoş geldin', style: display(31, color: c.onSurface)),
                               const SizedBox(height: 18),
@@ -321,17 +369,11 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                                 autofill: [_register ? AutofillHints.newPassword : AutofillHints.password],
                                 action: TextInputAction.done,
                               ),
-                              if (_message != null)
-                                Container(
-                                  margin: const EdgeInsets.only(bottom: 14),
-                                  padding: const EdgeInsets.all(14),
-                                  decoration: BoxDecoration(color: _info ? c.primaryContainer : c.errorContainer, borderRadius: BorderRadius.circular(14)),
-                                  child: Text(_message!, style: TextStyle(fontWeight: FontWeight.w600, color: _info ? c.onPrimaryContainer : c.onErrorContainer)),
-                                ),
+                              if (_message != null) _note(c),
                               if (!_register)
                                 Align(
                                   alignment: Alignment.centerRight,
-                                  child: TextButton(onPressed: () => context.push('/forgot-password'), child: const Text('Parolanı mı unuttun?')),
+                                  child: TextButton(onPressed: () => context.push('/forgot-password'), child: const Text('Şifreni mi unuttun?')),
                                 ),
                               const SizedBox(height: 4),
                               SizedBox(
@@ -366,6 +408,32 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
       ),
     );
   }
+
+  Widget _note(ColorScheme c) => Container(
+        margin: const EdgeInsets.only(bottom: 14),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(color: _info ? c.primaryContainer : c.errorContainer, borderRadius: BorderRadius.circular(14)),
+        child: Text(_message!, style: TextStyle(fontWeight: FontWeight.w600, color: _info ? c.onPrimaryContainer : c.onErrorContainer)),
+      );
+
+  Widget _codeStep(ColorScheme c) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text('E-postanı onayla', style: display(31, color: c.onSurface)),
+        const SizedBox(height: 6),
+        Text('$_confirming adresine bir kod gönderdik. Gelen kutunda yoksa istenmeyen klasörüne bak.', style: const TextStyle(fontSize: 17)),
+        const SizedBox(height: 20),
+        CodeField(controller: _code, enabled: !_busy, onResend: _resend, onSubmitted: _confirm),
+        const SizedBox(height: 8),
+        if (_message != null) _note(c),
+        SizedBox(
+          height: 54,
+          child: FilledButton(onPressed: _busy ? null : _confirm, child: _busy ? const SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2.4)) : const Text('Onayla')),
+        ),
+        const SizedBox(height: 12),
+        SizedBox(height: 54, child: OutlinedButton(onPressed: _busy ? null : () => setState(() => (_confirming = null, _message = null)), child: const Text('Geri dön'))),
+        const Spacer(),
+        const SizedBox(height: 10),
+        Center(child: TextButton(onPressed: () => showGuestSupport(context, contact: _confirming!), child: const Text('Yardım al'))),
+      ]);
 
   Widget _photoCircle(ColorScheme c) => ClipOval(
         child: _photo == null

@@ -136,12 +136,7 @@ class _AccountState extends ConsumerState<AccountScreen> {
     }
   }
 
-  Future<void> _password() => _run(() async {
-        final mail = ref.read(authRepositoryProvider).currentUser?.email;
-        if (mail == null) return;
-        await ref.read(authRepositoryProvider).resetPassword(mail);
-        if (mounted) showMessage(context, 'Şifre yenileme bağlantısı $mail adresine gönderildi.');
-      }, 'E-posta gönderilemedi. Birazdan tekrar dene.');
+  void _password() => context.push('/forgot-password', extra: ref.read(authRepositoryProvider).currentUser?.email ?? '');
 
   Future<void> _switch(SavedAccount a) => _run(() async {
         await AccountSwitcher.switchTo(a);
@@ -171,7 +166,7 @@ class _AccountState extends ConsumerState<AccountScreen> {
           if (_busy) const LinearProgressIndicator(),
           SettingRow('Profili düzenle', onTap: () => context.push('/profile-edit')),
           SettingRow('E-posta', note: Supabase.instance.client.auth.currentUser?.email ?? 'Kayıtlı e-posta yok', trailing: const SizedBox.shrink()),
-          SettingRow('Şifreyi değiştir', note: 'E-postana bir bağlantı göndeririz.', onTap: _password),
+          SettingRow('Şifreyi değiştir', note: 'E-postana bir kod göndeririz.', onTap: _password),
           const SectionTitle('Bu telefondaki diğer hesaplar'),
           for (final a in others)
             ListTile(

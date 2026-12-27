@@ -77,7 +77,7 @@ final routerProvider = Provider<GoRouter>(
       GoRoute(path:'/sanction',builder:(_,s)=>SanctionScreen(data:(s.extra as Map<String,dynamic>?)??const {})),
       GoRoute(
         path: '/forgot-password',
-        builder: (_, __) => const ForgotPasswordScreen(),
+        builder: (_, s) => ForgotPasswordScreen(email: s.extra is String ? s.extra! as String : ''),
       ),
       GoRoute(
         path: '/onboarding',
