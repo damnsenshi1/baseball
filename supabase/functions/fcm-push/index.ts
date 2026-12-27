@@ -21,12 +21,21 @@ const json = (body: unknown, status = 200) =>
 
 const requiredEnv = (name: string) => Deno.env.get(name) ?? '';
 
+// Telefonda kopyalanırken tire, boşluk ve satır sonları değişebiliyor; anahtar gövdesi aynı kalır.
+export function pem(raw: string): string {
+  const body = raw
+    .replace(/\\[nr]/g, '')
+    .replace(/(BEGIN|END)\s+(RSA\s+)?PRIVATE\s+KEY/gi, '')
+    .replace(/[^A-Za-z0-9+/=]/g, '');
+  return `-----BEGIN PRIVATE KEY-----\n${body.match(/.{1,64}/g)?.join('\n') ?? ''}\n-----END PRIVATE KEY-----`;
+}
+
 // Firebase konsolundan indirilen hizmet hesabı dosyasının tamamı tek gizli değerdir.
 function serviceAccount(): { projectId: string; email: string; key: string } | null {
   try {
     const a = JSON.parse(requiredEnv('FIREBASE_SERVICE_ACCOUNT'));
     if (!a.project_id || !a.client_email || !a.private_key) return null;
-    return { projectId: a.project_id, email: a.client_email, key: String(a.private_key).replace(/\\n/g, '\n') };
+    return { projectId: a.project_id, email: a.client_email, key: pem(String(a.private_key)) };
   } catch {
     return null;
   }
@@ -195,7 +204,8 @@ Deno.serve(async (req) => {
   try {
     accessToken = await firebaseAccessToken(account.email, account.key);
   } catch (error) {
-    return json({ error: String(error) }, 500);
+    // Anahtarın kendisi değil, yalnızca uzunluğu yazılır.
+    return json({ error: String(error), key_length: account.key.length }, 500);
   }
 
   // R16.5: webhook bozuk/kurulmamış olsa bile dakikalık match-notify worker'ı
