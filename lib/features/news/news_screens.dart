@@ -14,7 +14,7 @@ import '../v23/v23_social_repository.dart';
 import 'news_share_bus.dart';
 import 'rss_news.dart';
 
-const _sports = ['Tümü', 'Futbol', 'Basketbol', 'Voleybol', 'Formula 1', 'Tenis', 'Beyzbol', 'Dövüş sporları', 'Motor sporları', 'E-spor', 'Olimpiyatlar', 'Amerikan futbolu', 'Buz hokeyi', 'Golf', 'Bilardo', 'Diğer'];
+const newsSports = ['Tümü', 'Futbol', 'Basketbol', 'Voleybol', 'Formula 1', 'Tenis', 'Beyzbol', 'Dövüş sporları', 'Motor sporları', 'E-spor', 'Olimpiyatlar', 'Amerikan futbolu', 'Buz hokeyi', 'Golf', 'Bilardo', 'Diğer'];
 
 void _open(BuildContext context, RssNewsItem n) => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => RssNewsDetailScreen(item: n)));
 String _meta(RssNewsItem n) => n.published == null ? n.source : '${n.source}, ${shortAgo(n.published)}';
@@ -46,7 +46,7 @@ class _NewsHubState extends ConsumerState<RssNewsHubScreen> {
                       SizedBox(
                         height: 48,
                         child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 16), children: [
-                          for (final s in _sports)
+                          for (final s in newsSports)
                             if (s == 'Tümü' || has.contains(s) || s == _sport) Padding(padding: const EdgeInsets.only(right: 8), child: ChoiceChip(label: Text(s), selected: s == _sport, onSelected: (_) => setState(() => _sport = s))),
                         ]),
                       ),
@@ -55,7 +55,7 @@ class _NewsHubState extends ConsumerState<RssNewsHubScreen> {
                             ? EmptyNote(text: all.isEmpty ? 'Haber kaynaklarına ulaşılamadı.' : 'Burada yeni haber yok.', action: 'Yenile', onAction: () => ref.invalidate(rssNewsProvider))
                             : RefreshIndicator(
                                 onRefresh: () => ref.refresh(rssNewsProvider.future),
-                                child: ListView.builder(padding: const EdgeInsets.only(bottom: 28), itemCount: list.length, itemBuilder: (_, i) => i == 0 && list[i].imageUrl.isNotEmpty ? _Lead(list[i]) : NewsTile(list[i])),
+                                child: ListView.builder(padding: const EdgeInsets.only(bottom: 28), itemCount: list.length, itemBuilder: (_, i) => i == 0 && list[i].imageUrl.isNotEmpty ? NewsLead(list[i]) : NewsTile(list[i])),
                               ),
                       ),
                     ]);
@@ -66,8 +66,8 @@ class _NewsHubState extends ConsumerState<RssNewsHubScreen> {
       );
 }
 
-class _Lead extends StatelessWidget {
-  const _Lead(this.item);
+class NewsLead extends StatelessWidget {
+  const NewsLead(this.item, {super.key});
   final RssNewsItem item;
   @override
   Widget build(BuildContext context) => InkWell(

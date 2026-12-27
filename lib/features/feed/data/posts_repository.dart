@@ -25,9 +25,10 @@ class PostsRepository {
 
   /// Bir sayfa akış. [before] verilirse ondan eski gönderiler gelir.
   /// Bağlantı yoksa ilk sayfa için son kaydedilen akış gösterilir.
-  Future<List<FeedItem>> getFeed({DateTime? before, bool followingOnly = false, bool videosOnly = false}) async {
+  Future<List<FeedItem>> getFeed({DateTime? before, bool followingOnly = false, bool videosOnly = false, SportCategory sport = SportCategory.all}) async {
     final user = _client.auth.currentUser;
     if (user == null) return const [];
+    final plain = !followingOnly && !videosOnly && sport == SportCategory.all;
     try {
       final hiddenMuted = await Future.wait([
         _client.from('hidden_posts').select('post_id').eq('user_id', user.id),
@@ -41,13 +42,14 @@ class PostsRepository {
       if (muted.isNotEmpty) q = q.not('user_id', 'in', '(${muted.join(',')})');
       if (followingOnly) q = q.inFilter('user_id', [user.id, for (final e in hiddenMuted[2]) e['following_id'].toString()]);
       if (videosOnly) q = q.eq('media_type', 'video');
+      if (sport != SportCategory.all) q = q.eq('sport', sport.dbValue);
       if (before != null) q = q.lt('created_at', before.toUtc().toIso8601String());
       final rows = await q.order('created_at', ascending: false).limit(pageSize);
       final items = await _hydrate(List<Map<String, dynamic>>.from(rows));
-      if (before == null && !followingOnly && !videosOnly) unawaited(_saveFeedCache(user.id, rows));
+      if (before == null && plain) unawaited(_saveFeedCache(user.id, rows));
       return items;
     } catch (_) {
-      if (before != null || followingOnly || videosOnly) rethrow;
+      if (before != null || !plain) rethrow;
       final cached = await _readFeedCache(user.id);
       if (cached.isEmpty) rethrow;
       return cached;

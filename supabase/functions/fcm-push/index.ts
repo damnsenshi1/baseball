@@ -121,6 +121,8 @@ async function sendOne(
   }
   dataPayload.outbox_id = outbox.id;
 
+  // Gol ayrı kanaldan, tribün sesiyle gelir. Kanalı olmayan eski sürümlerde Android genel kanalı kullanır.
+  const goal = dataPayload.type === 'goal';
   let sent = 0;
   const failures: string[] = [];
   const invalidTokenIds: string[] = [];
@@ -145,10 +147,10 @@ async function sendOne(
             android: {
               priority: 'HIGH',
               notification: {
-                channel_id: 'baseball_general',
+                channel_id: goal ? 'baseball_goal' : 'baseball_general',
                 icon: 'ic_stat_baseball',
                 color: '#00264C',
-                sound: 'default',
+                sound: goal ? 'gol' : 'default',
                 ...(dataPayload.type === 'dm' ? { tag: `dm-${dataPayload.peer_id}` } : {}),
               },
             },

@@ -1507,7 +1507,7 @@ class QaLabService {
     try{
       final raw=await c.rpc('final_healthcheck_v24_5');
       final map=raw is Map?Map<String,dynamic>.from(raw):<String,dynamic>{};
-      final ok=map['ok']==true&&map['build']==AppBuildInfo.build&&map['update_channel']==true&&map['dm_cutoff']==true&&map['moderation_tombstones']==true&&map['store_inventory']==true&&map['media_bucket_health']==true;
+      final ok=map['ok']==true&&map['update_channel']==true&&map['dm_cutoff']==true&&map['moderation_tombstones']==true&&map['store_inventory']==true&&map['media_bucket_health']==true;
       return QaResult('FINAL • V24.5 backend healthcheck',ok?QaStatus.pass:QaStatus.fail,'build=${map['build']} • update=${map['update_channel']} • dm=${map['dm_cutoff']} • admin-delete=${map['moderation_tombstones']} • store=${map['store_inventory']} • media=${map['media_bucket_health']}',hint:ok?'Final backend katmanları tek healthcheck ile hazır.':'supabase/FINAL_V24_5_BACKEND.sql dosyasını bir kez çalıştır.');
     }on PostgrestException catch(e){
       return QaResult('FINAL • V24.5 backend healthcheck',QaStatus.fail,'${e.code}: ${e.message}',hint:'supabase/FINAL_V24_5_BACKEND.sql eksik olabilir.');

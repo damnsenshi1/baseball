@@ -1,4 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.57.4';
+import { countries } from './countries.ts';
 
 type FavoriteRow = { user_id: string; team: string };
 type PrefRow = {
@@ -39,7 +40,9 @@ type ParsedEvent = {
   startAt: string | null;
   clock: string;
   redCards: RedCard[];
+  goals: Goal[];
 };
+type Goal = { side: 'home' | 'away'; name: string };
 type RedCard = {
   key: string;
   side: 'home' | 'away' | 'unknown';
@@ -144,7 +147,8 @@ function sideOf(competitors: Record<string, unknown>[], side: 'home' | 'away'): 
 
 function teamName(c: Record<string, unknown>): string {
   const team = (typeof c.team === 'object' && c.team !== null ? c.team : {}) as Record<string, unknown>;
-  return String(team.displayName ?? team.shortDisplayName ?? team.name ?? '').trim();
+  const name = String(team.displayName ?? team.shortDisplayName ?? team.name ?? '').trim();
+  return countries[name] ?? name;
 }
 
 function teamId(c: Record<string, unknown>): string {
@@ -182,6 +186,24 @@ function parseRedCards(
   return out;
 }
 
+// Golü atanlar. Kendi kalesine atılan golde ad yazılmaz.
+function parseGoals(competition: Record<string, unknown>, homeId: string, awayId: string): Goal[] {
+  const out: Goal[] = [];
+  for (const d of (Array.isArray(competition.details) ? competition.details : []) as Record<string, any>[]) {
+    if (d?.scoringPlay !== true) continue;
+    const tid = String(d.team?.id ?? '');
+    if (tid !== homeId && tid !== awayId) continue;
+    out.push({ side: tid === homeId ? 'home' : 'away', name: d.ownGoal === true ? '' : String(d.athletesInvolved?.[0]?.displayName ?? '').trim() });
+  }
+  return out;
+}
+
+// "57'" → "57. dakika", "90'+3'" → "90+3. dakika". Başka biçimler yazılmaz.
+function minute(clock: string): string {
+  const m = clock.match(/^(\d{1,3})'(?:\s*\+\s*(\d{1,2})'?)?$/);
+  return m ? `, ${m[1]}${m[2] ? `+${m[2]}` : ''}. dakika` : '';
+}
+
 function parseEvent(raw: Record<string, unknown>, sport: string, league: string): ParsedEvent | null {
   const eventId = String(raw.id ?? '').trim();
   if (!eventId) return null;
@@ -214,6 +236,7 @@ function parseEvent(raw: Record<string, unknown>, sport: string, league: string)
     startAt: String(raw.date ?? '').trim() || null,
     clock,
     redCards: parseRedCards(competition, homeId, awayId),
+    goals: parseGoals(competition, homeId, awayId),
   };
 }
 
@@ -243,6 +266,13 @@ function favoriteSide(team: string, e: ParsedEvent): 'home' | 'away' | null {
   if (teamMatches(team, e.homeName)) return 'home';
   if (teamMatches(team, e.awayName)) return 'away';
   return null;
+}
+
+// Kaynak golü skordan sonra yazabiliyor; ad yalnızca sayılar tutuyorsa eklenir.
+function scorer(e: ParsedEvent, side: 'home' | 'away'): string {
+  const list = e.goals.filter((g) => g.side === side);
+  const last = list[list.length - 1];
+  return last?.name && list.length === (side === 'home' ? e.homeScore : e.awayScore) ? `. ${last.name}` : '';
 }
 
 async function fetchScoreboard(c: Competition): Promise<ParsedEvent[]> {
@@ -275,13 +305,26 @@ Deno.serve(async (req) => {
   const { data: allowed } = await supabase.rpc('check_job_secret', { p_secret: given });
   if (allowed !== true) return json({ error: 'unauthorized' }, 401);
   const startedAt = new Date();
+  // Dakikalık iş bütün ligleri, yirmi saniyelik iş yalnızca oynanan maçların liglerini tarar.
+  const payload = await req.json().catch(() => ({}));
+  let competitions = PROJECT_COMPETITIONS;
+  if (payload?.live === true) {
+    const { data: playing } = await supabase
+      .from('match_notification_state')
+      .select('sport,league')
+      .or(`phase.eq.in,and(phase.eq.pre,start_at.lte.${startedAt.toISOString()})`)
+      .gt('checked_at', new Date(Date.now() - 5 * 60_000).toISOString());
+    const now = new Set((playing ?? []).map((x) => `${x.sport}/${x.league}`));
+    competitions = PROJECT_COMPETITIONS.filter((c) => now.has(`${c.sport}/${c.league}`));
+    if (competitions.length === 0) return json({ ok: true, live: 0 });
+  }
 
-  const runInsert = await supabase
+  const runInsert = payload?.live === true ? { data: null } : await supabase
     .from('match_notification_runs')
     .insert({ started_at: startedAt.toISOString(), status: 'running' })
     .select('id')
     .maybeSingle();
-  const runId = String(runInsert.data?.id ?? '');
+  const runId = String((runInsert.data as { id?: string } | null)?.id ?? '');
 
   try {
     const [{ data: favorites, error: favError }, { data: prefs, error: prefError }] = await Promise.all([
@@ -300,7 +343,7 @@ Deno.serve(async (req) => {
     // Kimse favori takım seçmediyse spor API'lerini boşuna çağırma; yine push batch fallback'i çalıştır.
     const groups = favoriteRows.length === 0
       ? []
-      : await Promise.all(PROJECT_COMPETITIONS.map((c) => fetchScoreboard(c)));
+      : await Promise.all(competitions.map((c) => fetchScoreboard(c)));
     const events = groups.flat();
 
     const stateIds = events.map((e) => e.eventId);
@@ -384,12 +427,12 @@ Deno.serve(async (req) => {
           if (goals && event.homeScore > prev.home_score) {
             const type: NotifyType = fav.side === 'home' ? 'goal' : 'opponent_goal';
             const prefix = type === 'goal' ? `${fav.team} gol attı:` : 'Rakip gol attı:';
-            await notify(fav.user_id, event, type, `home-goal:${event.homeScore}`, `${prefix} ${scoreText(event)}${event.clock ? `, ${event.clock}` : ''}`);
+            await notify(fav.user_id, event, type, `home-goal:${event.homeScore}`, `${prefix} ${scoreText(event)}${minute(event.clock)}${scorer(event, 'home')}`);
           }
           if (goals && event.awayScore > prev.away_score) {
             const type: NotifyType = fav.side === 'away' ? 'goal' : 'opponent_goal';
             const prefix = type === 'goal' ? `${fav.team} gol attı:` : 'Rakip gol attı:';
-            await notify(fav.user_id, event, type, `away-goal:${event.awayScore}`, `${prefix} ${scoreText(event)}${event.clock ? `, ${event.clock}` : ''}`);
+            await notify(fav.user_id, event, type, `away-goal:${event.awayScore}`, `${prefix} ${scoreText(event)}${minute(event.clock)}${scorer(event, 'away')}`);
           }
 
           const prevHalf = `${prev.status_text ?? ''}`.toLowerCase();
@@ -411,7 +454,7 @@ Deno.serve(async (req) => {
               event,
               'red_card',
               `red:${card.key}`,
-              `${team} kırmızı kart gördü${card.text && card.text !== 'Kırmızı kart' ? `: ${card.text}` : ''}${card.clock ? `, ${card.clock}` : ''}`,
+              `${team} kırmızı kart gördü${card.text && card.text !== 'Kırmızı kart' ? `: ${card.text}` : ''}${minute(card.clock)}`,
             );
           }
         }
@@ -458,7 +501,7 @@ Deno.serve(async (req) => {
       await supabase.from('match_notification_runs').update({
         finished_at: new Date().toISOString(),
         status: 'ok',
-        competitions_checked: PROJECT_COMPETITIONS.length,
+        competitions_checked: competitions.length,
         events_seen: events.length,
         favorite_matches_seen: matchedEvents,
         notifications_created: notificationCount,
@@ -468,7 +511,7 @@ Deno.serve(async (req) => {
 
     return json({
       ok: true,
-      competitions: PROJECT_COMPETITIONS.length,
+      competitions: competitions.length,
       events: events.length,
       favorites: favoriteRows.length,
       matched_events: matchedEvents,

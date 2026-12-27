@@ -26,6 +26,22 @@ void main() {
     ],
   };
 
+  test('liste ve maç sayfası aynı anı gösterir', () {
+    final page = ev(live: true, detail: "53'"), list = ev(live: true, detail: "47'");
+    FreeSportsApi.remember([page]);
+    FreeSportsApi.remember([list]);
+    expect(matchClock(FreeSportsApi.latest(list)), '53. dk');
+    FreeSportsApi.remember([ev(live: true, detail: "54'")]);
+    expect(matchClock(FreeSportsApi.latest(page)), '54. dk');
+    FreeSportsApi.remember([ev(done: true, detail: 'FT')]);
+    expect(matchClock(FreeSportsApi.latest(page)), 'Bitti');
+  });
+
+  test('iptal maçın skoru yazılmaz', () {
+    expect(ev(done: true, status: 'Canceled').started, isFalse);
+    expect(matchClock(ev(done: true, status: 'Canceled')), 'İptal');
+  });
+
   test('istatistikler doğru takıma yazılır, kaynak sırası ters olsa bile', () {
     for (final teams in [
       [team('10', 'Aston Villa', 'home', villa), team('20', 'Leeds United', 'away', leeds)],

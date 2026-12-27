@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../features/auth/data/account_switcher.dart';
+import '../../features/live_scores/goal_celebration.dart';
 import '../../providers/app_settings_provider.dart';
 import '../../router/app_router.dart';
 import '../deep_links/notification_route.dart';
@@ -98,6 +99,10 @@ class _BridgeState extends ConsumerState<NotificationRuntimeBridge> with Widgets
     var text = '${n['message'] ?? ''}'.trim();
     final match = NotificationRoute.fromData(data) == '/live-scores';
     if (s.spoilerMode && match && RegExp(r'\d\s*[-–:]\s*\d').hasMatch(text)) text = 'Takımının maçında gelişme var. Skoru görmek için dokun.';
+    if (type == 'goal' && !s.spoilerMode && text.contains(' gol attı: ')) {
+      final overlay = ref.read(routerProvider).routerDelegate.navigatorKey.currentState?.overlay;
+      if (overlay != null) return GoalCelebration.show(overlay, text);
+    }
     if (text.isEmpty) text = 'Yeni bildirimin var';
     text = (text[0] == 'i' ? 'İ' : text[0].toUpperCase()) + text.substring(1);
     final name = match || type == 'app_update' ? '' : await _name(actor);

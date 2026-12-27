@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Adıyla çağrıldığı için küçültme sırasında atılmasın. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@raw/gol,@drawable/ic_stat_baseball" />

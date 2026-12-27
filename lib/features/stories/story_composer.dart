@@ -11,6 +11,7 @@ import '../../core/design/bb.dart';
 import '../../core/location/location_picker.dart';
 import '../../core/media/local_video_controller.dart';
 import '../../core/media/post_media_view.dart' show looksLikeVideoUrl;
+import '../../core/media/upload_queue.dart';
 import '../../core/media/video_prepare.dart';
 import '../../core/media/xfile_upload.dart';
 import '../../core/music/music_picker.dart';
@@ -18,7 +19,6 @@ import '../../core/music/music_service.dart';
 import '../../core/social/people_picker.dart';
 import '../live_scores/match_card.dart' show matchFromJson, pickMatch;
 import '../live_scores/match_data.dart' show clockLabel;
-import '../moderation/sanction_guard.dart';
 import 'stories_providers.dart';
 import 'story_overlay.dart';
 
@@ -42,8 +42,8 @@ class StoryComposerScreen extends ConsumerStatefulWidget {
 
 class _StoryComposerState extends ConsumerState<StoryComposerScreen> {
   final _pages = <_Page>[];
-  int _i = 0, _done = 0;
-  bool _busy = false, _finished = false;
+  int _i = 0;
+  bool _finished = false;
   StoryOverlay? _dragging;
   bool _overTrash = false;
 
@@ -158,65 +158,54 @@ class _StoryComposerState extends ConsumerState<StoryComposerScreen> {
     _put(StoryOverlay(kind: 'match', text: '${e.home} – ${e.away}', data: {'sport': m['sport'], 'league': e.league, 'id': e.id, 'home': e.home, 'away': e.away, 'score': e.live || e.completed ? '${e.homeScore} – ${e.awayScore}' : clockLabel(e.date)}));
   }
 
-  Future<void> _share({required bool close}) async {
-    if (_busy || _pages.isEmpty) return;
-    setState(() {
-      _busy = true;
-      _done = 0;
-    });
-    final repo = ref.read(storiesRepositoryProvider);
-    final uid = Supabase.instance.client.auth.currentUser?.id ?? '';
-    final total = _pages.length;
-    try {
-      while (_pages.isNotEmpty) {
-        final p = _pages.first;
+  /// Ekran hemen kapanır; her sayfa sırayla arka planda paylaşılır.
+  void _share({required bool close}) {
+    if (_pages.isEmpty || _finished) return;
+    final queue = ref.read(uploadQueueProvider.notifier), total = _pages.length;
+    for (final (i, p) in _pages.indexed) {
+      queue.add(UploadTask(total == 1 ? 'Hikâyen paylaşıldı' : 'Hikâye ${i + 1} / $total paylaşıldı', (ref, task) async {
+        final uid = Supabase.instance.client.auth.currentUser?.id ?? '';
         final ext = p.file != null && p.file!.name.contains('.') ? p.file!.name.split('.').last : (p.video ? 'mp4' : 'jpg');
-        final url = p.video ? await uploadXFileToStorage(file: (await prepareVideo(p.file!)).file, bucket: 'post-media', folder: '$uid/stories', extension: 'mp4', maxBytes: maxVideoBytes).timeout(const Duration(minutes: 5)) : '';
-        String first(String k) => p.overlays.where((o) => o.kind == k).firstOrNull?.text ?? '';
-        await repo.create(
-          text: [for (final o in p.overlays) if (o.kind == 'text' || o.kind == 'mention') o.text].join('\n').ifBlank(p.overlays.isEmpty ? '' : p.overlays.first.text),
-          imageUrl: url,
-          imageBytes: p.bytes,
-          imageExtension: ext,
-          closeFriendsOnly: close,
-          mediaType: p.video ? 'video' : (p.bytes == null ? 'text' : 'image'),
-          locationLabel: first('location'),
-          matchTag: first('match'),
-          musicLabel: p.music?.title ?? '',
-          audioUrl: p.music?.audioUrl ?? '',
-          audioTitle: p.music?.title ?? '',
-          editorOverlays: [if (p.file == null) {'kind': 'background', 'color': p.background}, for (final o in p.overlays) o.toJson()],
-          mediaScale: p.scale,
-          mediaX: p.x,
-          mediaY: p.y,
-        );
-        // Paylaşılan sayfa listeden düşer; yarıda kalırsa tekrar gönderilmez.
-        if (_pages.length > 1 && mounted) {
-          setState(() {
-            _pages.removeAt(0);
-            _i = 0;
-            _done++;
-          });
+        var url = '';
+        if (p.video) {
+          task.step('Video hazırlanıyor', 0);
+          final v = await prepareVideo(p.file!, onProgress: (x) => task.step('Video hazırlanıyor', x));
+          task.showCover(v.cover);
+          task.check();
+          task.step('Hikâye yükleniyor');
+          url = await uploadXFileToStorage(file: v.file, bucket: 'post-media', folder: '$uid/stories', extension: 'mp4', maxBytes: maxVideoBytes).timeout(const Duration(minutes: 8));
+          task.uploaded.add(url);
         } else {
-          break;
+          if (p.bytes != null) task.showCover(p.bytes);
+          task.step('Hikâye yükleniyor');
         }
-      }
-      ref.invalidate(storiesProvider);
-      if (!mounted) return;
-      setState(() => _finished = true);
-      final m = ScaffoldMessenger.of(context);
-      context.canPop() ? context.pop() : context.go('/home');
-      m.showSnackBar(SnackBar(content: Text(total == 1 ? 'Hikâyen paylaşıldı.' : '$total hikâye paylaşıldı.')));
-    } catch (e) {
-      ref.invalidate(storiesProvider);
-      if (mounted) showMessage(context, e is VideoTooLarge ? '$e' : e is SanctionWriteException ? e.message : 'Paylaşılamadı. Bağlantını kontrol edip tekrar dene.');
-    } finally {
-      if (mounted) setState(() => _busy = false);
+        task.check();
+        String first(String k) => p.overlays.where((o) => o.kind == k).firstOrNull?.text ?? '';
+        await ref.read(storiesRepositoryProvider).create(
+              text: [for (final o in p.overlays) if (o.kind == 'text' || o.kind == 'mention') o.text].join('\n').ifBlank(p.overlays.isEmpty ? '' : p.overlays.first.text),
+              imageUrl: url,
+              imageBytes: p.bytes,
+              imageExtension: ext,
+              closeFriendsOnly: close,
+              mediaType: p.video ? 'video' : (p.bytes == null ? 'text' : 'image'),
+              locationLabel: first('location'),
+              matchTag: first('match'),
+              musicLabel: p.music?.title ?? '',
+              audioUrl: p.music?.audioUrl ?? '',
+              audioTitle: p.music?.title ?? '',
+              editorOverlays: [if (p.file == null) {'kind': 'background', 'color': p.background}, for (final o in p.overlays) o.toJson()],
+              mediaScale: p.scale,
+              mediaX: p.x,
+              mediaY: p.y,
+            );
+        ref.invalidate(storiesProvider);
+      }));
     }
+    setState(() => _finished = true);
+    context.canPop() ? context.pop() : context.go('/home');
   }
 
   Future<void> _exit() async {
-    if (_busy) return;
     if (_pages.isNotEmpty) {
       final yes = await showDialog<bool>(
         context: context,
@@ -237,7 +226,7 @@ class _StoryComposerState extends ConsumerState<StoryComposerScreen> {
 
   @override
   Widget build(BuildContext context) => PopScope(
-        canPop: _finished || (_pages.isEmpty && !_busy),
+        canPop: _finished || _pages.isEmpty,
         onPopInvokedWithResult: (did, _) {
           if (!did) _exit();
         },
@@ -348,17 +337,6 @@ class _StoryComposerState extends ConsumerState<StoryComposerScreen> {
                       alignment: const Alignment(0, .93),
                       child: IgnorePointer(child: CircleAvatar(radius: _overTrash ? 30 : 24, backgroundColor: _overTrash ? Palet.red : Colors.black54, child: const Icon(Icons.delete_outline_rounded, color: Colors.white))),
                     ),
-                  if (_busy)
-                    ColoredBox(
-                      color: Colors.black54,
-                      child: Center(
-                        child: Column(mainAxisSize: MainAxisSize.min, children: [
-                          const CircularProgressIndicator(color: Colors.white),
-                          const SizedBox(height: 14),
-                          Text(_pages.length + _done > 1 ? '${_done + 1} / ${_pages.length + _done} yükleniyor' : 'Yükleniyor', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 16)),
-                        ]),
-                      ),
-                    ),
                 ]);
               }),
             ),
@@ -404,7 +382,7 @@ class _StoryComposerState extends ConsumerState<StoryComposerScreen> {
         ])
           Expanded(
             child: InkWell(
-              onTap: _busy ? null : tap,
+              onTap: tap,
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 2),
                 child: Column(children: [Icon(icon, color: Palet.nightText, size: 25), const SizedBox(height: 3), FittedBox(child: Text(label, style: const TextStyle(color: Palet.nightText, fontSize: 14, fontWeight: FontWeight.w600)))]),
@@ -415,9 +393,9 @@ class _StoryComposerState extends ConsumerState<StoryComposerScreen> {
       Padding(
         padding: const EdgeInsets.fromLTRB(12, 2, 12, 10),
         child: Row(children: [
-          Expanded(child: OutlinedButton(style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8)), onPressed: _busy ? null : () => _share(close: true), child: const FittedBox(child: Text('Yakın arkadaşlar')))),
+          Expanded(child: OutlinedButton(style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8)), onPressed: () => _share(close: true), child: const FittedBox(child: Text('Yakın arkadaşlar')))),
           const SizedBox(width: 10),
-          Expanded(child: FilledButton(style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8)), onPressed: _busy ? null : () => _share(close: false), child: const FittedBox(child: Text('Hikâyene ekle')))),
+          Expanded(child: FilledButton(style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8)), onPressed: () => _share(close: false), child: const FittedBox(child: Text('Hikâyene ekle')))),
         ]),
       ),
     ]);

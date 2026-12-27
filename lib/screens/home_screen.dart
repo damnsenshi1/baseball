@@ -8,11 +8,15 @@ import 'package:go_router/go_router.dart';
 import '../core/adaptive/adaptive_scaffold.dart';
 import '../core/branding/baseball_wordmark.dart';
 import '../core/design/bb.dart';
+import '../core/media/upload_queue.dart';
 import '../core/system_bars.dart';
 import '../features/feed/models/feed_item.dart';
 import '../features/feed/providers/feed_providers.dart';
 import '../features/feed/widgets/feed_item_card.dart';
 import '../features/live_scores/live_scores_screen.dart';
+import '../features/news/news_screens.dart';
+import '../features/news/rss_news.dart';
+import '../features/shared/models/sport_category.dart';
 import '../features/live_scores/match_card.dart';
 import '../features/profile/profile_dashboard.dart';
 import '../features/reels/reels_screen.dart';
@@ -21,7 +25,8 @@ import '../features/social/data/social_repository.dart';
 import '../features/stories/stories_providers.dart';
 import '../features/stories/story_widgets.dart';
 import '../providers/app_settings_provider.dart';
-import '../services/free_sports_api.dart' show EspnEvent;
+import '../services/free_sports_api.dart' show EspnEvent, FreeSportsApi;
+import 'global_search_screen.dart';
 
 /// 0 ana sayfa, 1 canlı, 2 video, 3 profil.
 final homeTabProvider = StateProvider<int>((ref) => 0);
@@ -69,7 +74,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               ),
             ),
           ),
-          bottomNavigationBar: AppBottomBar(
+          bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [const UploadStrip(), AppBottomBar(
             index: index,
             dark: video,
             onTap: (i) {
@@ -80,7 +85,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               }
             },
             onCreate: () => context.push(video ? '/reels/create' : '/create'),
-          ),
+          )]),
         ),
       ),
     );
@@ -101,12 +106,13 @@ class _FeedPageState extends ConsumerState<FeedPage> {
   void initState() {
     super.initState();
     _scroll.addListener(() {
-      if (_scroll.position.extentAfter < 1600) ref.read(_provider.notifier).loadMore();
+      if (ref.read(selectedFeedTabProvider) != FeedTab.news && _scroll.position.extentAfter < 1600) ref.read(_provider.notifier).loadMore();
     });
-    _live = Timer.periodic(const Duration(seconds: 45), (t) {
+    _live = Timer.periodic(const Duration(seconds: 10), (t) {
       if (!mounted || !TickerMode.of(context) || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
-      if (ref.read(appSettingsProvider).dataSaver && t.tick % 4 != 0) return;
-      ref.invalidate(footballDayProvider(0));
+      final saver = ref.read(appSettingsProvider).dataSaver;
+      if (!saver || t.tick % 3 == 0) FreeSportsApi.refreshLive();
+      if (t.tick % (saver ? 18 : 6) == 0) ref.invalidate(footballDayProvider(0));
     });
   }
 
@@ -117,7 +123,9 @@ class _FeedPageState extends ConsumerState<FeedPage> {
     super.dispose();
   }
 
-  AsyncNotifierProvider<FeedNotifier, List<FeedItem>> get _provider => ref.read(selectedFeedTabProvider) == FeedTab.following ? followingFeedProvider : feedItemsProvider;
+  AsyncNotifierProvider<FeedNotifier, List<FeedItem>> get _provider => _of(ref.read(selectedFeedTabProvider), ref.read(selectedSportProvider));
+  static AsyncNotifierProvider<FeedNotifier, List<FeedItem>> _of(FeedTab tab, SportCategory sport) =>
+      tab == FeedTab.following ? followingFeedProvider : sport == SportCategory.all ? feedItemsProvider : sportFeedProvider;
 
   void toTop() {
     if (!_scroll.hasClients) return;
@@ -131,9 +139,10 @@ class _FeedPageState extends ConsumerState<FeedPage> {
   Future<void> _refresh() async {
     ref.invalidate(storiesProvider);
     ref.invalidate(footballDayProvider(0));
-    ref.invalidate(_provider);
+    final news = ref.read(selectedFeedTabProvider) == FeedTab.news;
+    news ? ref.invalidate(rssNewsProvider) : ref.invalidate(_provider);
     try {
-      await ref.read(_provider.future);
+      await (news ? ref.read(rssNewsProvider.future) : ref.read(_provider.future));
     } catch (_) {
       if (mounted) showMessage(context, 'Akış yenilenemedi. Bağlantını kontrol et.');
     }
@@ -142,7 +151,8 @@ class _FeedPageState extends ConsumerState<FeedPage> {
   @override
   Widget build(BuildContext context) {
     final tab = ref.watch(selectedFeedTabProvider);
-    final provider = tab == FeedTab.following ? followingFeedProvider : feedItemsProvider;
+    final sport = ref.watch(selectedSportProvider);
+    final provider = _of(tab, sport);
     final feed = ref.watch(provider);
     final c = Theme.of(context).colorScheme;
     return SafeArea(
@@ -170,13 +180,14 @@ class _FeedPageState extends ConsumerState<FeedPage> {
               ],
             ),
             const SliverToBoxAdapter(child: StoryBar()),
-            const SliverToBoxAdapter(child: _LivePill()),
+            const SliverToBoxAdapter(child: _Places()),
+            const SliverToBoxAdapter(child: _TodayMatches()),
             SliverPersistentHeader(
               pinned: true,
               delegate: _Tabs(
                 color: c.surface,
                 child: Row(children: [
-                  for (final (t, label) in const [(FeedTab.forYou, 'Sana özel'), (FeedTab.following, 'Takip')])
+                  for (final (t, label) in const [(FeedTab.forYou, 'Sana özel'), (FeedTab.following, 'Takip'), (FeedTab.news, 'Gündem')])
                     Expanded(
                       child: Semantics(
                         selected: t == tab,
@@ -198,7 +209,8 @@ class _FeedPageState extends ConsumerState<FeedPage> {
                 ]),
               ),
             ),
-            ...feed.when(
+            if (tab == FeedTab.forYou) const SliverToBoxAdapter(child: _SportChips()),
+            if (tab == FeedTab.news) const _News() else ...feed.when(
               skipLoadingOnRefresh: true,
               skipError: feed.hasValue,
               loading: () => [SliverList.list(children: const [PostSkeleton(), PostSkeleton()])],
@@ -209,7 +221,9 @@ class _FeedPageState extends ConsumerState<FeedPage> {
                         hasScrollBody: false,
                         child: tab == FeedTab.following
                             ? EmptyNote(title: 'Takip ettiklerin burada', text: 'Sporcuları takip et, gönderileri buraya düşsün.', action: 'Sporcu bul', onAction: () => context.push('/people'))
-                            : EmptyNote(title: 'İlk paylaşımı sen yap', text: 'Antrenmanını, maçını ya da bir fotoğrafını paylaş.', action: 'Gönderi paylaş', onAction: () => context.push('/create')),
+                            : sport != SportCategory.all
+                                ? EmptyNote(text: '${sport.title} için henüz gönderi yok.', action: 'İlkini paylaş', onAction: () => context.push('/create'))
+                                : EmptyNote(title: 'İlk paylaşımı sen yap', text: 'Antrenmanını, maçını ya da bir fotoğrafını paylaş.', action: 'Gönderi paylaş', onAction: () => context.push('/create')),
                       ),
                     ]
                   : [
@@ -261,26 +275,117 @@ class _Badged extends StatelessWidget {
       );
 }
 
-/// Şu an oynanan ya da bugünün sıradaki maçı.
-class _LivePill extends ConsumerWidget {
-  const _LivePill();
+/// Yana kayan düğme şeridi; yazı büyüyünce yüksekliği de büyür.
+Widget _strip(BuildContext context, List<Widget> children, {double height = 48}) => SizedBox(
+      height: MediaQuery.textScalerOf(context).scale(height).clamp(height, height * 1.3),
+      child: ListView.separated(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 16), itemCount: children.length, separatorBuilder: (_, __) => const SizedBox(width: 8), itemBuilder: (_, i) => Center(child: children[i])),
+    );
+
+/// Uygulamanın bölümlerine kısayollar.
+class _Places extends StatelessWidget {
+  const _Places();
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: _strip(context, [
+        ActionChip(
+          avatar: Icon(Icons.explore_outlined, size: 20, color: c.onPrimary),
+          label: Text('Keşfet', style: TextStyle(color: c.onPrimary)),
+          backgroundColor: c.primary,
+          onPressed: () => context.push('/search'),
+        ),
+        for (final p in appPlaces) ActionChip(avatar: Icon(p.$2, size: 20, color: c.primary), label: Text(p.$1), onPressed: () => context.push(p.$3)),
+      ]),
+    );
+  }
+}
+
+/// Bugünün maçları: önce oynananlar, sonra sıradakiler, en son bitenler.
+class _TodayMatches extends ConsumerWidget {
+  const _TodayMatches();
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final events = ref.watch(footballDayProvider(0)).valueOrNull ?? const <EspnEvent>[];
-    final open = [for (final e in events) if (!e.completed) e];
-    if (open.isEmpty) return const SizedBox(height: 4);
-    open.sort((a, b) {
-      if (a.live != b.live) return a.live ? -1 : 1;
-      int friendly(EspnEvent e) => e.league.contains('friendly') ? 1 : 0;
-      final f = friendly(a) - friendly(b);
-      return f != 0 ? f : (a.date ?? DateTime(2100)).compareTo(b.date ?? DateTime(2100));
+    final events = [...?ref.watch(footballDayProvider(0)).valueOrNull];
+    if (events.isEmpty) return const SizedBox(height: 4);
+    int rank(EspnEvent e) => (e.live ? 0 : e.completed ? 4 : 2) + (e.league.contains('friendly') ? 1 : 0);
+    events.sort((a, b) {
+      final r = rank(a) - rank(b);
+      return r != 0 ? r : (a.date ?? DateTime(2100)).compareTo(b.date ?? DateTime(2100));
     });
-    final e = open.first;
     final spoiler = ref.watch(appSettingsProvider.select((s) => s.spoilerMode));
+    final width = (MediaQuery.sizeOf(context).width - 32).clamp(0.0, 420.0);
+    final many = events.length > 1;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
-      child: ScorePill(event: e, compact: true, hidden: spoiler && e.live, onTap: () => context.push(matchLocation(e, 'soccer'), extra: e)),
+      padding: const EdgeInsets.only(bottom: 8),
+      child: _strip(context, height: 54, [
+        for (final e in events.take(10))
+          SizedBox(width: many ? width * .93 : width, child: ScorePill(event: e, compact: true, hidden: spoiler && (e.live || e.completed), onTap: () => context.push(matchLocation(e, 'soccer'), extra: e))),
+        if (many) ActionChip(label: const Text('Bütün maçlar'), onPressed: () => ref.read(homeTabProvider.notifier).state = 1),
+      ]),
     );
+  }
+}
+
+/// Akışı spor dalına göre süzer.
+class _SportChips extends ConsumerWidget {
+  const _SportChips();
+  static const _main = [
+    SportCategory.all, SportCategory.futbol, SportCategory.basketbol, SportCategory.voleybol, SportCategory.baseball, SportCategory.tenis, SportCategory.fitness, SportCategory.atletizm,
+    SportCategory.yuzme, SportCategory.bisiklet, SportCategory.dovusSporlari, SportCategory.ufc, SportCategory.kickboks, SportCategory.f1, SportCategory.motorSporlari, SportCategory.esports, //
+  ];
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final now = ref.watch(selectedSportProvider);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: _strip(context, [for (final s in _main) ChoiceChip(label: Text(s.title), selected: s == now, onSelected: (_) => ref.read(selectedSportProvider.notifier).state = s)]),
+    );
+  }
+}
+
+/// Gündem sekmesi: konuşulan etiketler ve spor haberleri.
+class _News extends ConsumerStatefulWidget {
+  const _News();
+  @override
+  ConsumerState<_News> createState() => _NewsState();
+}
+
+class _NewsState extends ConsumerState<_News> {
+  String _sport = newsSports.first;
+
+  @override
+  Widget build(BuildContext context) {
+    final tags = ref.watch(popularTagsProvider).valueOrNull ?? const <String>[];
+    return ref.watch(rssNewsProvider).when(
+          skipLoadingOnRefresh: true,
+          loading: () => SliverList.list(children: const [PostSkeleton(), PostSkeleton()]),
+          error: (_, __) => SliverFillRemaining(hasScrollBody: false, child: EmptyNote(text: 'Haberler yüklenemedi.', action: 'Tekrar dene', onAction: () => ref.invalidate(rssNewsProvider))),
+          data: (all) {
+            final has = {for (final n in all) n.category};
+            final list = [for (final n in all) if (_sport == newsSports.first || n.category == _sport) n];
+            return SliverMainAxisGroup(slivers: [
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: _strip(context, [
+                    for (final s in newsSports)
+                      if (s == newsSports.first || has.contains(s)) ChoiceChip(label: Text(s), selected: s == _sport, onSelected: (_) => setState(() => _sport = s)),
+                  ]),
+                ),
+              ),
+              if (tags.isNotEmpty) SliverToBoxAdapter(child: _strip(context, [for (final t in tags) ActionChip(label: Text('#$t'), onPressed: () => context.push('/topic/${Uri.encodeComponent(t)}'))])),
+              if (list.isEmpty)
+                SliverFillRemaining(hasScrollBody: false, child: EmptyNote(text: 'Haber kaynaklarına ulaşılamadı.', action: 'Yenile', onAction: () => ref.invalidate(rssNewsProvider)))
+              else
+                SliverPadding(
+                  padding: const EdgeInsets.only(bottom: 28),
+                  sliver: SliverList.builder(itemCount: list.length, itemBuilder: (_, i) => i == 0 && list[i].imageUrl.isNotEmpty ? NewsLead(list[i]) : NewsTile(list[i])),
+                ),
+            ]);
+          },
+        );
   }
 }
 

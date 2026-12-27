@@ -59,6 +59,7 @@ class SettingsScreen extends ConsumerWidget {
         SettingRow('Sporlarım ve takımlarım', value: '${follows + me.favoriteTeams.length}', onTap: () => go('/sports-following')),
         SettingRow('Telefon izinleri', onTap: () => go('/settings/permissions')),
         SettingRow('Yardım ve destek', onTap: () => go('/support-center')),
+        const _Version(),
         if (ref.watch(moderationAccessProvider).valueOrNull == true) SettingRow('Yönetim', onTap: () => go('/moderation')),
         SwitchListTile(title: const Text('Maç skorlarını gizle'), subtitle: const Text('Skorlar, sen dokunana kadar kapalı kalır.'), value: s.spoilerMode, onChanged: n.setSpoilerMode),
         const Divider(indent: 16, endIndent: 16),
@@ -75,8 +76,6 @@ class SettingsScreen extends ConsumerWidget {
         SettingRow('Paylaşım istatistiklerin', onTap: () => go('/creator-insights')),
         const SizedBox(height: 18),
         SettingRow('Çıkış yap', danger: true, onTap: () => _signOut(context, ref)),
-        const SizedBox(height: 14),
-        const _Version(),
       ]),
     );
   }
@@ -96,16 +95,22 @@ class _Version extends ConsumerWidget {
   const _Version();
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final release = ref.watch(latestAppReleaseProvider).valueOrNull;
+    final latest = ref.watch(latestAppReleaseProvider);
+    final release = latest.valueOrNull;
     if (release?.isNewer == true) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: FilledButton(onPressed: () => startAppUpdate(context, ref, release), child: Text('BASEBALL ${release!.version} sürümüne güncelle')),
-      );
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        const SettingRow('Sürüm ve güncelleme', value: AppBuildInfo.version, trailing: SizedBox.shrink()),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: FilledButton(onPressed: () => startAppUpdate(context, ref, release), child: Text('BASEBALL ${release!.version} sürümüne güncelle')),
+        ),
+      ]);
     }
-    return TextButton(
-      onPressed: () => ref.invalidate(latestAppReleaseProvider),
-      child: Text('BASEBALL ${AppBuildInfo.version}, güncel', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant, fontWeight: FontWeight.w500)),
+    return SettingRow(
+      'Sürüm ve güncelleme',
+      value: AppBuildInfo.version,
+      note: latest.isLoading ? 'Bakılıyor…' : latest.hasError ? 'Bakılamadı. Yeniden denemek için dokun.' : 'En yeni sürümdesin. Yeniden bakmak için dokun.',
+      onTap: () => ref.invalidate(latestAppReleaseProvider),
     );
   }
 }

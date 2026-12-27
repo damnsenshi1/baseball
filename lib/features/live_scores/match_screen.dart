@@ -33,7 +33,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
   @override
   void initState() {
     super.initState();
-    _timer = Timer.periodic(const Duration(seconds: 25), (_) {
+    _timer = Timer.periodic(const Duration(seconds: 10), (_) {
       if (!mounted || _event.completed || !TickerMode.of(context)) return;
       final d = _event.date;
       if (_event.live || (d != null && DateTime.now().toUtc().isAfter(d.toUtc().subtract(const Duration(minutes: 5))))) ref.invalidate(matchSummaryProvider(_key));
@@ -50,7 +50,7 @@ class _MatchScreenState extends ConsumerState<MatchScreen> {
   Widget build(BuildContext context) {
     final async = ref.watch(matchSummaryProvider(_key));
     final data = async.valueOrNull ?? const <String, dynamic>{};
-    final e = _event = refreshEvent(data, _event);
+    final e = _event = FreeSportsApi.latest(refreshEvent(data, _event));
     final spoiler = ref.watch(appSettingsProvider.select((s) => s.spoilerMode)) && !_reveal && (e.live || e.completed);
     final stats = parseStats(data, e, sport: widget.sport);
     final moments = parseMoments(data, e);
@@ -115,7 +115,7 @@ class _Header extends StatelessWidget {
     final c = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final bg = dark ? Palet.nightCard : Palet.cream, fg = dark ? Palet.nightText : Palet.navy;
-    final started = e.live || e.completed;
+    final started = e.started;
     final round = trRound(e.round);
     final title = [e.competition, round].where((x) => x.isNotEmpty).join(', ');
 
@@ -163,7 +163,7 @@ class _Header extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
                     decoration: BoxDecoration(color: e.live ? Palet.red : fg.withValues(alpha: .1), borderRadius: BorderRadius.circular(8)),
-                    child: Text(started ? matchClock(e, long: true) : dayLabel(e.date), textAlign: TextAlign.center, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: e.live ? Colors.white : fg)),
+                    child: Text(started || e.off ? matchClock(e, long: true) : dayLabel(e.date), textAlign: TextAlign.center, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: e.live ? Colors.white : fg)),
                   ),
                 ]),
               ),

@@ -50,9 +50,12 @@ class ScorePill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final e = event;
+    return ValueListenableBuilder(valueListenable: FreeSportsApi.latestChanged, builder: (context, _, __) => _pill(context, FreeSportsApi.latest(event)));
+  }
+
+  Widget _pill(BuildContext context, EspnEvent e) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final started = e.live || e.completed;
+    final started = e.started;
     final score = hidden ? '– : –' : started ? '${e.homeScore.isEmpty ? '0' : e.homeScore} – ${e.awayScore.isEmpty ? '0' : e.awayScore}' : clockLabel(e.date);
     final name = TextStyle(fontSize: compact ? 15 : 16, fontWeight: FontWeight.w600, color: Palet.cream, height: 1.15);
     return Semantics(
@@ -74,11 +77,11 @@ class ScorePill extends StatelessWidget {
                 padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 10),
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
                   Text(score, maxLines: 1, style: display(compact ? 24 : 32, color: Palet.cream, height: 1)),
-                  if (!compact) Padding(padding: const EdgeInsets.only(top: 3), child: Text(started ? matchClock(e) : dayLabel(e.date), style: const TextStyle(fontSize: 13, color: Palet.nightMuted, fontWeight: FontWeight.w600))),
+                  if (!compact) Padding(padding: const EdgeInsets.only(top: 3), child: Text(started || e.off ? matchClock(e) : dayLabel(e.date), style: const TextStyle(fontSize: 13, color: Palet.nightMuted, fontWeight: FontWeight.w600))),
                 ]),
               ),
               Expanded(child: Text(e.away, maxLines: compact ? 1 : 2, overflow: TextOverflow.ellipsis, textAlign: compact ? TextAlign.start : TextAlign.end, style: name)),
-              if (compact) ...[const SizedBox(width: 8), Text(started ? matchClock(e) : 'Bugün', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Palet.cream))],
+              if (compact) ...[const SizedBox(width: 8), Text(started || e.off ? matchClock(e) : 'Bugün', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Palet.cream))],
               if (onRemove != null) IconButton(tooltip: 'Maçı kaldır', onPressed: onRemove, icon: const Icon(Icons.close_rounded, color: Palet.cream)),
             ]),
           ),

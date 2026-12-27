@@ -8,6 +8,7 @@ import 'package:video_player/video_player.dart';
 import '../../core/design/bb.dart';
 import '../../core/location/location_picker.dart';
 import '../../core/media/local_video_controller.dart';
+import '../../core/media/upload_queue.dart';
 import '../../core/media/video_prepare.dart';
 import '../../core/media/xfile_upload.dart';
 import '../../core/music/music_picker.dart';
@@ -21,7 +22,6 @@ import '../feed/providers/feed_providers.dart';
 import '../feed/widgets/post_actions.dart' show visibilityLabels;
 import '../gamification/gamification_providers.dart';
 import '../live_scores/match_data.dart' show fullDate;
-import '../moderation/sanction_guard.dart';
 import '../shared/models/sport_category.dart';
 import '../social/data/social_repository.dart';
 import '../v23/v23_social_repository.dart';
@@ -69,7 +69,8 @@ class _ReelComposerState extends ConsumerState<ReelComposerScreen> {
   void dispose() {
     _text.dispose();
     _video?.dispose();
-    cancelVideoPrepare();
+    // Paylaşım arka planda sürer; yalnızca yarıda kalan taslak durdurulur.
+    if (_busy) cancelVideoPrepare();
     super.dispose();
   }
 
@@ -110,14 +111,18 @@ class _ReelComposerState extends ConsumerState<ReelComposerScreen> {
     }
   }
 
-  Future<({String url, String cover, double? ratio})> _upload() async {
-    if (_file == null) return (url: _draftUrl, cover: '', ratio: _video?.value.aspectRatio);
-    _step('Video hazırlanıyor', 0);
-    final v = await prepareVideo(_file!, onProgress: (p) => _step('Video hazırlanıyor', p));
-    _step('Video yükleniyor');
+  /// Videoyu hazırlayıp yükler. Ekran kapansa da sürebilsin diye ekrana bağlı değildir.
+  static Future<({String url, String cover, double? ratio})> _upload(XFile file, double? ratio, void Function(String, [double?]) step, {UploadTask? task}) async {
+    step('Video hazırlanıyor', 0);
+    final v = await prepareVideo(file, onProgress: (p) => step('Video hazırlanıyor', p));
+    task?.showCover(v.cover);
+    task?.check();
+    step('Video yükleniyor');
     final uid = Supabase.instance.client.auth.currentUser?.id ?? '';
     final ext = v.file.name.contains('.') ? v.file.name.split('.').last.toLowerCase() : 'mp4';
-    final url = await uploadXFileToStorage(file: v.file, bucket: 'post-media', folder: uid, extension: ext, maxBytes: maxVideoBytes).timeout(const Duration(minutes: 5));
+    final url = await uploadXFileToStorage(file: v.file, bucket: 'post-media', folder: uid, extension: ext, maxBytes: maxVideoBytes).timeout(const Duration(minutes: 8));
+    task?.uploaded.add(url);
+    task?.check();
     var cover = '';
     if (v.cover != null) {
       final path = '$uid/kapak-${DateTime.now().microsecondsSinceEpoch}.jpg';
@@ -125,64 +130,60 @@ class _ReelComposerState extends ConsumerState<ReelComposerScreen> {
       try {
         await bucket.uploadBinary(path, v.cover!, fileOptions: const FileOptions(contentType: 'image/jpeg'));
         cover = bucket.getPublicUrl(path);
+        task?.uploaded.add(cover);
       } catch (_) {
         // Kapaksız da paylaşılır.
       }
     }
-    return (url: url, cover: cover, ratio: v.ratio ?? _video?.value.aspectRatio);
+    return (url: url, cover: cover, ratio: v.ratio ?? ratio);
   }
 
-  Future<void> _submit() async {
+  /// Ekran hemen kapanır, video arka planda hazırlanıp paylaşılır.
+  void _submit() {
     if (!_hasVideo || _busy) return;
     FocusScope.of(context).unfocus();
-    _video?.pause();
-    setState(() => _busy = true);
-    final later = _when != null && _when!.isAfter(DateTime.now());
-    try {
-      final m = await _upload();
-      _step('Paylaşılıyor');
+    final later = _when != null && _when!.isAfter(DateTime.now()) ? _when : null;
+    final file = _file, draftUrl = _draftUrl, ratio = _video?.value.aspectRatio, text = _text.text.trim(), sport = _sport, visibility = _visibility, comments = _comments, place = _place, music = _music;
+    final partners = [for (final p in _partners) '${p['id']}'], draft = '${widget.initialDraft?['id'] ?? ''}';
+    ref.read(uploadQueueProvider.notifier).add(UploadTask(later == null ? 'Videon paylaşıldı' : 'Videon ${fullDate(later.toUtc())} için zamanlandı', (ref, task) async {
+      final m = file == null ? (url: draftUrl, cover: '', ratio: ratio) : await _upload(file, ratio, task.step, task: task);
+      task.check();
+      task.step('Paylaşılıyor');
       await ref.read(postsRepositoryProvider).createPost(
-            content: _text.text.trim(),
-            sport: _sport,
+            content: text,
+            sport: sport,
             existingMediaUrl: m.url,
             coverUrl: m.cover,
             mediaRatio: m.ratio,
             mediaType: 'video',
             topic: '',
-            visibility: _visibility,
-            allowComments: _comments,
-            locationLabel: _place,
-            audioUrl: _music?.audioUrl ?? '',
-            audioTitle: _music?.title ?? '',
-            audioArtist: _music?.artist ?? '',
-            scheduledFor: later ? _when : null,
-            collaboratorUserIds: [for (final p in _partners) '${p['id']}'],
+            visibility: visibility,
+            allowComments: comments,
+            locationLabel: place,
+            audioUrl: music?.audioUrl ?? '',
+            audioTitle: music?.title ?? '',
+            audioArtist: music?.artist ?? '',
+            scheduledFor: later,
+            collaboratorUserIds: partners,
           );
-      final draft = '${widget.initialDraft?['id'] ?? ''}';
       if (draft.isNotEmpty) ref.read(v23SocialRepositoryProvider).deleteDraft(draft).then((_) => ref.invalidate(draftsProvider), onError: (_) {});
+      for (final p in [videoFeedProvider, feedItemsProvider, sportFeedProvider, followingFeedProvider]) {
+        ref.invalidate(p);
+      }
       ref
-        ..invalidate(videoFeedProvider)
-        ..invalidate(feedItemsProvider)
-        ..invalidate(followingFeedProvider)
         ..invalidate(myPostsProvider)
         ..invalidate(profileStatsProvider);
       ref.read(gamificationProvider.notifier).track('posts');
-      if (!mounted) return;
-      setState(() => _done = true);
-      final msg = ScaffoldMessenger.of(context);
-      context.canPop() ? context.pop(true) : context.go('/home');
-      msg.showSnackBar(SnackBar(content: Text(later ? 'Videon ${fullDate(_when!.toUtc())} için zamanlandı.' : 'Videon paylaşıldı.')));
-    } catch (e) {
-      if (mounted) showMessage(context, e is VideoTooLarge ? '$e' : e is SanctionWriteException ? e.message : 'Video paylaşılamadı. Bağlantını kontrol edip tekrar dene.');
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
+    }));
+    setState(() => _done = true);
+    context.canPop() ? context.pop(true) : context.go('/home');
   }
 
   Future<bool> _saveDraft() async {
     setState(() => _busy = true);
     try {
-      final m = await _upload();
+      final m = _file == null ? (url: _draftUrl, cover: '', ratio: null) : await _upload(_file!, _video?.value.aspectRatio, _step);
+      if (!_busy) return false;
       _step('Taslak kaydediliyor');
       await ref.read(v23SocialRepositoryProvider).saveDraft(
             id: '${widget.initialDraft?['id'] ?? ''}',
@@ -197,15 +198,21 @@ class _ReelComposerState extends ConsumerState<ReelComposerScreen> {
       ref.invalidate(draftsProvider);
       return true;
     } catch (e) {
-      if (mounted) showMessage(context, e is VideoTooLarge ? '$e' : 'Taslak kaydedilemedi. Bağlantını kontrol et.');
+      if (mounted && e is! VideoCancelled) showMessage(context, e is VideoTooLarge ? '$e' : 'Taslak kaydedilemedi. Bağlantını kontrol et.');
       return false;
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
+  /// Kaydetme sürerken çarpı ya da geri tuşu işlemi durdurur.
+  void _stop() {
+    cancelVideoPrepare();
+    setState(() => _busy = false);
+  }
+
   Future<void> _exit([String? to]) async {
-    if (_busy) return;
+    if (_busy) return _stop();
     if (_hasVideo) {
       _video?.pause();
       final v = await showModalBottomSheet<String>(
@@ -286,7 +293,10 @@ class _ReelComposerState extends ConsumerState<ReelComposerScreen> {
               child: Column(children: [
                 LinearProgressIndicator(value: _progress, minHeight: 4, borderRadius: BorderRadius.circular(2)),
                 const SizedBox(height: 6),
-                Text(_progress == null ? _busyText : '$_busyText, %${(_progress! * 100).round()}', style: Theme.of(context).textTheme.labelMedium),
+                Row(children: [
+                  Expanded(child: Text(_progress == null ? _busyText : '$_busyText, %${(_progress! * 100).round()}', style: Theme.of(context).textTheme.labelMedium)),
+                  TextButton(onPressed: _stop, child: const Text('İptal et')),
+                ]),
               ]),
             )
           else
@@ -301,7 +311,7 @@ class _ReelComposerState extends ConsumerState<ReelComposerScreen> {
                         const SizedBox(height: 14),
                         Text('Sahadan bir an seç', style: Theme.of(context).textTheme.headlineMedium),
                         const SizedBox(height: 6),
-                        Text('En fazla 3 dakika. Büyük videolar yüklenmeden önce küçültülür.', textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyLarge),
+                        Text('En fazla 3 dakika. Sen gezerken arka planda yüklenir.', textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyLarge),
                         const SizedBox(height: 22),
                         SizedBox(width: 260, child: FilledButton(onPressed: () => _pick(ImageSource.gallery), child: const Text('Galeriden seç'))),
                         const SizedBox(height: 10),

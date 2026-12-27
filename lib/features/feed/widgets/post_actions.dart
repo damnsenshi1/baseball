@@ -90,7 +90,7 @@ class PostActions {
   }
 
   void _dropFromFeeds() {
-    for (final p in [feedItemsProvider, followingFeedProvider, videoFeedProvider]) {
+    for (final p in [feedItemsProvider, sportFeedProvider, followingFeedProvider, videoFeedProvider]) {
       if (ref.exists(p)) ref.read(p.notifier).remove(item.id);
     }
     ref.invalidate(myPostsProvider);
@@ -146,6 +146,7 @@ class PostActions {
           await posts.setPinned(item.id, !item.isPinned);
           ref.invalidate(myPostsProvider);
           ref.invalidate(feedItemsProvider);
+    ref.invalidate(sportFeedProvider);
           if (context.mounted) showMessage(context, item.isPinned ? 'Sabitleme kaldırıldı.' : 'Profilinin en üstüne sabitlendi.');
         case 'edit':
           await _edit();
@@ -187,7 +188,7 @@ class PostActions {
   }
 
   void _dropAuthor() {
-    for (final p in [feedItemsProvider, followingFeedProvider, videoFeedProvider]) {
+    for (final p in [feedItemsProvider, sportFeedProvider, followingFeedProvider, videoFeedProvider]) {
       if (ref.exists(p)) ref.read(p.notifier).removeAuthor(item.userId);
     }
   }
@@ -223,6 +224,7 @@ class PostActions {
           allowComments: r.comments,
         );
     ref.invalidate(feedItemsProvider);
+    ref.invalidate(sportFeedProvider);
     ref.invalidate(followingFeedProvider);
     ref.invalidate(myPostsProvider);
     ref.invalidate(postByIdProvider(item.id));

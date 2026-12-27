@@ -60,10 +60,13 @@ class _LiveScoresState extends ConsumerState<LiveScoresScreen> with SingleTicker
     _tabs.addListener(() {
       if (!_tabs.indexIsChanging) setState(() => _picked = true);
     });
-    _timer = Timer.periodic(const Duration(seconds: 30), (t) {
+    _timer = Timer.periodic(const Duration(seconds: 10), (t) {
       // Gizli sekmede ve geçmiş günde boşuna istek atılmaz.
       if (!mounted || !TickerMode.of(context) || dateKey(_day) != dateKey(turkeyToday())) return;
-      if (ref.read(appSettingsProvider).dataSaver && t.tick % 3 != 0) return;
+      final saver = ref.read(appSettingsProvider).dataSaver;
+      // Oynanan maçlar on saniyede bir, bütün program dakikada bir tazelenir.
+      if (!saver || t.tick % 3 == 0) FreeSportsApi.refreshLive();
+      if (t.tick % (saver ? 18 : 6) != 0) return;
       ref.invalidate(footballDateProvider(dateKey(_day)));
       final s = _sports[_tabs.index];
       if (s.league.isNotEmpty) ref.invalidate(sportDateProvider(_key(s)));
@@ -285,14 +288,15 @@ class MatchRow extends ConsumerWidget {
   final bool showDate, showLeague;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context, WidgetRef ref) => ValueListenableBuilder(valueListenable: FreeSportsApi.latestChanged, builder: (context, _, __) => _row(context, ref, FreeSportsApi.latest(event)));
+
+  Widget _row(BuildContext context, WidgetRef ref, EspnEvent e) {
     final c = Theme.of(context).colorScheme;
     final t = Theme.of(context).textTheme;
-    final e = event;
     final hidden = ref.watch(appSettingsProvider.select((s) => s.spoilerMode)) && (e.live || e.completed);
     final favorites = ref.watch(userProfileProvider.select((p) => p.favoriteTeams));
     final fav = isFavoriteTeam(favorites, e.home) || isFavoriteTeam(favorites, e.away);
-    final started = e.live || e.completed;
+    final started = e.started;
     final h = int.tryParse(e.homeScore), a = int.tryParse(e.awayScore);
     final d = turkeyTime(e.date);
 
