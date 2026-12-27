@@ -36,6 +36,11 @@ import '../core/permissions/permissions_screen.dart';
 import '../features/support/support_screen.dart';
 import '../features/moderation/moderation_screen.dart';
 import '../features/live_scores/live_scores_screen.dart';
+import '../features/live_scores/match_screen.dart';
+import '../features/feed/create_post_screen.dart';
+import '../features/news/news_share_bus.dart';
+import '../features/stories/story_widgets.dart';
+import '../services/free_sports_api.dart' show EspnEvent;
 import '../features/fitness/fitness_guide_screen.dart';
 import '../features/favorites/favorite_teams_screen.dart';
 import '../features/culture/sport_culture_screen.dart';
@@ -122,8 +127,14 @@ final routerProvider = Provider<GoRouter>(
         path: '/live-scores',
         builder: (_, __) => const LiveScoresScreen(),
       ),
+      GoRoute(
+        path: '/match/:sport/:league/:id',
+        builder: (_, s) => MatchScreen(sport: s.pathParameters['sport'] ?? 'soccer', league: s.pathParameters['league'] ?? '', id: s.pathParameters['id'] ?? '', event: s.extra is EspnEvent ? s.extra as EspnEvent : null),
+      ),
+      GoRoute(path: '/create', builder: (_, s) => CreatePostScreen(news: s.extra is NewsShareDraft ? s.extra as NewsShareDraft : null, draft: s.extra is Map ? Map<String, dynamic>.from(s.extra as Map) : null)),
+      GoRoute(path: '/story/create', builder: (_, __) => const StoryComposerScreen()),
       GoRoute(path: '/broadcast-room', builder: (_, __) => const BroadcastRoomHubScreen()),
-      GoRoute(path: '/reels', builder: (_, __) => const ReelsScreen()),
+      GoRoute(path: '/reels', builder: (_, s) => ReelsScreen(startPostId: s.uri.queryParameters['post'] ?? '')),
       GoRoute(path: '/fitness', builder: (_, __) => const FitnessGuideScreen()),
 
       GoRoute(path: '/close-friends', builder: (_, __) => const CloseFriendsScreen()),

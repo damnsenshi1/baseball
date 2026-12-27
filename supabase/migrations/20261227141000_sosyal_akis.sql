@@ -1,7 +1,8 @@
 -- 1) Gönderide birden fazla fotoğraf ve sabit oran (akış yüklenirken zıplamasın)
 alter table public.posts
   add column if not exists media_urls text[] not null default '{}' check (cardinality(media_urls) <= 10),
-  add column if not exists media_ratio real check (media_ratio between 0.2 and 5);
+  add column if not exists media_ratio real check (media_ratio between 0.2 and 5),
+  add column if not exists match_info jsonb check (match_info is null or length(match_info::text) < 1500);
 
 -- 2) Akıştaki sayılar tek istekte ve doğru gelsin
 create unique index if not exists post_reposts_pair_uq on public.post_reposts(post_id, user_id);

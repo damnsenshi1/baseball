@@ -17,7 +17,7 @@ final postsRepositoryProvider = Provider<PostsRepository>(
 );
 
 const _postColumns =
-    'id,user_id,content,sport,topic,media_url,media_urls,media_ratio,created_at,visibility,allow_comments,location_label,media_type,audio_url,audio_title,audio_artist,cover_url,scheduled_for,published_at,is_hidden';
+    'id,user_id,content,sport,topic,media_url,media_urls,media_ratio,match_info,created_at,visibility,allow_comments,location_label,media_type,audio_url,audio_title,audio_artist,cover_url,scheduled_for,published_at,is_hidden';
 
 class PostsRepository {
   final SupabaseClient _client = Supabase.instance.client;
@@ -276,6 +276,7 @@ class PostsRepository {
       mediaUrls: all.isNotEmpty ? all : [if (media.isNotEmpty) media],
       mediaRatio: (post['media_ratio'] as num?)?.toDouble(),
       coverUrl: s(post['cover_url']),
+      match: post['match_info'] is Map ? Map<String, dynamic>.from(post['match_info'] as Map) : null,
       likeCount: n('likes'),
       commentCount: n('comments'),
       repostCount: n('reposts'),
@@ -321,6 +322,7 @@ class PostsRepository {
     String mediaExtension = 'jpg',
     List<({Uint8List bytes, String extension})> photos = const [],
     double? mediaRatio,
+    Map<String, dynamic>? match,
     String pollQuestion = '',
     List<String> pollOptions = const [],
     String topic = 'Tartışma',
@@ -342,7 +344,7 @@ class PostsRepository {
     }
     await SanctionGuard(_client).ensureCanWrite();
     final text = content.trim();
-    if (text.isEmpty) throw ArgumentError('Gönderi boş olamaz.');
+    if (text.isEmpty && photos.isEmpty && mediaBytes == null && existingMediaUrl.trim().isEmpty && match == null && pollQuestion.trim().isEmpty) throw ArgumentError('Gönderi boş olamaz.');
     if (text.length > 2000) {
       throw ArgumentError('Gönderi 2000 karakterden uzun olamaz.');
     }
@@ -368,6 +370,7 @@ class PostsRepository {
           'topic': topic,
           'media_url': mediaUrl,
           'media_urls': urls,
+          'match_info': match,
           'media_ratio': mediaRatio?.clamp(0.2, 5),
           'visibility': visibility,
           'allow_comments': allowComments,

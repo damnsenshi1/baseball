@@ -1,135 +1,94 @@
 import 'package:flutter/material.dart';
 
-/// Ekran genişliği kırılımları (Modül 3 — Adaptive UI).
+import '../design/bb.dart';
+
+/// Geniş ekranda içerik ortalanır; telefon düzeni gerilip bozulmaz.
 class Breakpoints {
   Breakpoints._();
   static const double tablet = 700;
   static const double desktop = 1100;
-
-  static bool isMobile(BuildContext c) =>
-      MediaQuery.sizeOf(c).width < tablet;
-  static bool isTablet(BuildContext c) {
-    final w = MediaQuery.sizeOf(c).width;
-    return w >= tablet && w < desktop;
-  }
-
-  static bool isDesktop(BuildContext c) =>
-      MediaQuery.sizeOf(c).width >= desktop;
-
-  /// Adaptive grid için sütun sayısı.
-  static int gridColumns(BuildContext c) {
-    final w = MediaQuery.sizeOf(c).width;
-    if (w >= desktop) return 3;
-    if (w >= tablet) return 2;
-    return 1;
-  }
+  static bool isMobile(BuildContext c) => MediaQuery.sizeOf(c).width < tablet;
+  static bool isTablet(BuildContext c) => !isMobile(c) && !isDesktop(c);
+  static bool isDesktop(BuildContext c) => MediaQuery.sizeOf(c).width >= desktop;
+  static int gridColumns(BuildContext c) => isDesktop(c) ? 3 : isTablet(c) ? 2 : 1;
 }
 
-class AdaptiveDestination {
-  const AdaptiveDestination({
-    required this.icon,
-    required this.selectedIcon,
-    required this.label,
-  });
+/// Alt menü: Ana sayfa, Canlı, +, Video, Profil.
+class AppBottomBar extends StatelessWidget {
+  const AppBottomBar({super.key, required this.index, required this.onTap, required this.onCreate, this.dark = false});
+  final int index;
+  final ValueChanged<int> onTap;
+  final VoidCallback onCreate;
 
-  final IconData icon;
-  final IconData selectedIcon;
-  final String label;
-}
+  /// Video sekmesinde koyu.
+  final bool dark;
 
-/// Platforma/ekrana uyum sağlayan iskelet:
-/// - Mobil: alt navigasyon (Material 3 / iOS'ta safe area korunur)
-/// - Tablet: NavigationRail
-/// - Web/Desktop: genişletilmiş sidebar + çok sütunlu içerik alanı
-class AdaptiveScaffold extends StatelessWidget {
-  const AdaptiveScaffold({
-    super.key,
-    required this.destinations,
-    required this.selectedIndex,
-    required this.onDestinationSelected,
-    required this.body,
-    this.appBar,
-    this.floatingActionButton,
-  });
-
-  final List<AdaptiveDestination> destinations;
-  final int selectedIndex;
-  final ValueChanged<int> onDestinationSelected;
-  final Widget body;
-  final PreferredSizeWidget? appBar;
-  final Widget? floatingActionButton;
+  static const _items = [
+    (Icons.home_outlined, Icons.home_rounded, 'Ana sayfa'),
+    (Icons.sensors_rounded, Icons.sensors_rounded, 'Canlı'),
+    (Icons.smart_display_outlined, Icons.smart_display_rounded, 'Video'),
+    (Icons.person_outline_rounded, Icons.person_rounded, 'Profil'),
+  ];
 
   @override
   Widget build(BuildContext context) {
-    if (Breakpoints.isMobile(context)) {
-      return Scaffold(
-        appBar: appBar,
-        body: SafeArea(child: body),
-        floatingActionButton: floatingActionButton,
-        bottomNavigationBar: NavigationBarTheme(
-          data: NavigationBarThemeData(
-            height: 70,
-            labelTextStyle: WidgetStateProperty.resolveWith((states) => TextStyle(
-              fontSize: destinations.length >= 6 ? 10.5 : 12,
-              fontWeight: states.contains(WidgetState.selected) ? FontWeight.w800 : FontWeight.w600,
-            )),
-            iconTheme: WidgetStateProperty.resolveWith((states) => IconThemeData(
-              size: destinations.length >= 6 ? 23 : 25,
-            )),
-          ),
-          child: NavigationBar(
-            selectedIndex: selectedIndex,
-            onDestinationSelected: onDestinationSelected,
-            labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-            destinations: [
-              for (final d in destinations)
-                NavigationDestination(
-                  icon: Icon(d.icon),
-                  selectedIcon: Icon(d.selectedIcon),
-                  label: d.label,
-                ),
-            ],
+    final c = Theme.of(context).colorScheme;
+    final bg = dark ? Palet.nightDeep : c.surface;
+    final on = dark ? Palet.cream : c.primary, off = dark ? Palet.nightMuted : c.onSurfaceVariant;
+    Widget item(int i) {
+      final (icon, active, label) = _items[i];
+      final sel = i == index;
+      return Expanded(
+        child: Semantics(
+          selected: sel,
+          button: true,
+          label: label,
+          excludeSemantics: true,
+          child: InkResponse(
+            onTap: () => onTap(i),
+            radius: 44,
+            child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+              Icon(sel ? active : icon, size: 27, color: sel ? on : off),
+              const SizedBox(height: 3),
+              FittedBox(child: Text(label, style: TextStyle(fontSize: 13, fontWeight: sel ? FontWeight.w700 : FontWeight.w600, color: sel ? on : off))),
+            ]),
           ),
         ),
       );
     }
 
-    final extended = Breakpoints.isDesktop(context);
-    return Scaffold(
-      appBar: appBar,
-      floatingActionButton: floatingActionButton,
-      body: SafeArea(
-        child: Row(
-          children: [
-            NavigationRail(
-              extended: extended,
-              leading: Padding(padding: const EdgeInsets.fromLTRB(8,10,8,18), child: Container(width: extended?188:48,height:52,decoration:BoxDecoration(gradient:LinearGradient(colors:[Theme.of(context).colorScheme.primary,Theme.of(context).colorScheme.tertiary]),borderRadius:BorderRadius.circular(16)),child:Row(mainAxisAlignment:MainAxisAlignment.center,children:[const Icon(Icons.sports_baseball_rounded,color:Colors.white),if(extended)...[const SizedBox(width:10),const Text('BASEBALL',style:TextStyle(color:Colors.white,fontWeight:FontWeight.w900,letterSpacing:.8))]]))),
-              minExtendedWidth: 220,
-              selectedIndex: selectedIndex,
-              onDestinationSelected: onDestinationSelected,
-              labelType: extended
-                  ? NavigationRailLabelType.none
-                  : NavigationRailLabelType.all,
-              destinations: [
-                for (final d in destinations)
-                  NavigationRailDestination(
-                    icon: Icon(d.icon),
-                    selectedIcon: Icon(d.selectedIcon),
-                    label: Text(d.label),
+    return Material(
+      color: bg,
+      child: Container(
+        decoration: BoxDecoration(border: Border(top: BorderSide(color: dark ? Palet.nightDeep : c.outlineVariant))),
+        child: SafeArea(
+          top: false,
+          child: MediaQuery.withClampedTextScaling(
+            maxScaleFactor: 1.2,
+            child: SizedBox(
+              height: 64,
+              child: Row(children: [
+                item(0),
+                item(1),
+                Expanded(
+                  child: Center(
+                    child: Semantics(
+                      button: true,
+                      label: 'Paylaş',
+                      child: Material(
+                        color: dark ? Palet.cream : c.primary,
+                        borderRadius: BorderRadius.circular(15),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(onTap: onCreate, child: SizedBox(width: 52, height: 48, child: Icon(Icons.add_rounded, size: 30, color: dark ? Palet.navy : c.onPrimary))),
+                      ),
+                    ),
                   ),
-              ],
-            ),
-            const VerticalDivider(width: 1),
-            Expanded(
-              child: Align(
-                alignment: Alignment.topCenter,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 1200),
-                  child: DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[Theme.of(context).colorScheme.surface,Theme.of(context).colorScheme.surfaceContainerLowest])),child:body),
                 ),
-              ),
+                item(2),
+                item(3),
+              ]),
             ),
-          ],
+          ),
         ),
       ),
     );

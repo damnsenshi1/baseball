@@ -196,3 +196,22 @@ class PageHeader extends StatelessWidget implements PreferredSizeWidget {
     );
   }
 }
+
+/// Boş ya da hatalı ekran: ne olduğunu ve ne yapılacağını söyler.
+class EmptyNote extends StatelessWidget {
+  const EmptyNote({super.key, required this.text, this.title = '', this.action = '', this.onAction});
+  final String title, text, action;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) => Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(32),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            if (title.isNotEmpty) ...[Text(title, textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleLarge), const SizedBox(height: 6)],
+            Text(text, textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyLarge),
+            if (action.isNotEmpty) ...[const SizedBox(height: 18), FilledButton(onPressed: onAction, child: Text(action))],
+          ]),
+        ),
+      );
+}

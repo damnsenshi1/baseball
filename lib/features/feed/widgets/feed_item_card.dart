@@ -1,415 +1,250 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
-import '../models/feed_item.dart';
-import '../../shared/models/sport_category.dart';
-import '../data/posts_repository.dart';
-import '../providers/feed_providers.dart';
-import '../../social/data/social_repository.dart';
-import '../../moderation/report_dialog.dart';
-import '../../news/news_share_bus.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:share_plus/share_plus.dart';
-import 'package:cached_network_image/cached_network_image.dart';
-import '../../v23/v23_social_repository.dart';
-import '../../../core/social/collection_picker.dart';
-import '../../../core/media/post_media_view.dart';
 
-final _repostedByMeProvider=FutureProvider.family<bool,String>((ref,id)=>ref.read(postsRepositoryProvider).isReposted(id));
+import '../../../core/design/bb.dart';
+import '../../../core/social/rich_body.dart';
+import '../../comments/comments.dart';
+import '../../live_scores/match_card.dart';
+import '../../news/news_share_bus.dart';
+import '../../shared/models/sport_category.dart';
+import '../../social/providers/follow_providers.dart';
+import '../models/feed_item.dart';
+import '../providers/feed_providers.dart';
+import 'post_actions.dart';
+import 'post_media.dart';
 
-class FeedItemCard extends ConsumerStatefulWidget {
+/// Akıştaki gönderi. [detail] gönderi sayfasında kullanılır: yazı kısalmaz,
+/// yorum düğmesi alttaki yazma alanına gider.
+class FeedItemCard extends ConsumerWidget {
+  const FeedItemCard({super.key, required this.item, this.detail = false, this.onComment, this.onRemoved});
   final FeedItem item;
-  const FeedItemCard({super.key, required this.item});
+  final bool detail;
+  final VoidCallback? onComment, onRemoved;
 
   @override
-  ConsumerState<FeedItemCard> createState() => _FeedItemCardState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
+    final s = ref.watch(postStateProvider.select((m) => m[item.id])) ?? PostState.of(item);
+    final a = PostActions(context, ref, item);
+    final news = NewsShareDraft.decode(item.body);
+    final text = cleanPostText(item.body);
+    final hasMedia = item.mediaUrls.isNotEmpty;
+    void open() => context.push('/post/${item.id}');
+    void comment() => onComment != null ? onComment!() : showComments(context, item);
+
+    final under = [
+      if (item.locationLabel.isNotEmpty) item.locationLabel,
+      if (item.locationLabel.isEmpty && item.sport != SportCategory.all) item.sport.title,
+      item.timeLabel,
+    ].where((x) => x.isNotEmpty).join(', ');
+
+    return Container(
+      decoration: detail ? null : BoxDecoration(border: Border(bottom: BorderSide(color: c.outlineVariant))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 4, 10),
+          child: Row(children: [
+            Avatar(name: item.author, url: item.authorAvatarUrl, size: 44, onTap: a.openAuthor),
+            const SizedBox(width: 10),
+            Expanded(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: a.openAuthor,
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(item.collaboratorNames.isEmpty ? item.author : '${item.author} ve ${item.collaboratorNames.join(', ')}', maxLines: 1, overflow: TextOverflow.ellipsis, style: t.titleMedium?.copyWith(height: 1.2)),
+                  const SizedBox(height: 2),
+                  Row(children: [
+                    if (item.visibility != 'public') ...[Icon(visibilityIcons[item.visibility], size: 14, color: c.onSurfaceVariant), const SizedBox(width: 4)],
+                    if (item.isPinned) ...[Icon(Icons.push_pin_rounded, size: 14, color: c.onSurfaceVariant), const SizedBox(width: 4)],
+                    Flexible(child: Text(under, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.bodySmall?.copyWith(height: 1.2))),
+                  ]),
+                ]),
+              ),
+            ),
+            const SizedBox(width: 8),
+            FollowButton(userId: item.userId, name: item.author, initial: item.isFollowing ? Follow.following : Follow.none, hideWhenFollowing: true),
+            IconButton(tooltip: 'Gönderi seçenekleri', onPressed: () => a.menu(onRemoved: onRemoved), icon: const Icon(Icons.more_horiz_rounded)),
+          ]),
+        ),
+        // Fotoğrafsız gönderide yazı asıl içeriktir; X'teki gibi üstte ve büyük.
+        if (!hasMedia && text.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+            child: RichBody(text, style: const TextStyle(fontSize: 18, height: 1.42), collapsedLines: detail ? null : 8, onTap: detail ? null : open),
+          ),
+        if (news != null) Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 10), child: NewsCard(news: news)),
+        if (item.match != null) Padding(padding: EdgeInsets.fromLTRB(16, 0, 16, hasMedia ? 12 : 8), child: MatchCard(match: item.match!)),
+        if (hasMedia) PostMedia(item: item, onLike: () => a.like(only: true), onOpenVideo: () => context.push('/reels?post=${item.id}')),
+        if (item.audioTitle.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+            child: Row(children: [
+              Icon(Icons.music_note_rounded, size: 16, color: c.onSurfaceVariant),
+              const SizedBox(width: 6),
+              Flexible(child: Text(item.audioArtist.isEmpty ? item.audioTitle : '${item.audioTitle}, ${item.audioArtist}', maxLines: 1, overflow: TextOverflow.ellipsis, style: t.bodySmall)),
+            ]),
+          ),
+        if (item.pollQuestion.isNotEmpty && item.pollOptions.isNotEmpty) PollView(item: item, state: s),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(6, 4, 6, 0),
+          child: Row(children: [
+            _Act(icon: s.liked ? Icons.favorite_rounded : Icons.favorite_border_rounded, color: s.liked ? c.tertiary : null, count: hasMedia ? 0 : s.likes, label: s.liked ? 'Beğeniyi kaldır' : 'Beğen', onTap: a.like),
+            _Act(icon: Icons.mode_comment_outlined, count: s.comments, label: 'Yorumlar', onTap: comment),
+            _Act(icon: Icons.repeat_rounded, color: s.reposted ? const Color(0xFF1F7A3D) : null, count: s.reposts, label: s.reposted ? 'Yeniden paylaşımı kaldır' : 'Yeniden paylaş', onTap: a.repost),
+            _Act(icon: Icons.send_outlined, count: 0, label: 'Gönder', onTap: a.share),
+            const Spacer(),
+            _Act(icon: s.saved ? Icons.bookmark_rounded : Icons.bookmark_border_rounded, count: 0, label: s.saved ? 'Kaydedilenlerden çıkar' : 'Kaydet', onTap: a.save),
+          ]),
+        ),
+        if (hasMedia || (detail && s.likes > 0))
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (s.likes > 0)
+                InkWell(
+                  onTap: a.openLikers,
+                  child: Padding(padding: const EdgeInsets.symmetric(vertical: 3), child: Text('${compactCount(s.likes)} beğeni', style: t.titleSmall)),
+                ),
+              if (hasMedia && text.isNotEmpty) RichBody(text, lead: item.author, onLeadTap: a.openAuthor, collapsedLines: detail ? null : 2),
+            ]),
+          ),
+        if (!detail && s.comments > 0)
+          InkWell(
+            onTap: comment,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 5, 16, 5),
+              child: Text(s.comments == 1 ? '1 yorumu gör' : '${compactCount(s.comments)} yorumun tümünü gör', style: t.bodyMedium?.copyWith(color: c.onSurfaceVariant)),
+            ),
+          ),
+        const SizedBox(height: 10),
+      ]),
+    );
+  }
 }
 
-class _FeedItemCardState extends ConsumerState<FeedItemCard> {
-  late bool _liked;
-  late int _likeCount;
-  bool? _localReposted;
-
-  FeedItem get item => widget.item;
-
-  @override
-  void initState() {
-    super.initState();
-    _liked = item.isLikedByMe;
-    _likeCount = item.likeCount;
-  }
+class _Act extends StatelessWidget {
+  const _Act({required this.icon, required this.count, required this.label, required this.onTap, this.color});
+  final IconData icon;
+  final int count;
+  final String label;
+  final Color? color;
+  final VoidCallback onTap;
 
   @override
-  void didUpdateWidget(covariant FeedItemCard oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.item.id != item.id || oldWidget.item.isLikedByMe != item.isLikedByMe) {
-      _liked = item.isLikedByMe;
-      _likeCount = item.likeCount;
-    }
-  }
-
-  Future<void> _toggleLike(BuildContext context, {bool forceLike = false}) async {
-    if (forceLike && _liked) return;
-    final before = _liked;
-    setState(() {
-      _liked = forceLike ? true : !before;
-      _likeCount = (_likeCount + (before ? -1 : 1)).clamp(0, 1 << 30).toInt();
-    });
-    try {
-      await ref.read(postsRepositoryProvider).toggleLike(item.id, before);
-      ref.invalidate(feedItemsProvider);
-      ref.invalidate(myLikedPostsProvider);
-    } catch (_) {
-      if (mounted) {
-        setState(() {
-          _liked = before;
-          _likeCount = item.likeCount;
-        });
-      }
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Beğeni kaydedilemedi.')),
-        );
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext c) {
-    final bookmarked =
-        ref.watch(bookmarksProvider).valueOrNull?.contains(item.id) ?? false;
-    final mine = Supabase.instance.client.auth.currentUser?.id == item.userId;
-    final reposted=_localReposted ?? (ref.watch(_repostedByMeProvider(item.id)).valueOrNull??false);
-    final news=NewsShareDraft.decode(item.body); final newsComment=NewsShareDraft.comment(item.body);
-    return Card(
-      margin: const EdgeInsets.fromLTRB(12, 8, 12, 10),
-      child: InkWell(
-        onTap: () => c.push('/post/${item.id}'),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  GestureDetector(
-                    onTap: () => c.push('/user/${item.userId}'),
-                    child: CircleAvatar(
-                      backgroundImage: item.authorAvatarUrl.isEmpty
-                          ? null
-                          : NetworkImage(item.authorAvatarUrl),
-                      child: item.authorAvatarUrl.isEmpty
-                          ? Text(item.author.isEmpty ? '?' : item.author[0])
-                          : null,
-                    ),
-                  ),
-                  const SizedBox(width: 9),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          item.author,
-                          style: const TextStyle(fontWeight: FontWeight.w900),
-                        ),
-                        if(item.collaboratorNames.isNotEmpty) Text('↔ ${item.collaboratorNames.join(', ')} ile ortak',style:TextStyle(color:Theme.of(c).colorScheme.primary,fontSize:11,fontWeight:FontWeight.w800)),
-                        Text(
-                          '${item.authorUsername.isEmpty ? '' : '@${item.authorUsername} • '}${item.sport==SportCategory.all?'':('${item.sport.title} • ')}${item.timeLabel}',
-                          style: const TextStyle(
-                            color: Colors.grey,
-                            fontSize: 11,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  PopupMenuButton<String>(
-                    tooltip: 'Gönderi seçenekleri',
-                    onSelected: (v) => action(c, ref, v),
-                    itemBuilder: (_) => mine ? [
-                      PopupMenuItem(value: 'pin', child: Row(children:[Icon(item.isPinned?Icons.push_pin_rounded:Icons.push_pin_outlined),const SizedBox(width:12),Text(item.isPinned?'Sabitlemeyi kaldır':'Profile sabitle')])),
-                      const PopupMenuItem(value: 'collection', child: Row(children:[Icon(Icons.bookmarks_outlined),SizedBox(width:12),Text('Koleksiyona ekle')])),
-                      const PopupMenuItem(value: 'edit', child: Row(children:[Icon(Icons.edit_outlined),SizedBox(width:12),Text('Düzenle')])),
-                      const PopupMenuItem(value: 'hide', child: Row(children:[Icon(Icons.visibility_off_outlined),SizedBox(width:12),Text('Gizle')])),
-                      const PopupMenuItem(value: 'delete', child: Row(children:[Icon(Icons.delete_outline),SizedBox(width:12),Text('Sil')])),
-                    ] : const [
-                      PopupMenuItem(value: 'collection', child: Row(children:[Icon(Icons.bookmarks_outlined),SizedBox(width:12),Text('Koleksiyona ekle')])),
-                      PopupMenuItem(value: 'report', child: Row(children:[Icon(Icons.flag_outlined),SizedBox(width:12),Text('Şikayet et')])),
-                      PopupMenuItem(value: 'mute', child: Row(children:[Icon(Icons.volume_off_outlined),SizedBox(width:12),Text('Kullanıcıyı sessize al')])),
-                    ],
-                  ),
-                ],
-              ),
-              if (item.isPinned) ...[
-                const SizedBox(height: 7),
-                Row(
-                  children: [
-                    Icon(Icons.push_pin_rounded, size: 15, color: Theme.of(c).colorScheme.primary),
-                    const SizedBox(width: 5),
-                    Text('Sabitlendi', style: TextStyle(color: Theme.of(c).colorScheme.primary, fontSize: 12, fontWeight: FontWeight.w800)),
-                  ],
-                ),
-              ],
-              const SizedBox(height: 10),
-              if(item.tags.isNotEmpty) Wrap(spacing:6,runSpacing:6,children:item.tags.map((x)=>ActionChip(label:Text('#$x'),visualDensity:VisualDensity.compact,onPressed:()=>c.push('/topic/${Uri.encodeComponent(x)}'))).toList()),
-              const SizedBox(height: 6),
-              if(news==null) Text(_cleanLegacyBody(item.body),style: const TextStyle(fontSize: 16, height: 1.4)) else ...[
-                if(newsComment.trim().isNotEmpty) Padding(padding:const EdgeInsets.only(bottom:10),child:Text(newsComment,style:const TextStyle(fontSize:16,height:1.4))),
-                _SharedNewsCard(news:news),
-              ],
-              if(item.locationLabel.isNotEmpty || item.audioTitle.isNotEmpty || item.visibility!='public') ...[
-                const SizedBox(height:8),
-                Wrap(spacing:8,runSpacing:6,children:[
-                  if(item.locationLabel.isNotEmpty)Chip(avatar:const Icon(Icons.location_on_outlined,size:16),label:Text(item.locationLabel),visualDensity:VisualDensity.compact),
-                  if(item.audioTitle.isNotEmpty)Chip(avatar:const Icon(Icons.music_note_rounded,size:16),label:Text(item.audioTitle),visualDensity:VisualDensity.compact),
-                  if(item.visibility!='public')Chip(avatar:Icon(item.visibility=='close_friends'?Icons.star_rounded:item.visibility=='only_me'?Icons.lock_outline:Icons.people_outline,size:16),label:Text(switch(item.visibility){'followers'=>'Takipçiler','close_friends'=>'Yakın arkadaşlar','only_me'=>'Sadece ben',_=>item.visibility}),visualDensity:VisualDensity.compact),
-                ]),
-              ],
-              if(item.pollQuestion.isNotEmpty && item.pollOptions.isNotEmpty) ...[
-                const SizedBox(height:14),
-                Container(padding:const EdgeInsets.all(14),decoration:BoxDecoration(color:Theme.of(c).colorScheme.surfaceContainerHighest,borderRadius:BorderRadius.circular(18)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-                  Text(item.pollQuestion,style:const TextStyle(fontWeight:FontWeight.w900,fontSize:16)),const SizedBox(height:10),
-                  ...List.generate(item.pollOptions.length,(i){final total=item.pollVotes.fold<int>(0,(a,b)=>a+b);final votes=i<item.pollVotes.length?item.pollVotes[i]:0;final pct=total==0?0:(votes*100/total).round();final selected=item.pollMyChoice==i;return Padding(padding:const EdgeInsets.only(bottom:7),child:SizedBox(width:double.infinity,child:OutlinedButton(onPressed:item.pollMyChoice>=0?null:()async{await ref.read(postsRepositoryProvider).votePoll(item.id,i);ref.invalidate(feedItemsProvider);},child:Row(children:[Expanded(child:Text(item.pollOptions[i])),if(item.pollMyChoice>=0)Text('$pct%'),if(selected)...[const SizedBox(width:6),const Icon(Icons.check_circle,size:18)]]))));}),
-                  Text('${item.pollVotes.fold<int>(0,(a,b)=>a+b)} oy',style:const TextStyle(color:Colors.grey,fontSize:12))
-                ])),
-              ],
-              if (item.imageUrl.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(16),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 520),
-                    child: SizedBox(
-                      width: double.infinity,
-                      child: PostMediaView(
-                        url: item.imageUrl,
-                        mediaType: _looksLikeVideo(item.imageUrl) ? 'video' : 'image',
-                        maxHeight: _looksLikeVideo(item.imageUrl) ? 360 : 520,
-                        onDoubleTap: () => _toggleLike(c, forceLike: true),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  IconButton(
-                    icon: Icon(
-                      _liked ? Icons.favorite : Icons.favorite_border,
-                    ),
-                    color: _liked ? Colors.red : null,
-                    onPressed: () => _toggleLike(c),
-                  ),
-                  Text('$_likeCount'),
-                  const SizedBox(width: 10),
-                  IconButton(
-                    icon: const Icon(Icons.chat_bubble_outline),
-                    onPressed: () => c.push('/post/${item.id}'),
-                  ),
-                  Text('${item.commentCount}'),
-                  const SizedBox(width:10),
-                  IconButton(
-                    tooltip:reposted?'Yeniden paylaşımı kaldır':'Yeniden paylaş',
-                    color:reposted?Theme.of(c).colorScheme.primary:null,
-                    icon:const Icon(Icons.repeat_rounded),
-                    onPressed:() async {
-                      setState(()=>_localReposted=!reposted);
-                      try{
-                        await ref.read(postsRepositoryProvider).toggleRepost(item.id);
-                        ref.invalidate(_repostedByMeProvider(item.id));
-                        ref.invalidate(myRepostsProvider);
-                      }catch(e){
-                        if (mounted) {
-                          setState(()=>_localReposted=reposted);
-                        }
-                        if(c.mounted) {
-                          ScaffoldMessenger.of(c).showSnackBar(SnackBar(content:Text('RT kaydedilemedi: $e')));
-                        }
-                      }
-                    },
-                  ),
-                  IconButton(tooltip:'Paylaş',icon:const Icon(Icons.ios_share_rounded),onPressed:()=>_share(item)),
-                  const Spacer(),
-                  IconButton(
-                    icon: Icon(
-                      bookmarked ? Icons.bookmark : Icons.bookmark_border,
-                    ),
-                    onPressed: () async {
-                      try {
-                        await ref.read(socialRepositoryProvider).toggleBookmark(item.id, bookmarked);
-                        ref.invalidate(bookmarksProvider);
-                        ref.invalidate(myBookmarkedPostsProvider);
-                        if (!bookmarked && c.mounted) {
-                          final picked = await pickCollection(c, ref);
-                          if (picked != null) {
-                            await ref.read(v23SocialRepositoryProvider).addUniversalCollectionItem(
-                              collectionId: picked['id'].toString(),
-                              itemType: 'post',
-                              sourceId: item.id,
-                              metadata: {
-                                'author': item.author,
-                                'body': _cleanLegacyBody(item.body),
-                                'media_url': item.imageUrl,
-                              },
-                            );
-                            ref.invalidate(collectionsProvider);
-                            if (c.mounted) {
-                              ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text('${picked['name']} koleksiyonuna eklendi.')));
-                            }
-                          }
-                        }
-                      } catch (e) {
-                        if (c.mounted) {
-                          ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text('Kaydetme işlemi başarısız: $e')));
-                        }
-                      }
-                    },
-                  ),
-                ],
-              ),
-            ],
+  Widget build(BuildContext context) => Semantics(
+        button: true,
+        label: count > 0 ? '$label, $count' : label,
+        excludeSemantics: true,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(24),
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 46, minHeight: 46),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
+                Icon(icon, size: 26, color: color ?? Theme.of(context).colorScheme.onSurface),
+                if (count > 0) ...[const SizedBox(width: 5), Text(compactCount(count), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: color))],
+              ]),
+            ),
           ),
         ),
+      );
+}
+
+/// Anket: oy verilince çubuklar açılır.
+class PollView extends ConsumerWidget {
+  const PollView({super.key, required this.item, required this.state});
+  final FeedItem item;
+  final PostState state;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = Theme.of(context).colorScheme;
+    final total = state.votes.fold<int>(0, (a, b) => a + b);
+    final voted = state.vote >= 0;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(item.pollQuestion, style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 10),
+        for (var i = 0; i < item.pollOptions.length; i++)
+          Builder(builder: (context) {
+            final n = i < state.votes.length ? state.votes[i] : 0;
+            final share = total == 0 ? 0.0 : n / total;
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Material(
+                color: c.surface,
+                clipBehavior: Clip.antiAlias,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: state.vote == i ? c.primary : c.outline, width: 1.5)),
+                child: InkWell(
+                  onTap: voted
+                      ? null
+                      : () async {
+                          final ok = await ref.read(postStateProvider.notifier).vote(item, i);
+                          if (!ok && context.mounted) showMessage(context, 'Oyun kaydedilemedi. Tekrar dene.');
+                        },
+                  child: Stack(children: [
+                    if (voted) Positioned.fill(child: Align(alignment: Alignment.centerLeft, child: AnimatedFractionallySizedBox(duration: const Duration(milliseconds: 350), widthFactor: share, heightFactor: 1, child: ColoredBox(color: c.primaryContainer)))),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      child: Row(children: [
+                        Expanded(child: Text(item.pollOptions[i], style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600))),
+                        if (state.vote == i) Padding(padding: const EdgeInsets.only(right: 8), child: Icon(Icons.check_circle_rounded, size: 18, color: c.primary)),
+                        if (voted) Text('%${(share * 100).round()}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                      ]),
+                    ),
+                  ]),
+                ),
+              ),
+            );
+          }),
+        Text('$total oy', style: Theme.of(context).textTheme.bodySmall),
+      ]),
+    );
+  }
+}
+
+/// Paylaşılan haber.
+class NewsCard extends StatelessWidget {
+  const NewsCard({super.key, required this.news, this.onRemove});
+  final NewsShareDraft news;
+  final VoidCallback? onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
+    return Card(
+      child: InkWell(
+        onTap: onRemove != null
+            ? null
+            : () {
+                final uri = Uri.tryParse(news.url);
+                if (uri != null) launchUrl(uri, mode: LaunchMode.externalApplication);
+              },
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (news.imageUrl.isNotEmpty) AspectRatio(aspectRatio: 1.91, child: CachedNetworkImage(imageUrl: news.imageUrl, fit: BoxFit.cover, errorWidget: (_, __, ___) => ColoredBox(color: c.surfaceContainerLow))),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(news.source, style: t.bodySmall),
+                  const SizedBox(height: 2),
+                  Text(news.title, maxLines: 3, overflow: TextOverflow.ellipsis, style: t.titleMedium?.copyWith(height: 1.25)),
+                ]),
+              ),
+              if (onRemove != null) IconButton(tooltip: 'Haberi kaldır', onPressed: onRemove, icon: const Icon(Icons.close_rounded)),
+            ]),
+          ),
+        ]),
       ),
     );
   }
-
-  Future<void> action(BuildContext c, WidgetRef ref, String v) async {
-    if(v=='pin'){await ref.read(postsRepositoryProvider).setPinned(item.id,!item.isPinned);ref.invalidate(feedItemsProvider);ref.invalidate(myPostsProvider);if(c.mounted)ScaffoldMessenger.of(c).showSnackBar(SnackBar(content:Text(item.isPinned?'Sabitleme kaldırıldı.':'Gönderi profilinde en üste sabitlendi.')));return;}
-    if(v=='collection'){await _chooseCollection(c,ref);return;}
-    if (v == 'report') {
-      final input=await showReportDialog(c,target:'Gönderi',reasons:const ['Spam veya yanıltıcı','Taciz / nefret','Uygunsuz içerik','Taklit / yanıltıcı kimlik','Diğer']);
-      if(input!=null){final ok=await ref.read(postsRepositoryProvider).reportPost(item.id,input.reason,details:input.details);if(c.mounted)ScaffoldMessenger.of(c).showSnackBar(SnackBar(content:Text(ok?'Şikâyet dosyan oluşturuldu. Destek & Taleplerim bölümünden durumunu takip edebilirsin.':'Şikâyet şu anda gönderilemedi. Lütfen tekrar dene.')));}
-      return;
-    }
-    if (v == 'mute') { await ref.read(v23SocialRepositoryProvider).setUserMuted(item.userId,true); ref.invalidate(feedItemsProvider); if (c.mounted) ScaffoldMessenger.of(c).showSnackBar(const SnackBar(content: Text('Kullanıcı sessize alındı.'))); return; }
-    if (v == 'hide') { await ref.read(postsRepositoryProvider).hidePost(item.id); ref.invalidate(feedItemsProvider); ref.invalidate(myPostsProvider); return; }
-    if (v == 'delete') {
-      final ok =
-          await showDialog<bool>(
-            context: c,
-            builder: (_) => AlertDialog(
-              title: const Text('Gönderiyi sil?'),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(c, false),
-                  child: const Text('Vazgeç'),
-                ),
-                FilledButton(
-                  onPressed: () => Navigator.pop(c, true),
-                  child: const Text('Sil'),
-                ),
-              ],
-            ),
-          ) ??
-          false;
-      if (ok) {
-        await ref.read(postsRepositoryProvider).deletePost(item.id);
-        ref.invalidate(feedItemsProvider);
-        ref.invalidate(myPostsProvider);
-        ref.invalidate(profileStatsProvider);
-      }
-    } else if(v=='edit') {
-      final textController=TextEditingController(text:_cleanLegacyBody(item.body));
-      final locationController=TextEditingController(text:item.locationLabel);
-      var sport=item.sport;
-      var visibility=item.visibility;
-      var allowComments=item.allowComments;
-      final result=await showModalBottomSheet<Map<String,dynamic>>(
-        context:c,
-        isScrollControlled:true,
-        showDragHandle:true,
-        builder:(sheet)=>StatefulBuilder(builder:(sheet,setSheet)=>SafeArea(
-          child:Padding(
-            padding:EdgeInsets.fromLTRB(16,4,16,16+MediaQuery.viewInsetsOf(sheet).bottom),
-            child:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-              const Text('Gönderiyi düzenle',style:TextStyle(fontSize:22,fontWeight:FontWeight.w900)),
-              const SizedBox(height:4),
-              const Text('Medya ayrı kalır; burada yalnız gönderi metni ve bilgileri düzenlenir.'),
-              const SizedBox(height:14),
-              TextField(controller:textController,autofocus:true,minLines:3,maxLines:7,maxLength:2000,decoration:const InputDecoration(labelText:'Gönderi metni')),
-              const SizedBox(height:10),
-              DropdownButtonFormField<SportCategory>(
-                initialValue:sport,
-                isExpanded:true,
-                decoration:const InputDecoration(labelText:'Spor (isteğe bağlı)',prefixIcon:Icon(Icons.sports_rounded)),
-                items:[const DropdownMenuItem(value:SportCategory.all,child:Text('Spor seçme')),for(final x in SportCategory.values.where((e)=>e!=SportCategory.all))DropdownMenuItem(value:x,child:Text(x.title,overflow:TextOverflow.ellipsis))],
-                onChanged:(v)=>setSheet(()=>sport=v??SportCategory.all),
-              ),
-              const SizedBox(height:10),
-              DropdownButtonFormField<String>(
-                initialValue:visibility,
-                decoration:const InputDecoration(labelText:'Görünürlük',prefixIcon:Icon(Icons.visibility_outlined)),
-                items:const [DropdownMenuItem(value:'public',child:Text('Herkese açık')),DropdownMenuItem(value:'followers',child:Text('Takipçiler')),DropdownMenuItem(value:'close_friends',child:Text('Yakın arkadaşlar')),DropdownMenuItem(value:'only_me',child:Text('Sadece ben'))],
-                onChanged:(v)=>setSheet(()=>visibility=v??'public'),
-              ),
-              const SizedBox(height:10),
-              TextField(controller:locationController,maxLength:120,decoration:const InputDecoration(labelText:'Konum (isteğe bağlı)',prefixIcon:Icon(Icons.location_on_outlined))),
-              SwitchListTile(contentPadding:EdgeInsets.zero,value:allowComments,onChanged:(v)=>setSheet(()=>allowComments=v),title:const Text('Yorumlara izin ver'),secondary:const Icon(Icons.mode_comment_outlined)),
-              const SizedBox(height:8),
-              FilledButton.icon(onPressed:()=>Navigator.pop(sheet,{'content':textController.text,'sport':sport,'visibility':visibility,'location':locationController.text,'allow_comments':allowComments}),icon:const Icon(Icons.check_rounded),label:const Text('Değişiklikleri kaydet')),
-              TextButton(onPressed:()=>Navigator.pop(sheet),child:const Text('Vazgeç')),
-            ])),
-          ),
-        )),
-      );
-      textController.dispose();locationController.dispose();
-      if(result!=null&&(result['content']??'').toString().trim().isNotEmpty){
-        try{
-          await ref.read(postsRepositoryProvider).updatePost(item.id,(result['content']??'').toString(),sport:result['sport'] as SportCategory?,visibility:(result['visibility']??'public').toString(),locationLabel:(result['location']??'').toString(),allowComments:result['allow_comments']==true);
-          ref.invalidate(feedItemsProvider);ref.invalidate(myPostsProvider);
-          if(c.mounted) {
-            ScaffoldMessenger.of(c).showSnackBar(const SnackBar(content:Text('Gönderi güncellendi.')));
-          }
-        }catch(e){if(c.mounted)ScaffoldMessenger.of(c).showSnackBar(SnackBar(content:Text('Gönderi güncellenemedi: $e')));}
-      }
-    }
-  }
-
-  Future<void> _chooseCollection(BuildContext c,WidgetRef ref) async {
-    try {
-      final picked = await pickCollection(c, ref);
-      if (picked == null) {
-        return;
-      }
-      await ref.read(v23SocialRepositoryProvider).addUniversalCollectionItem(
-        collectionId: picked['id'].toString(),
-        itemType: 'post',
-        sourceId: item.id,
-        metadata: {
-          'author': item.author,
-          'body': _cleanLegacyBody(item.body),
-          'media_url': item.imageUrl,
-        },
-      );
-      ref.invalidate(collectionsProvider);
-      if (c.mounted) ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text('${picked['name']} koleksiyonuna eklendi.')));
-    } catch (e) {
-      if (c.mounted) {
-        ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text('Koleksiyona eklenemedi: $e')));
-      }
-    }
-  }
-
-  Future<void> _share(FeedItem item) async {final link='${Uri.base.origin}/#/post/${item.id}';await Share.share('${item.author}: ${_cleanLegacyBody(item.body)}\n$link');}
-
 }
-
-class _SharedNewsCard extends StatelessWidget{const _SharedNewsCard({required this.news});final NewsShareDraft news;@override Widget build(BuildContext context)=>Material(color:Theme.of(context).colorScheme.surfaceContainerHigh,borderRadius:BorderRadius.circular(20),clipBehavior:Clip.antiAlias,child:InkWell(onTap:()async{final u=Uri.tryParse(news.url);if(u!=null)await launchUrl(u,mode:LaunchMode.externalApplication);},child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[if(news.imageUrl.isNotEmpty)CachedNetworkImage(imageUrl:news.imageUrl,width:double.infinity,height:210,fit:BoxFit.cover,memCacheHeight:700,placeholder:(_,__)=>const SizedBox(height:210,child:Center(child:CircularProgressIndicator(strokeWidth:2))),errorWidget:(_,__,___)=>const SizedBox.shrink()),Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Row(children:[Icon(Icons.newspaper_rounded,size:17,color:Theme.of(context).colorScheme.primary),const SizedBox(width:7),Expanded(child:Text('${news.source} • ${news.category}',style:TextStyle(color:Theme.of(context).colorScheme.primary,fontWeight:FontWeight.w800,fontSize:12))),const Icon(Icons.open_in_new_rounded,size:16)]),const SizedBox(height:7),Text(news.title,style:const TextStyle(fontSize:17,fontWeight:FontWeight.w900)),if(news.description.isNotEmpty)...[const SizedBox(height:5),Text(news.description,maxLines:3,overflow:TextOverflow.ellipsis,style:Theme.of(context).textTheme.bodySmall)]]))])));}
-
-
-String _cleanLegacyBody(String raw){
-  final v=raw.trim();
-  if(!v.contains('|||')) {
-    return v;
-  }
-  final parts=v.split('|||').map((e)=>e.trim()).where((e)=>e.isNotEmpty).toList();
-  if(parts.isEmpty) {
-    return v;
-  }
-  return parts.last;
-}
-
-bool _looksLikeVideo(String url){final u=url.toLowerCase().split('?').first;return u.endsWith('.mp4')||u.endsWith('.webm')||u.endsWith('.mov')||u.endsWith('.m4v')||u.endsWith('.m3u8');}

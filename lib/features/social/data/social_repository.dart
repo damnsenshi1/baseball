@@ -3,6 +3,7 @@ import '../../moderation/report_service.dart';
 import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/qa/qa_diagnostics.dart';
 import '../../auth/data/account_switcher.dart';
 
 final socialRepositoryProvider = Provider<SocialRepository>(
@@ -63,6 +64,11 @@ class CommentItem {
     this.likedByMe = false,
     this.createdAt,
   });
+
+  CommentItem withLike(bool liked, int count) => CommentItem(
+        id: id, userId: userId, author: author, username: username, avatarUrl: avatarUrl, body: body,
+        parentId: parentId, mediaUrl: mediaUrl, mediaType: mediaType, likeCount: count, likedByMe: liked, createdAt: createdAt,
+      );
 }
 
 class SocialRepository {
@@ -107,10 +113,7 @@ class SocialRepository {
           .eq('user_id', _userId)
           .eq('post_id', postId);
     } else {
-      await _client.from('post_bookmarks').insert({
-        'user_id': _userId,
-        'post_id': postId,
-      });
+      await _client.from('post_bookmarks').upsert({'user_id': _userId, 'post_id': postId}, onConflict: 'user_id,post_id', ignoreDuplicates: true);
     }
   }
 
@@ -135,9 +138,6 @@ class SocialRepository {
     if(id==_userId)return 'none';
     final result=await _client.rpc('request_follow_v10',params:{'p_target':id});
     final state=(result??'none').toString();
-    try{
-      await _client.from('notifications').insert({'user_id':id,'actor_id':_userId,'type':state=='requested'?'follow_request':'follow','message':state=='requested'?'sana takip isteği gönderdi':'seni takip etmeye başladı','is_read':false});
-    }catch(_){}
     return state;
   }
 
@@ -348,30 +348,18 @@ class SocialRepository {
         .insert({'post_id': postId, 'user_id': _userId, 'content': v, if(parentId.isNotEmpty)'parent_id':parentId,if(mediaUrl.isNotEmpty)'media_url':mediaUrl,'media_type':mediaUrl.isEmpty?'text':mediaType})
         .select('id')
         .single();
-    await _client.rpc(
-      'award_activity',
-      params: {'activity': 'comment', 'event_key': 'comment:${r['id']}'},
-    );
-    await notifyMentions(v,postId:postId);
+    // Yorum kaydedildi; puan yazılamazsa yorum başarısız sayılmaz.
     try {
-      final post = await _client.from('posts').select('user_id').eq('id', postId).maybeSingle();
-      final owner = post?['user_id']?.toString();
-      if (owner != null && owner.isNotEmpty && owner != _userId) {
-        await _client.from('notifications').insert({
-          'user_id': owner,
-          'actor_id': _userId,
-          'type': 'comment',
-          'post_id': postId,
-          'message': 'gönderine yorum yaptı',
-          'is_read': false,
-        });
-      }
-    } catch (_) {}
+      await _client.rpc('award_activity', params: {'activity': 'comment', 'event_key': 'comment:${r['id']}'});
+    } catch (e) {
+      QaDiagnostics.record(e, kind: 'award_activity', context: 'comment');
+    }
+    await notifyMentions(v,postId:postId);
   }
 
 
   Future<void> toggleCommentLike(String commentId,bool liked) async {
-    if(liked){await _client.from('comment_likes').delete().eq('comment_id',commentId).eq('user_id',_userId);}else{await _client.from('comment_likes').insert({'comment_id':commentId,'user_id':_userId});}
+    if(liked){await _client.from('comment_likes').delete().eq('comment_id',commentId).eq('user_id',_userId);}else{await _client.from('comment_likes').upsert({'comment_id':commentId,'user_id':_userId},onConflict:'comment_id,user_id',ignoreDuplicates:true);}
   }
 
   Future<bool> reportComment(String commentId, {String reason = 'Yorum bildirimi', String details = ''}) async {
@@ -389,8 +377,8 @@ class SocialRepository {
     await _client.from('comments').update({'content':v}).eq('id',id).eq('user_id',_userId);
   }
 
-  Future<void> deleteComment(String id) async =>
-      _client.from('comments').delete().eq('id', id).eq('user_id', _userId);
+  /// Kendi yorumunu ya da kendi gönderisine yazılan yorumu siler.
+  Future<void> deleteComment(String id) => _client.from('comments').delete().eq('id', id);
 
   Future<void> notifyMentions(String text,{String postId=''}) async {
     final names=RegExp(r'@([A-Za-z0-9_.]{1,32})').allMatches(text).map((m)=>m.group(1)!).toSet();
@@ -422,10 +410,6 @@ final profileStatsProvider = FutureProvider<ProfileStats>((ref) {
 final bookmarksProvider = FutureProvider<Set<String>>((ref) {
   ref.watch(authScopeProvider);
   return ref.read(socialRepositoryProvider).getMyBookmarks();
-});
-final commentsProvider = FutureProvider.family<List<CommentItem>, String>((ref, id) {
-  ref.watch(authScopeProvider);
-  return ref.read(socialRepositoryProvider).getComments(id);
 });
 final notificationsProvider = StreamProvider<List<AppNotification>>((ref) async* {
   ref.watch(authScopeProvider);

@@ -27,7 +27,7 @@ class MentionTextField extends StatefulWidget {
   final String hintText;
   final bool enabled;
   final int minLines;
-  final int maxLines;
+  final int? maxLines;
   final int? maxLength;
   final bool autofocus;
   final InputDecoration? decoration;

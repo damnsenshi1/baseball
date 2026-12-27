@@ -49,6 +49,9 @@ class FeedItem {
   final List<String> mediaUrls;
   final double? mediaRatio;
   final String coverUrl;
+
+  /// Gönderiye eklenen maç (spor, lig, kimlik, takımlar ve o anki skor).
+  final Map<String, dynamic>? match;
   final int repostCount;
   final bool isReposted, isSaved;
 
@@ -90,6 +93,7 @@ class FeedItem {
     this.mediaUrls = const [],
     this.mediaRatio,
     this.coverUrl = '',
+    this.match,
     this.repostCount = 0,
     this.isReposted = false,
     this.isSaved = false,
