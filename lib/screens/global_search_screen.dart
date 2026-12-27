@@ -80,7 +80,7 @@ class _GlobalSearchState extends ConsumerState<GlobalSearchScreen> {
 
   void _search() {
     final q = _q;
-    setState(() => _found = (ref.read(socialRepositoryProvider).searchUsers(q), ref.read(postsRepositoryProvider).searchPosts(q)).wait);
+    setState(() {_found = (ref.read(socialRepositoryProvider).searchUsers(q), ref.read(postsRepositoryProvider).searchPosts(q)).wait;});
   }
 
   void _saveRecent([List<String>? list]) {

@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../design/bb.dart';
+
 /// Shared @mention composer used by posts, reels, comments and stories.
 /// It deliberately stores the visible @username in text; repositories can
 /// resolve usernames to profile ids when persisting notifications/relations.
@@ -174,7 +176,7 @@ class _MentionTextFieldState extends State<MentionTextField> {
                       constraints: const BoxConstraints(maxHeight: 220),
                       margin: const EdgeInsets.only(top: 4),
                       decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.surfaceContainerHigh,
+                        color: Theme.of(context).colorScheme.surface,
                         borderRadius: BorderRadius.circular(16),
                         border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
                       ),
@@ -187,12 +189,8 @@ class _MentionTextFieldState extends State<MentionTextField> {
                           final avatar = (p['avatar_url'] ?? '').toString();
                           final username = (p['username'] ?? '').toString();
                           return ListTile(
-                            dense: true,
-                            leading: CircleAvatar(
-                              radius: 17,
-                              backgroundImage: avatar.isEmpty ? null : NetworkImage(avatar),
-                              child: avatar.isEmpty ? const Icon(Icons.person_outline, size: 18) : null,
-                            ),
+                            minTileHeight: 54,
+                            leading: Avatar(name: (p['display_name'] ?? username).toString(), url: avatar, size: 36),
                             title: Text((p['display_name'] ?? username).toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
                             subtitle: Text('@$username'),
                             onTap: () => _choose(p),
@@ -202,146 +200,6 @@ class _MentionTextFieldState extends State<MentionTextField> {
                     ),
         ),
       ],
-    );
-  }
-}
-
-Future<Map<String, dynamic>?> showMentionPicker(BuildContext context, {String initialQuery = ''}) {
-  return showModalBottomSheet<Map<String, dynamic>>(
-    context: context,
-    isScrollControlled: true,
-    showDragHandle: true,
-    builder: (_) => _MentionPickerSheet(initialQuery: initialQuery),
-  );
-}
-
-/// Owns its controller and async search generation for the full bottom-sheet
-/// lifecycle. This prevents "TextEditingController used after being disposed"
-/// / setState-after-dispose crashes while a mobile sheet is animating closed.
-class _MentionPickerSheet extends StatefulWidget {
-  const _MentionPickerSheet({required this.initialQuery});
-  final String initialQuery;
-
-  @override
-  State<_MentionPickerSheet> createState() => _MentionPickerSheetState();
-}
-
-class _MentionPickerSheetState extends State<_MentionPickerSheet> {
-  late final TextEditingController _controller;
-  Timer? _debounce;
-  List<Map<String, dynamic>> _rows = const [];
-  bool _busy = false;
-  int _generation = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = TextEditingController(text: widget.initialQuery.replaceFirst(RegExp(r'^@'), ''));
-    WidgetsBinding.instance.addPostFrameCallback((_) => _search(_controller.text));
-  }
-
-  @override
-  void dispose() {
-    _generation++;
-    _debounce?.cancel();
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _schedule(String raw) {
-    _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 180), () => _search(raw));
-  }
-
-  Future<void> _search(String raw) async {
-    final generation = ++_generation;
-    final q = raw.trim().replaceFirst(RegExp(r'^@'), '');
-    if (mounted) setState(() => _busy = true);
-    try {
-      final uid = Supabase.instance.client.auth.currentUser?.id ?? '';
-      final client = Supabase.instance.client;
-      List<Map<String, dynamic>> result = [];
-      if (q.isEmpty) {
-        var req = client.from('profiles').select('id,display_name,username,avatar_url');
-        if (uid.isNotEmpty) req = req.neq('id', uid);
-        result = List<Map<String, dynamic>>.from(await req.limit(30) as List);
-      } else {
-        var byUser = client.from('profiles').select('id,display_name,username,avatar_url').ilike('username', '%$q%');
-        var byName = client.from('profiles').select('id,display_name,username,avatar_url').ilike('display_name', '%$q%');
-        if (uid.isNotEmpty) {
-          byUser = byUser.neq('id', uid);
-          byName = byName.neq('id', uid);
-        }
-        final a = List<Map<String, dynamic>>.from(await byUser.limit(30) as List);
-        final b = List<Map<String, dynamic>>.from(await byName.limit(30) as List);
-        final seen = <String>{};
-        result = [for (final r in [...a, ...b]) if (seen.add((r['id'] ?? '').toString())) r].take(30).toList();
-      }
-      if (!mounted || generation != _generation) return;
-      setState(() => _rows = result);
-    } catch (_) {
-      if (mounted && generation == _generation) setState(() => _rows = const []);
-    } finally {
-      if (mounted && generation == _generation) setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SafeArea(
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.viewInsetsOf(context).bottom),
-        child: SizedBox(
-          height: MediaQuery.sizeOf(context).height * .62,
-          child: Column(
-            children: [
-              const Align(
-                alignment: Alignment.centerLeft,
-                child: Text('Kişiden bahset', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _controller,
-                autofocus: true,
-                onChanged: _schedule,
-                decoration: InputDecoration(
-                  prefixIcon: const Icon(Icons.alternate_email_rounded),
-                  hintText: '@kullanıcı ara',
-                  suffixIcon: _busy
-                      ? const Padding(
-                          padding: EdgeInsets.all(12),
-                          child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
-                        )
-                      : null,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Expanded(
-                child: _rows.isEmpty
-                    ? Center(child: Text(_busy ? 'Aranıyor…' : 'Kullanıcı bulunamadı.'))
-                    : ListView.builder(
-                        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                        itemCount: _rows.length,
-                        itemBuilder: (_, i) {
-                          final p = _rows[i];
-                          final avatar = (p['avatar_url'] ?? '').toString();
-                          final username = (p['username'] ?? '').toString();
-                          return ListTile(
-                            leading: CircleAvatar(
-                              backgroundImage: avatar.isEmpty ? null : NetworkImage(avatar),
-                              child: avatar.isEmpty ? const Icon(Icons.person_outline) : null,
-                            ),
-                            title: Text((p['display_name'] ?? username).toString(), style: const TextStyle(fontWeight: FontWeight.w800)),
-                            subtitle: Text('@$username'),
-                            onTap: () => Navigator.pop(context, p),
-                          );
-                        },
-                      ),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

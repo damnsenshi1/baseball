@@ -527,14 +527,14 @@ class ModerationScreen extends ConsumerWidget {
           length: owner ? 5 : 4,
           child: Scaffold(
             appBar: AppBar(
-              title: Text('Güvenlik Merkezi • ${value.toUpperCase()}'),
+              title: Text('Yönetim'),
               bottom: TabBar(
                 isScrollable: true,
                 tabs: [
-                  const Tab(text: 'Raporlar', icon: Icon(Icons.flag_rounded)),
+                  const Tab(text: 'Şikâyetler', icon: Icon(Icons.flag_rounded)),
                   const Tab(text: 'Kullanıcılar', icon: Icon(Icons.people_alt_rounded)),
                   const Tab(text: 'Test Merkezi', icon: Icon(Icons.science_rounded)),
-                  const Tab(text: 'Ticketlar', icon: Icon(Icons.support_agent_rounded)),
+                  const Tab(text: 'Destek', icon: Icon(Icons.support_agent_rounded)),
                   if (owner) const Tab(text: 'Yetkiler', icon: Icon(Icons.admin_panel_settings_rounded)),
                 ],
               ),
@@ -652,7 +652,7 @@ class _ReportsTabState extends ConsumerState<_ReportsTab> {
             for (final report in filtered) _ReportCard(report: report),
           if (moderationTickets.isNotEmpty) ...[
             const SizedBox(height: 20),
-            const Text('Destek üzerinden gelen şikâyetler', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+            const Text('Destek üzerinden gelen şikâyetler', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
             const SizedBox(height: 10),
             for (final ticket in moderationTickets) _ModerationTicketCard(ticket: ticket),
           ],
@@ -678,15 +678,14 @@ class _ModerationHero extends StatelessWidget {
   final int reportCount, ticketCount;
   @override
   Widget build(BuildContext context) => ModernCard(
-        gradient: LinearGradient(colors: [Theme.of(context).colorScheme.primary.withValues(alpha: .22), Theme.of(context).colorScheme.surfaceContainerHigh]),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Row(children: [Icon(Icons.shield_rounded, size: 30), SizedBox(width: 10), Expanded(child: Text('Moderasyon Kontrol Merkezi', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w900)))]),
+          const Row(children: [Icon(Icons.shield_rounded, size: 30), SizedBox(width: 10), Expanded(child: Text('Şikâyetler', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700)))]),
           const SizedBox(height: 8),
-          const Text('Rapor olsun veya olmasın kullanıcı yaptırımı ve içerik yönetimi uygulanabilir.'),
+          const Text('Şikâyet olmasa da Kullanıcılar bölümünden işlem yapabilirsin.'),
           const SizedBox(height: 14),
           Wrap(spacing: 8, runSpacing: 8, children: [
-            Chip(avatar: const Icon(Icons.flag_outlined, size: 18), label: Text('$reportCount rapor')),
-            Chip(avatar: const Icon(Icons.support_agent_rounded, size: 18), label: Text('$ticketCount şikâyet dosyası')),
+            Chip(avatar: const Icon(Icons.flag_outlined, size: 18), label: Text('$reportCount şikâyet')),
+            Chip(avatar: const Icon(Icons.support_agent_rounded, size: 18), label: Text('$ticketCount itiraz')),
           ]),
         ]),
       );
@@ -733,7 +732,7 @@ class _ReportCard extends ConsumerWidget {
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Row(children: [
-                    Expanded(child: Text('$type • $reason', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15.5))),
+                    Expanded(child: Text('$type • $reason', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5))),
                     const SizedBox(width: 6),
                     _StatusDot(status: status),
                   ]),
@@ -743,7 +742,7 @@ class _ReportCard extends ConsumerWidget {
                   Row(children: [
                     Icon(Icons.person_rounded, size: 15, color: Theme.of(context).colorScheme.primary),
                     const SizedBox(width: 5),
-                    Expanded(child: Text('Hedef: $ownerName${ownerUsername.isEmpty ? '' : ' • @$ownerUsername'}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800))),
+                    Expanded(child: Text('Hedef: $ownerName${ownerUsername.isEmpty ? '' : ' • @$ownerUsername'}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700))),
                   ]),
                   const SizedBox(height: 3),
                   Text('Şikâyet eden: $reporterName', maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.labelMedium),
@@ -827,7 +826,7 @@ Future<void> _showReportDetail(BuildContext context, WidgetRef ref, Map<String, 
             const Icon(Icons.gavel_rounded, size: 30),
             const SizedBox(width: 10),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('Şikâyet inceleme', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
+              const Text('Şikâyet inceleme', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
               Text('$type • ${report['status'] ?? 'pending'}', style: Theme.of(sheet).textTheme.bodySmall),
             ])),
           ]),
@@ -842,8 +841,8 @@ Future<void> _showReportDetail(BuildContext context, WidgetRef ref, Map<String, 
                 ),
                 const SizedBox(width: 12),
                 Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  const Text('Şikâyet edilen kullanıcı', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
-                  Text((owner['display_name'] ?? owner['username'] ?? targetUserId).toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
+                  const Text('Şikâyet edilen kullanıcı', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                  Text((owner['display_name'] ?? owner['username'] ?? targetUserId).toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
                   if ((owner['username'] ?? '').toString().isNotEmpty) Text('@${owner['username']}'),
                 ])),
                 IconButton(
@@ -855,7 +854,7 @@ Future<void> _showReportDetail(BuildContext context, WidgetRef ref, Map<String, 
             ),
           if (targetUserId.isNotEmpty) const SizedBox(height: 10),
           ModernCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(reason, style: TextStyle(color: Theme.of(sheet).colorScheme.error, fontWeight: FontWeight.w900, fontSize: 17)),
+            Text(reason, style: TextStyle(color: Theme.of(sheet).colorScheme.error, fontWeight: FontWeight.w700, fontSize: 17)),
             if (details.isNotEmpty) ...[const SizedBox(height: 6), Text(details)],
             const Divider(height: 24),
             Text('Şikâyet eden: ${(reporter['display_name'] ?? reporter['username'] ?? 'Kullanıcı')}'),
@@ -870,7 +869,7 @@ Future<void> _showReportDetail(BuildContext context, WidgetRef ref, Map<String, 
           ],
           if (reportId.isNotEmpty) ...[
             const SizedBox(height: 16),
-            const Text('Rapor işlemleri', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
+            const Text('Rapor işlemleri', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
             const SizedBox(height: 8),
             Wrap(spacing: 8, runSpacing: 8, children: [
               ModernButton(label: 'İnceleniyor', variant: ModernButtonVariant.tonal, onPressed: () => _safeAction(sheet, () => repo.status(reportId, 'reviewing'), 'Rapor incelemeye alındı.', onDone: () => ref.invalidate(moderationReportsProvider))),
@@ -880,7 +879,7 @@ Future<void> _showReportDetail(BuildContext context, WidgetRef ref, Map<String, 
           ],
           if (['post', 'reel', 'story', 'comment', 'reply'].contains(type) && targetId.isNotEmpty) ...[
             const SizedBox(height: 16),
-            const Text('İçerik işlemleri', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
+            const Text('İçerik işlemleri', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
             const SizedBox(height: 8),
             ModernButton(
               label: 'İçeriği kaldır / sil',
@@ -898,7 +897,7 @@ Future<void> _showReportDetail(BuildContext context, WidgetRef ref, Map<String, 
             ),
           ],
           const SizedBox(height: 16),
-          const Text('Kullanıcı işlemleri', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
+          const Text('Kullanıcı işlemleri', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
           const SizedBox(height: 8),
           if (targetUserId.isEmpty)
             const _EmptyCard(icon: Icons.person_off_outlined, title: 'Hedef kullanıcı çözümlenemedi', body: 'Eski raporlarda içerik sahibi snapshot’a kaydedilmemiş olabilir. Yeni şikâyetlerde kullanıcı bilgisi otomatik korunur.')
@@ -953,7 +952,7 @@ class _UsersTabState extends ConsumerState<_UsersTab> {
       Padding(
         padding: const EdgeInsets.fromLTRB(14, 14, 14, 8),
         child: ModernCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('Kullanıcı Moderasyonu', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
+          const Text('Kullanıcı Moderasyonu', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
           const SizedBox(height: 5),
           const Text('Şikâyet beklemeden kullanıcı ara, yaptırım uygula ve içeriklerini yönet.'),
           const SizedBox(height: 12),
@@ -995,7 +994,7 @@ class _UsersTabState extends ConsumerState<_UsersTab> {
                     CircleAvatar(radius: 25, backgroundImage: avatar.isEmpty ? null : NetworkImage(avatar), child: avatar.isEmpty ? const Icon(Icons.person_rounded) : null),
                     const SizedBox(width: 12),
                     Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text((user['display_name'] ?? user['username'] ?? 'Kullanıcı').toString(), style: const TextStyle(fontWeight: FontWeight.w900)),
+                      Text((user['display_name'] ?? user['username'] ?? 'Kullanıcı').toString(), style: const TextStyle(fontWeight: FontWeight.w700)),
                       Text('@${user['username'] ?? ''} • ${user['app_role'] ?? 'user'}'),
                     ])),
                     FilledButton.tonal(onPressed: () => _showUserModeration(context, ref, user), child: const Text('Yönet')),
@@ -1037,7 +1036,7 @@ Future<void> _showUserModeration(BuildContext context, WidgetRef ref, Map<String
               CircleAvatar(radius: 30, backgroundImage: avatar.isEmpty ? null : NetworkImage(avatar), child: avatar.isEmpty ? const Icon(Icons.person_rounded) : null),
               const SizedBox(width: 12),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text((user['display_name'] ?? user['username'] ?? 'Kullanıcı').toString(), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
+                Text((user['display_name'] ?? user['username'] ?? 'Kullanıcı').toString(), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
                 Text('@${user['username'] ?? ''} • ${user['app_role'] ?? 'user'}'),
               ])),
             ]),
@@ -1046,11 +1045,11 @@ Future<void> _showUserModeration(BuildContext context, WidgetRef ref, Map<String
             const SizedBox(height: 8),
             ModernButton(label: 'Aktif yaptırımları kaldır', variant: ModernButtonVariant.outlined, icon: Icons.settings_backup_restore_rounded, expanded: true, onPressed: () => _safeAction(sheet, () => repo.revokeSanctions(userId), 'Yaptırımlar kaldırıldı.')),
             const SizedBox(height: 18),
-            Text('Aktif yaptırımlar (${sanctions.length})', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
+            Text('Aktif yaptırımlar (${sanctions.length})', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
             const SizedBox(height: 8),
             if (sanctions.isEmpty) const Text('Aktif yaptırım yok.') else for (final s in sanctions) ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.policy_outlined), title: Text((s['action'] ?? 'işlem').toString()), subtitle: Text('${s['reason'] ?? ''}${(s['ends_at'] ?? '').toString().isEmpty ? '' : '\nBitiş: ${s['ends_at']}'}')),
             const Divider(height: 30),
-            Text('Son içerikler (${content.length})', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
+            Text('Son içerikler (${content.length})', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
             const SizedBox(height: 8),
             if (content.isEmpty)
               const Text('Yönetilebilecek içerik bulunamadı.')
@@ -1158,14 +1157,14 @@ class _ModerationTicketCard extends ConsumerWidget {
           const CircleAvatar(child: Icon(Icons.support_agent_rounded)),
           const SizedBox(width: 12),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(ticket.subject, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w900)),
+            Text(ticket.subject, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
             const SizedBox(height: 3),
             Text(parsed.$1.isEmpty ? ticket.body : '${parsed.$1} • ${parsed.$2}', maxLines: 2, overflow: TextOverflow.ellipsis),
             const SizedBox(height: 4),
-            Text(ticketStatus(ticket.status), style: TextStyle(color: Theme.of(context).colorScheme.primary, fontSize: 12, fontWeight: FontWeight.w800)),
+            Text(ticketStatus(ticket.status), style: TextStyle(color: Theme.of(context).colorScheme.primary, fontSize: 13, fontWeight: FontWeight.w700)),
           ])),
           IconButton(
-            tooltip: 'Ticket mesajları',
+            tooltip: 'Destek mesajları',
             onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => TicketChatScreen(ticket: ticket, staff: true))),
             icon: const Icon(Icons.chat_bubble_outline_rounded),
           ),
@@ -1221,7 +1220,7 @@ class _TicketsTabState extends ConsumerState<_TicketsTab> {
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             child: Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
-              Text('${selected.length} seçili', style: const TextStyle(fontWeight: FontWeight.w900)),
+              Text('${selected.length} seçili', style: const TextStyle(fontWeight: FontWeight.w700)),
               TextButton.icon(onPressed: busy ? null : () => _bulk('resolved'), icon: const Icon(Icons.done_all_rounded), label: const Text('Çöz')),
               TextButton.icon(onPressed: busy ? null : () => _bulk('dismissed'), icon: const Icon(Icons.block_rounded), label: const Text('Reddet')),
               TextButton.icon(onPressed: busy ? null : () => _bulk('delete'), icon: const Icon(Icons.delete_sweep_rounded), label: const Text('Sil')),
@@ -1236,7 +1235,7 @@ class _TicketsTabState extends ConsumerState<_TicketsTab> {
           data: (items) => RefreshIndicator(
             onRefresh: () async => ref.invalidate(staffTicketsProvider),
             child: items.isEmpty
-                ? ListView(children: const [SizedBox(height: 180), Center(child: Text('Ticket yok.'))])
+                ? ListView(children: const [SizedBox(height: 180), Center(child: Text('Bekleyen destek mesajı yok.'))])
                 : ListView.separated(
                     padding: const EdgeInsets.all(14),
                     itemCount: items.length,
@@ -1250,7 +1249,7 @@ class _TicketsTabState extends ConsumerState<_TicketsTab> {
                         child: Row(children: [
                           Checkbox(value: checked, onChanged: (v) => setState(() => v == true ? selected.add(t.id) : selected.remove(t.id))),
                           const SizedBox(width: 8),
-                          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(t.subject, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w900)), Text('${t.category} • ${ticketStatus(t.status)}'), Text(t.body, maxLines: 1, overflow: TextOverflow.ellipsis)])),
+                          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(t.subject, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)), Text('${t.category} • ${ticketStatus(t.status)}'), Text(t.body, maxLines: 1, overflow: TextOverflow.ellipsis)])),
                           const Icon(Icons.chevron_right_rounded),
                         ]),
                       );
@@ -1313,7 +1312,7 @@ Future<void> _showSanctionDialog(BuildContext context, ModerationRepository repo
     builder: (sheet) => StatefulBuilder(builder: (sheet, setState) => Padding(
       padding: EdgeInsets.fromLTRB(16, 4, 16, 16 + MediaQuery.viewInsetsOf(sheet).bottom),
       child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('Kullanıcı eylemi', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
+        const Text('Kullanıcı eylemi', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
         const SizedBox(height: 8),
         const Text('Bu işlem için aktif bir şikâyet bulunması gerekmez.'),
         const SizedBox(height: 14),
@@ -1372,11 +1371,11 @@ Future<void> _showHistory(BuildContext context, ModerationRepository repo, Strin
   await showModalBottomSheet<void>(context: context, isScrollControlled: true, useSafeArea: true, showDragHandle: true, builder: (sheet) => FractionallySizedBox(
     heightFactor: .72,
     child: ListView(padding: const EdgeInsets.all(16), children: [
-      const Text('Moderasyon geçmişi', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
+      const Text('Moderasyon geçmişi', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
       const SizedBox(height: 12),
       if (notes.isEmpty && audit.isEmpty) const _EmptyCard(icon: Icons.history_toggle_off_rounded, title: 'Geçmiş boş', body: 'Bu kullanıcı veya rapor için kayıtlı işlem bulunamadı.'),
-      if (notes.isNotEmpty) ...[const Text('Notlar', style: TextStyle(fontWeight: FontWeight.w900)), for (final n in notes) ListTile(leading: const Icon(Icons.sticky_note_2_outlined), title: Text(n['note'].toString()), subtitle: Text((n['created_at'] ?? '').toString()))],
-      if (audit.isNotEmpty) ...[const Divider(height: 28), const Text('İşlemler', style: TextStyle(fontWeight: FontWeight.w900)), for (final a in audit) ListTile(leading: const Icon(Icons.admin_panel_settings_outlined), title: Text(a['action'].toString()), subtitle: Text('${a['created_at'] ?? ''} • ${a['details'] ?? ''}'))],
+      if (notes.isNotEmpty) ...[const Text('Notlar', style: TextStyle(fontWeight: FontWeight.w700)), for (final n in notes) ListTile(leading: const Icon(Icons.sticky_note_2_outlined), title: Text(n['note'].toString()), subtitle: Text((n['created_at'] ?? '').toString()))],
+      if (audit.isNotEmpty) ...[const Divider(height: 28), const Text('İşlemler', style: TextStyle(fontWeight: FontWeight.w700)), for (final a in audit) ListTile(leading: const Icon(Icons.admin_panel_settings_outlined), title: Text(a['action'].toString()), subtitle: Text('${a['created_at'] ?? ''} • ${a['details'] ?? ''}'))],
     ]),
   ));
 }
@@ -1407,7 +1406,7 @@ class _EmptyCard extends StatelessWidget {
   final IconData icon;
   final String title, body;
   @override
-  Widget build(BuildContext context) => ModernCard(child: Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Icon(icon, size: 30), const SizedBox(width: 12), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(title, style: const TextStyle(fontWeight: FontWeight.w900)), const SizedBox(height: 4), Text(body)]))])));
+  Widget build(BuildContext context) => ModernCard(child: Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Icon(icon, size: 30), const SizedBox(width: 12), Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(title, style: const TextStyle(fontWeight: FontWeight.w700)), const SizedBox(height: 4), Text(body)]))])));
 }
 
 class _ErrorState extends StatelessWidget {

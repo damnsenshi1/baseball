@@ -178,7 +178,7 @@ class _CollectionDetailState extends ConsumerState<CollectionDetailScreen> {
           future: _items,
           builder: (_, s) {
             if (s.connectionState != ConnectionState.done) return _wait();
-            if (s.hasError) return EmptyNote(text: 'Koleksiyon yüklenemedi.', action: 'Tekrar dene', onAction: () => setState(() => _items = _load()));
+            if (s.hasError) return EmptyNote(text: 'Koleksiyon yüklenemedi.', action: 'Tekrar dene', onAction: () => setState(() {_items = _load();}));
             final items = s.data!;
             if (items.isEmpty) return const EmptyNote(text: 'Bu koleksiyon henüz boş. Bir gönderinin menüsünden buraya ekleyebilirsin.');
             return ListView(children: [
@@ -199,7 +199,7 @@ class _CollectionDetailState extends ConsumerState<CollectionDetailScreen> {
                       onPressed: () async {
                         if (!await _try(context, () => ref.read(v23SocialRepositoryProvider).removeCollectionItem(_s(x['id'])))) return;
                         ref.invalidate(collectionsProvider);
-                        if (mounted) setState(() => _items = _load());
+                        if (mounted) setState(() {_items = _load();});
                       },
                     ),
                     onTap: () => _open(type, id, meta),
@@ -404,7 +404,7 @@ class StoryArchiveScreen extends ConsumerStatefulWidget {
 
 class _StoryArchiveState extends ConsumerState<StoryArchiveScreen> {
   late var _rows = ref.read(v23SocialRepositoryProvider).ownStoryArchive();
-  void _reload() => setState(() => _rows = ref.read(v23SocialRepositoryProvider).ownStoryArchive());
+  void _reload() => setState(() {_rows = ref.read(v23SocialRepositoryProvider).ownStoryArchive();});
 
   Future<void> _menu(Map<String, dynamic> row) async {
     final v = await showModalBottomSheet<String>(
@@ -585,10 +585,10 @@ class _TopicState extends ConsumerState<TopicScreen> {
           future: _posts,
           builder: (_, s) {
             if (s.connectionState != ConnectionState.done) return _wait();
-            if (s.hasError) return EmptyNote(text: 'Gönderiler yüklenemedi.', action: 'Tekrar dene', onAction: () => setState(() => _posts = _load()));
+            if (s.hasError) return EmptyNote(text: 'Gönderiler yüklenemedi.', action: 'Tekrar dene', onAction: () => setState(() {_posts = _load();}));
             final list = s.data!;
             if (list.isEmpty) return EmptyNote(title: 'Henüz gönderi yok', text: 'Bu etiketle ilk gönderiyi sen paylaş.', action: 'Gönderi yaz', onAction: () => context.push('/create'));
-            return ListView.builder(itemCount: list.length, itemBuilder: (_, i) => FeedItemCard(item: list[i], onRemoved: () => setState(() => _posts = _load())));
+            return ListView.builder(itemCount: list.length, itemBuilder: (_, i) => FeedItemCard(item: list[i], onRemoved: () => setState(() {_posts = _load();})));
           },
         ),
       );

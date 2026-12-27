@@ -354,7 +354,7 @@ class V23SocialRepository {
     }
     final verify = await c.from('post_collaborators').select('status').eq('post_id', postId).eq('user_id', uid).maybeSingle();
     if ((verify?['status'] ?? '').toString() != wanted) {
-      throw StateError('Collab durumu kaydedilemedi. Backend RPC/RLS yetkisini kontrol et.');
+      throw StateError('Ortak gönderi yanıtı kaydedilemedi.');
     }
   }
 

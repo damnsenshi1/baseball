@@ -602,7 +602,7 @@ class _TicketChatState extends State<TicketChatScreen> {
             future: _messages,
             builder: (_, s) {
               if (s.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
-              if (s.hasError) return EmptyNote(text: 'Mesajlar yüklenemedi.', action: 'Tekrar dene', onAction: () => setState(() => _messages = _repo.messages(widget.ticket.id)));
+              if (s.hasError) return EmptyNote(text: 'Mesajlar yüklenemedi.', action: 'Tekrar dene', onAction: () => setState(() {_messages = _repo.messages(widget.ticket.id);}));
               Widget bubble(String text, bool mine) => Align(
                     alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
                     child: Container(

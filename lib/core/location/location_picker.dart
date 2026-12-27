@@ -69,69 +69,37 @@ class _LocationPickerSheetState extends State<_LocationPickerSheet> {
       final place = await LocationService.instance.currentPlace();
       if (!mounted) return;
       if (place == null) {
-        setState(() => _error = 'Mevcut konum çözümlenemedi.');
+        setState(() => _error = 'Bulunduğun yerin adı bulunamadı.');
       } else {
         Navigator.pop(context, place);
       }
     } catch (_) {
-      if (mounted) setState(() => _error = 'Konum izni kapalı veya konum servisine ulaşılamadı.');
+      if (mounted) setState(() => _error = 'Konum alınamadı. Telefonun konum iznini kontrol et.');
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
 
   @override
-  Widget build(BuildContext context) {
-    final h = MediaQuery.sizeOf(context).height * .72;
-    return SafeArea(
-      child: SizedBox(
-        height: h,
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 4, 18, 10),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Text('Konum ekle', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900)),
-                const SizedBox(height: 4),
-                Text('Tam koordinat paylaşılmaz; yalnız seçtiğin mekan/şehir etiketi görünür.', style: Theme.of(context).textTheme.bodySmall),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: _query,
-                  autofocus: true,
-                  onChanged: _changed,
-                  decoration: const InputDecoration(prefixIcon: Icon(Icons.search_rounded), hintText: 'Stadyum, mekan veya şehir ara…'),
-                ),
-              ]),
-            ),
-            ListTile(
-              leading: CircleAvatar(backgroundColor: Theme.of(context).colorScheme.primaryContainer, child: const Icon(Icons.my_location_rounded)),
-              title: const Text('Yakınımdaki konumu kullan', style: TextStyle(fontWeight: FontWeight.w800)),
-              subtitle: const Text('Cihaz konumu yalnızca mekan etiketini bulmak için kullanılır.'),
-              trailing: _loading ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.chevron_right_rounded),
-              onTap: _loading ? null : _nearMe,
-            ),
-            if (_error.isNotEmpty) Padding(padding: const EdgeInsets.all(12), child: Text(_error, style: TextStyle(color: Theme.of(context).colorScheme.error))),
-            const Divider(height: 1),
-            Expanded(
-              child: _results.isEmpty
-                  ? Center(child: Text(_query.text.trim().length < 2 ? 'Aramaya başla veya mevcut konumunu kullan.' : (_loading ? 'Aranıyor…' : 'Sonuç bulunamadı.')))
-                  : ListView.separated(
-                      itemCount: _results.length,
-                      separatorBuilder: (_, __) => const Divider(height: 1),
-                      itemBuilder: (_, i) {
-                        final p = _results[i];
-                        return ListTile(
-                          leading: const Icon(Icons.location_on_outlined),
-                          title: Text(p.label, maxLines: 2, overflow: TextOverflow.ellipsis),
-                          subtitle: p.type.isEmpty ? null : Text(p.type),
-                          onTap: () => Navigator.pop(context, p),
-                        );
-                      },
-                    ),
-            ),
-          ],
+  Widget build(BuildContext context) => SafeArea(
+        child: Padding(
+          padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+          child: SizedBox(
+            height: MediaQuery.sizeOf(context).height * .56,
+            child: Column(children: [
+              Text('Konum ekle', style: Theme.of(context).textTheme.titleLarge),
+              Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 4), child: TextField(controller: _query, autofocus: true, onChanged: _changed, decoration: const InputDecoration(prefixIcon: Icon(Icons.search_rounded), hintText: 'Stadyum, salon ya da şehir'))),
+              if (_loading) const LinearProgressIndicator(),
+              Expanded(
+                child: ListView(children: [
+                  ListTile(leading: const Icon(Icons.my_location_rounded), title: const Text('Bulunduğum yer'), subtitle: const Text('Yalnızca yerin adı görünür.'), onTap: _loading ? null : _nearMe),
+                  if (_error.isNotEmpty) Padding(padding: const EdgeInsets.all(16), child: Text(_error, style: TextStyle(color: Theme.of(context).colorScheme.error))),
+                  for (final p in _results) ListTile(leading: const Icon(Icons.location_on_outlined), title: Text(p.label, maxLines: 2, overflow: TextOverflow.ellipsis), onTap: () => Navigator.pop(context, p)),
+                  if (_results.isEmpty && !_loading && _query.text.trim().length >= 2 && _error.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('Bu adda bir yer bulunamadı.', textAlign: TextAlign.center)),
+                ]),
+              ),
+            ]),
+          ),
         ),
-      ),
-    );
-  }
+      );
 }

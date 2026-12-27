@@ -68,12 +68,38 @@ FakeBackend ornekSunucu(String yerel) {
     'notifications': [
       {'id': 'n1', 'user_id': ben, 'actor_id': emre, 'type': 'like', 'post_id': post(4), 'message': 'gönderini beğendi', 'is_read': false, 'created_at': ago(const Duration(minutes: 4))},
       {'id': 'n2', 'user_id': ben, 'actor_id': selin, 'type': 'comment', 'post_id': post(4), 'message': 'yorum yaptı: Harika gidiyorsun', 'is_read': false, 'created_at': ago(const Duration(hours: 1))},
+      {'id': 'n4', 'user_id': ben, 'actor_id': selin, 'type': 'like', 'post_id': post(4), 'message': 'gönderini beğendi', 'is_read': true, 'created_at': ago(const Duration(minutes: 9))},
+      {'id': 'n5', 'user_id': ben, 'actor_id': null, 'type': 'goal', 'post_id': null, 'message': 'Aston Villa gol attı: Aston Villa 2–1 Leeds United, 61. dk', 'is_read': false, 'created_at': ago(const Duration(minutes: 7))},
       {'id': 'n3', 'user_id': ben, 'actor_id': burak, 'type': 'follow', 'post_id': null, 'message': 'seni takip etmeye başladı', 'is_read': true, 'created_at': ago(const Duration(days: 1))},
     ],
+    'communities': [
+      {'id': 'k1', 'name': 'Denizli Halı Saha', 'slug': 'denizli', 'description': 'Her salı ve perşembe maç yapıyoruz. Eksik oyuncu olunca buraya yazın.', 'sport': 'Futbol', 'created_by': ben, 'created_at': ago(const Duration(days: 9)), 'is_hidden': false, 'is_private': false, 'avatar_url': ''},
+      {'id': 'k2', 'name': 'Pamukkale Koşucuları', 'slug': 'kosu', 'description': '', 'sport': 'Koşu ve atletizm', 'created_by': selin, 'created_at': ago(const Duration(days: 3)), 'is_hidden': false, 'is_private': true, 'avatar_url': ''},
+    ],
+    'community_members': [
+      {'community_id': 'k1', 'user_id': ben, 'role': 'owner', 'status': 'active', 'created_at': ago(const Duration(days: 9))},
+      {'community_id': 'k1', 'user_id': emre, 'role': 'member', 'status': 'active', 'created_at': ago(const Duration(days: 8))},
+      {'community_id': 'k1', 'user_id': burak, 'role': 'member', 'status': 'pending', 'created_at': ago(const Duration(days: 1))},
+    ],
+    'community_messages': [
+      {'id': 'g1', 'community_id': 'k1', 'user_id': emre, 'body': 'Salı akşamı 21.00 uygun mu?', 'created_at': ago(const Duration(hours: 3)), 'edited_at': null},
+      {'id': 'g2', 'community_id': 'k1', 'user_id': ben, 'body': '↪ Emre Mutlu: Salı akşamı 21.00 uygun mu?\nBana uyar, sahayı ben ayırtırım.', 'created_at': ago(const Duration(hours: 2)), 'edited_at': null},
+      {'id': 'g3', 'community_id': 'k1', 'user_id': emre, 'body': 'Süper. Bir kaleci eksiğiz, tanıdığı olan yazsın @buraktan', 'created_at': ago(const Duration(hours: 1)), 'edited_at': ago(const Duration(minutes: 50))},
+    ],
+    'content_collections': [{'id': 'kl1', 'user_id': ben, 'name': 'Serbest vuruşlar', 'icon': '', 'created_at': ago(const Duration(days: 2))}],
+    'content_drafts': [{'id': 't1', 'user_id': ben, 'kind': 'post', 'payload': {'content': 'Sezonun ilk maçı için hazırlık notları'}, 'scheduled_for': null, 'created_at': ago(const Duration(hours: 5)), 'updated_at': ago(const Duration(hours: 5))}, {'id': 't2', 'user_id': ben, 'kind': 'reel', 'payload': {'caption': ''}, 'scheduled_for': null, 'created_at': ago(const Duration(days: 1)), 'updated_at': ago(const Duration(days: 1))}],
+    'close_friends': [{'owner_id': ben, 'friend_id': emre, 'created_at': ago(const Duration(days: 1))}],
+    'post_tags': [for (final t in ['süperlig', 'halısaha', 'koşu', 'süperlig']) {'tag': t, 'post_id': post(1), 'created_at': ago(const Duration(hours: 1))}],
+    'post_collaborators': [{'post_id': post(1), 'user_id': ben, 'invited_by': emre, 'status': 'pending', 'created_at': ago(const Duration(hours: 2))}],
+    'support_tickets': [{'id': 'd1', 'user_id': ben, 'category': 'Hata bildirimi', 'subject': 'Video yüklenmiyor', 'body': 'Uzun videolarda ilerleme çubuğu duruyor.', 'status': 'waiting_user', 'report_id': null, 'created_at': ago(const Duration(days: 1)), 'last_message_at': ago(const Duration(hours: 1))}],
+    'story_highlights': [{'id': 'o1', 'user_id': ben, 'title': 'Maç günleri', 'cover_url': null, 'created_at': ago(const Duration(days: 4))}],
+    'user_game_stats': [{'user_id': ben, 'xp': 1240, 'bp': 385, 'streak': 4, 'best_reaction_ms': 241, 'quiz_best': 4, 'games_played': 12, 'profile_theme': 'night_stand', 'avatar_frame': 'classic', 'team_badge': 'fb_badge', 'featured_player_card': ''}],
     'user_favorite_teams': [{'user_id': ben, 'team': 'Aston Villa'}],
   }, rpc: {
     'feed_meta': (a) => [for (final id in a['p_ids'] as List) {'post_id': id, 'likes': id == post(1) ? 128 : id == post(2) ? 25 : 3, 'comments': id == post(2) ? 3 : id == post(1) ? 12 : 0, 'reposts': id == post(2) ? 4 : 0, 'liked': id == post(1), 'reposted': false, 'saved': id == post(2)}],
     'username_available': (_) => true,
+    'my_referral_code': (_) => 'A7F3C21E',
+    'community_counts': (_) => [{'community_id': 'k1', 'members': 2}, {'community_id': 'k2', 'members': 14}],
     'my_founding_fan': (_) => {'founder': false},
   }, pages: {
     'summary?event=': {

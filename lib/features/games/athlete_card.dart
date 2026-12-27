@@ -56,9 +56,9 @@ class AthleteCardScreen extends ConsumerWidget {
               borderRadius: BorderRadius.circular(26),
               child: ColoredBox(
                 color: Palet.cream,
-                child: CustomPaint(
-                  painter: const StitchPainter(corner: true),
-                  child: Padding(
+                child: Stack(children: [
+                  const Positioned(left: 0, right: 0, top: 0, height: 210, child: CustomPaint(painter: StitchPainter(corner: true))),
+                  Padding(
                     padding: const EdgeInsets.all(22),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Row(children: [
@@ -86,7 +86,7 @@ class AthleteCardScreen extends ConsumerWidget {
                       Row(children: [number(n.posts, 'gönderi'), number(n.followers, 'takipçi'), number(g.streak, 'gün seri')]),
                     ]),
                   ),
-                ),
+                ]),
               ),
             ),
           ),
@@ -247,7 +247,7 @@ class _ReferralState extends State<ReferralScreen> {
             builder: (_, s) {
               if (s.connectionState != ConnectionState.done) return const Padding(padding: EdgeInsets.all(48), child: Center(child: CircularProgressIndicator()));
               final code = s.data ?? '';
-              if (code.isEmpty) return EmptyNote(text: 'Davet kodun yüklenemedi.', action: 'Tekrar dene', onAction: () => setState(() => _code = _load()));
+              if (code.isEmpty) return EmptyNote(text: 'Davet kodun yüklenemedi.', action: 'Tekrar dene', onAction: () => setState(() {_code = _load();}));
               return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 NavyPanel(
                   padding: const EdgeInsets.all(22),

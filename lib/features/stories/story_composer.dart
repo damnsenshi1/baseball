@@ -15,7 +15,7 @@ import '../../core/media/video_prepare.dart';
 import '../../core/media/xfile_upload.dart';
 import '../../core/music/music_picker.dart';
 import '../../core/music/music_service.dart';
-import '../../core/social/mention_text_field.dart';
+import '../../core/social/people_picker.dart';
 import '../live_scores/match_card.dart' show matchFromJson, pickMatch;
 import '../live_scores/match_data.dart' show clockLabel;
 import '../moderation/sanction_guard.dart';
@@ -116,7 +116,7 @@ class _StoryComposerState extends ConsumerState<StoryComposerScreen> {
       });
 
   Future<void> _person() async {
-    final p = await showMentionPicker(context);
+    final p = await showPeoplePicker(context, ref, title: 'Kimden bahsedeceksin?');
     final u = '${p?['username'] ?? ''}';
     if (u.isNotEmpty && mounted) _put(StoryOverlay(kind: 'mention', text: '@$u'));
   }

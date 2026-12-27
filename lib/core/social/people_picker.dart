@@ -28,7 +28,7 @@ class _PeoplePickerState extends ConsumerState<_PeoplePicker> {
     super.dispose();
   }
 
-  void _run() => setState(() => _found = _q.length < 2 ? null : ref.read(v23SocialRepositoryProvider).searchPeople(_q));
+  void _run() => setState(() {_found = _q.length < 2 ? null : ref.read(v23SocialRepositoryProvider).searchPeople(_q);});
 
   @override
   Widget build(BuildContext context) => SafeArea(

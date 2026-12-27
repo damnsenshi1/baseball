@@ -41,7 +41,7 @@ class _PeopleState extends ConsumerState<PeopleScreen> {
     super.dispose();
   }
 
-  void _search() => setState(() => _found = _q.length < 2 ? null : ref.read(socialRepositoryProvider).searchUsers(_q));
+  void _search() => setState(() {_found = _q.length < 2 ? null : ref.read(socialRepositoryProvider).searchUsers(_q);});
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -98,7 +98,7 @@ class _ConnectionsState extends ConsumerState<ConnectionsScreen> {
         future: _data[followers],
         builder: (_, s) {
           if (s.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
-          if (s.hasError) return EmptyNote(text: 'Liste yüklenemedi.', action: 'Tekrar dene', onAction: () => setState(() => _data[followers] = _load(followers)));
+          if (s.hasError) return EmptyNote(text: 'Liste yüklenemedi.', action: 'Tekrar dene', onAction: () => setState(() {_data[followers] = _load(followers);}));
           final all = s.data!;
           if (all.isEmpty) return EmptyNote(text: followers ? 'Henüz takipçi yok.' : 'Henüz kimse takip edilmiyor.');
           final list = [for (final u in all) if (_q.isEmpty || u.displayName.toLowerCase().contains(_q) || u.username.toLowerCase().contains(_q)) u];

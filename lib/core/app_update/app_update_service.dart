@@ -8,6 +8,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../features/auth/data/account_switcher.dart';
+import '../../router/app_router.dart';
+import '../design/bb.dart';
 import '../notifications/local_notifications.dart';
 import 'apk_update_downloader.dart';
 
@@ -171,19 +173,15 @@ class AppUpdateRepository {
 final appUpdateRepositoryProvider =
     Provider<AppUpdateRepository>((_) => AppUpdateRepository());
 
-final latestAppReleaseProvider = StreamProvider<AppRelease?>((ref) async* {
+/// En yeni sürüm; yayınlandığı an ve uygulamaya dönünce yeniden bakılır.
+final latestAppReleaseProvider = FutureProvider<AppRelease?>((ref) {
   ref.watch(authScopeProvider);
-  final repo = ref.read(appUpdateRepositoryProvider);
-  yield await repo.latest();
-  try {
-    final client = Supabase.instance.client;
-    await for (final _
-        in client.from('app_releases').stream(primaryKey: ['id'])) {
-      yield await repo.latest();
-    }
-  } catch (_) {
-    // Realtime kapalıysa açılış ve resume kontrolü yine çalışır.
-  }
+  final channel = Supabase.instance.client
+      .channel('app_releases_${identityHashCode(ref)}')
+      .onPostgresChanges(event: PostgresChangeEvent.all, schema: 'public', table: 'app_releases', callback: (_) => ref.invalidateSelf())
+      .subscribe();
+  ref.onDispose(channel.unsubscribe);
+  return ref.read(appUpdateRepositoryProvider).latest();
 });
 
 Future<void> startAppUpdate(
@@ -273,7 +271,7 @@ class _UpdateInstallDialogState extends State<_UpdateInstallDialog> {
       setState(() {
         _running = false;
         _finished = true;
-        _status = 'Dosya doğrulandı • Android kurulum ekranı açıldı.';
+        _status = 'İndirildi. Telefonun kurulum ekranı açıldı.';
       });
     } catch (e) {
       if (!mounted) return;
@@ -293,59 +291,23 @@ class _UpdateInstallDialogState extends State<_UpdateInstallDialog> {
     final progress = _total > 0
         ? (_received / _total).clamp(0.0, 1.0).toDouble()
         : null;
-    final verified = widget.release.sha256.isNotEmpty;
     return PopScope(
       canPop: _finished && !widget.release.requiresUpdate,
       child: AlertDialog(
-        title: Row(
-          children: [
-            const Icon(Icons.system_update_alt_rounded),
-            const SizedBox(width: 10),
-            Expanded(child: Text('BASEBALL v${widget.release.version}')),
-          ],
-        ),
-        content: SizedBox(
-          width: 430,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(widget.release.message),
-              if (widget.release.fileSizeLabel.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Text(
-                  'APK boyutu: ${widget.release.fileSizeLabel}${verified ? ' • SHA-256 doğrulamalı' : ''}',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ],
-              const SizedBox(height: 18),
-              LinearProgressIndicator(value: _finished && _error.isEmpty ? 1 : progress),
-              const SizedBox(height: 9),
-              Text(_status),
-              if (_error.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                Text(
-                  _error,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              ],
-              if (_finished && _error.isEmpty) ...[
-                const SizedBox(height: 10),
-                const Text(
-                  'Android kurulum ekranında Güncelle/Yükle seçeneğini onayla. İlk kez APK kuruyorsan telefon BASEBALL için “bilinmeyen uygulama yükleme” izni isteyebilir.',
-                ),
-              ],
-            ],
-          ),
+        title: Text('BASEBALL ${widget.release.version}'),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(widget.release.message),
+            const SizedBox(height: 18),
+            ClipRRect(borderRadius: BorderRadius.circular(5), child: LinearProgressIndicator(minHeight: 8, value: _finished ? (_error.isEmpty ? 1 : 0) : progress)),
+            const SizedBox(height: 9),
+            Text(_error.isEmpty ? _status : _error, style: _error.isEmpty ? null : TextStyle(color: Theme.of(context).colorScheme.error)),
+            if (_finished && _error.isEmpty) ...[const SizedBox(height: 10), const Text('Açılan ekranda Güncelle’ye dokun. Telefon izin sorarsa “Bu kaynaktan yüklemeye izin ver” seçeneğini aç.')],
+          ]),
         ),
         actions: [
-          if (_finished && _error.isNotEmpty)
-            TextButton(onPressed: _download, child: const Text('Tekrar dene')),
-          if (_finished && !widget.release.requiresUpdate)
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Kapat'),
-            ),
+          if (_finished && !widget.release.requiresUpdate) TextButton(onPressed: () => Navigator.pop(context), child: const Text('Kapat')),
+          if (_finished) FilledButton(onPressed: _download, child: const Text('Tekrar dene')),
         ],
       ),
     );
@@ -366,6 +328,16 @@ class _AppUpdateGateState extends ConsumerState<AppUpdateGate>
   String _notifiedId = '';
   bool _prefsLoaded = false;
   bool _resolvedCleanupScheduled = false;
+  bool _installing = false;
+
+  /// Bu katman sayfaların üstünde durur; pencere sayfaların kendi bağlamında açılır.
+  Future<void> _install(AppRelease release) async {
+    final page = ref.read(routerProvider).routerDelegate.navigatorKey.currentContext;
+    if (page == null || _installing) return;
+    setState(() => _installing = true);
+    await startAppUpdate(page, ref, release);
+    if (mounted) setState(() => _installing = false);
+  }
 
   @override
   void initState() {
@@ -410,131 +382,53 @@ class _AppUpdateGateState extends ConsumerState<AppUpdateGate>
         release.isNewer &&
         (release.requiresUpdate || release.buildNumber > _dismissedBuild);
 
-    if (visible && currentRelease != null && currentRelease.requiresUpdate) {
-      return Stack(
-        children: [
-          AbsorbPointer(child: widget.child),
-          Positioned.fill(
-            child: Material(
-              color: Theme.of(context).colorScheme.surface,
-              child: SafeArea(
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 520),
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.system_update_alt_rounded,
-                                size: 54,
-                                color: Theme.of(context).colorScheme.primary,
-                              ),
-                              const SizedBox(height: 16),
-                              const Text(
-                                'Güncelleme gerekli',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontSize: 24,
-                                  fontWeight: FontWeight.w900,
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                'BASEBALL v${currentRelease.version} uygulamayı kullanmaya devam etmek için gerekli.',
-                                textAlign: TextAlign.center,
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                currentRelease.message,
-                                textAlign: TextAlign.center,
-                                style: Theme.of(context).textTheme.bodySmall,
-                              ),
-                              const SizedBox(height: 20),
-                              SizedBox(
-                                width: double.infinity,
-                                child: FilledButton.icon(
-                                  onPressed: () => startAppUpdate(context, ref, currentRelease),
-                                  icon: const Icon(Icons.download_rounded),
-                                  label: const Text('Şimdi güncelle'),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
+    if (!visible || currentRelease == null || _installing) return widget.child;
+    final c = Theme.of(context).colorScheme;
+    if (currentRelease.requiresUpdate) {
+      return Material(
+        color: c.surface,
+        child: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(28),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Text('Yeni sürüm gerekiyor', textAlign: TextAlign.center, style: display(36, color: c.onSurface)),
+                const SizedBox(height: 10),
+                Text('Devam etmek için BASEBALL ${currentRelease.version} sürümünü kur.\n${currentRelease.message}', textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyLarge),
+                const SizedBox(height: 26),
+                FilledButton(onPressed: () => _install(currentRelease), child: const Text('Güncelle')),
+              ]),
             ),
           ),
-        ],
+        ),
       );
     }
-
-    return Stack(
-      children: [
-        widget.child,
-        if (visible && currentRelease != null)
-          Positioned(
-            left: 12,
-            right: 12,
-            top: MediaQuery.paddingOf(context).top + 10,
-            child: Material(
-              elevation: 8,
-              borderRadius: BorderRadius.circular(20),
-              color: Theme.of(context).colorScheme.surfaceContainerHigh,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.system_update_alt_rounded,
-                      color: Theme.of(context).colorScheme.primary,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            '${currentRelease.title} • v${currentRelease.version}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontWeight: FontWeight.w900),
-                          ),
-                          Text(
-                            currentRelease.message,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    FilledButton.tonal(
-                      onPressed: () => startAppUpdate(context, ref, currentRelease),
-                      child: const Text('Güncelle'),
-                    ),
-                    IconButton(
-                      tooltip: 'Daha sonra',
-                      onPressed: () => _dismiss(currentRelease),
-                      icon: const Icon(Icons.close_rounded),
-                    ),
-                  ],
-                ),
+    return Stack(children: [
+      widget.child,
+      Positioned(
+        left: 12,
+        right: 12,
+        top: MediaQuery.paddingOf(context).top + 8,
+        child: Material(
+          color: Palet.navy,
+          borderRadius: BorderRadius.circular(20),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 4, 10),
+            child: Row(children: [
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                  Text('BASEBALL ${currentRelease.version} hazır', maxLines: 1, overflow: TextOverflow.ellipsis, style: display(20, color: Palet.cream)),
+                  Text(currentRelease.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 14.5)),
+                ]),
               ),
-            ),
+              const SizedBox(width: 10),
+              FilledButton(style: FilledButton.styleFrom(backgroundColor: Palet.cream, foregroundColor: Palet.navy, minimumSize: const Size(0, 42), padding: const EdgeInsets.symmetric(horizontal: 16)), onPressed: () => _install(currentRelease), child: const Text('Güncelle')),
+              IconButton(onPressed: () => _dismiss(currentRelease), icon: const Icon(Icons.close_rounded, color: Colors.white, semanticLabel: 'Daha sonra')),
+            ]),
           ),
-      ],
-    );
+        ),
+      ),
+    ]);
   }
 
   Future<void> _loadDismissedBuild() async {
@@ -575,7 +469,7 @@ class _AppUpdateGateState extends ConsumerState<AppUpdateGate>
     if (kIsWeb) return;
     try {
       await LocalNotifications.show(
-        title: '${release.title} • v${release.version}',
+        title: 'BASEBALL ${release.version} hazır',
         body: release.message,
         id: LocalNotifications.updateNotificationId,
         data: const {'type': 'app_update', 'route': '/settings'},

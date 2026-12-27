@@ -18,24 +18,24 @@ const sportsCatalog = <LeagueCatalog>[
   LeagueCatalog('Beyzbol','MLB, Ulusal Lig',['Los Angeles Dodgers','New York Mets','Chicago Cubs','San Diego Padres','Atlanta Braves','Philadelphia Phillies']),
   LeagueCatalog('Voleybol','Türkiye',['Fenerbahçe Medicana','VakıfBank','Eczacıbaşı Dynavit','Galatasaray Daikin','Ziraat Bankkart','Halkbank']),
   LeagueCatalog('Formula 1','Formula 1',['Ferrari','McLaren','Mercedes','Red Bull Racing','Aston Martin','Williams','Alpine']),
-  LeagueCatalog('Buz Hokeyi','NHL',['New York Rangers','Boston Bruins','Toronto Maple Leafs','Edmonton Oilers','Colorado Avalanche','Vegas Golden Knights']),
+  LeagueCatalog('Buz hokeyi','NHL',['New York Rangers','Boston Bruins','Toronto Maple Leafs','Edmonton Oilers','Colorado Avalanche','Vegas Golden Knights']),
 ];
 
 // BASEBALL V2 geniş spor ekosistemi. Takımı olmayan branşlarda son alan,
 // kullanıcının takip edebileceği alt konu/organizasyon olarak kullanılır.
 const expandedSportsCatalog = <LeagueCatalog>[
   LeagueCatalog('Tenis','ATP / WTA',['ATP Tour','WTA Tour','Grand Slam','Davis Cup','Billie Jean King Cup']),
-  LeagueCatalog('E-Spor','Rekabetçi oyunlar',['CS2','Valorant','League of Legends','Dota 2','EA Sports FC','PUBG']),
-  LeagueCatalog('Fitness ve vücut geliştirme','Fitness Rehberi',['Hareket Kütüphanesi','Kas Grupları','Programlar','Beslenme','Protein Rehberi','Vücut geliştirme']),
-  LeagueCatalog('Dövüş Sporları','MMA / UFC',['UFC','MMA','ONE Championship']),
-  LeagueCatalog('Dövüş Sporları','Ayakta dövüş',['Kick Boks','Boks','Muay Thai']),
-  LeagueCatalog('Motor Sporları','Ralli / WRC',['WRC','Dakar Rally','Rallycross']),
-  LeagueCatalog('Motor Sporları','Motosiklet',['MotoGP','Motocross','Superbike']),
-  LeagueCatalog('Olimpiyatlar','Olimpik Branşlar',['Atletizm','Yüzme','Jimnastik','Halter','Okçuluk','Güreş','Judo']),
+  LeagueCatalog('E-spor','Rekabetçi oyunlar',['CS2','Valorant','League of Legends','Dota 2','EA Sports FC','PUBG']),
+  LeagueCatalog('Fitness ve vücut geliştirme','Fitness rehberi',['Hareketler','Kas grupları','Programlar','Beslenme','Protein','Vücut geliştirme']),
+  LeagueCatalog('Dövüş sporları','MMA / UFC',['UFC','MMA','ONE Championship']),
+  LeagueCatalog('Dövüş sporları','Ayakta dövüş',['Kick boks','Boks','Muay Thai']),
+  LeagueCatalog('Motor sporları','Ralli / WRC',['WRC','Dakar Rally','Rallycross']),
+  LeagueCatalog('Motor sporları','Motosiklet',['MotoGP','Motocross','Superbike']),
+  LeagueCatalog('Olimpiyatlar','Olimpik branşlar',['Atletizm','Yüzme','Jimnastik','Halter','Okçuluk','Güreş','Judo']),
   LeagueCatalog('Bilardo','Bilardo ve snooker',['8 Top','9 Top','3 Bant','Snooker']),
   LeagueCatalog('Golf','Golf',['PGA Tour','DP World Tour','Majors','LIV Golf']),
   LeagueCatalog('Bisiklet','Bisiklet',['Tour de France','Giro d’Italia','Vuelta','MTB']),
-  LeagueCatalog('Spor Kültürü','Anime ve manga',['Blue Lock','Haikyuu!!','Kuroko’s Basketball','Slam Dunk','Hajime no Ippo','Ao Ashi','Captain Tsubasa','Initial D']),
+  LeagueCatalog('Spor kültürü','Anime ve manga',['Blue Lock','Haikyuu!!','Kuroko’s Basketball','Slam Dunk','Hajime no Ippo','Ao Ashi','Captain Tsubasa','Initial D']),
 ];
 
 List<LeagueCatalog> get fullSportsCatalog => [...sportsCatalog, ...expandedSportsCatalog];

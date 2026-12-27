@@ -50,6 +50,9 @@ void main() {
     'konu': '/topic/derbi',
     'kultur': '/sport-culture',
     'topluluklar': '/communities',
+    'topluluk': '/communities/k1',
+    'topluluk-ozel': '/communities/k2',
+    'hesap': '/settings/account',
     'mac-sohbet': '/match-room/1?title=Aston Villa – Leeds United',
     'asistan': '/ai-assistant',
     'oyun': '/game',
@@ -77,7 +80,7 @@ void main() {
       });
     }
   }
-  for (final ad in ['ana-sayfa', 'gonderi', 'mac', 'sohbet', 'profil']) {
+  for (final ad in ['ana-sayfa', 'gonderi', 'mac', 'sohbet', 'profil', 'ayarlar', 'bildirimler', 'ara', 'topluluk', 'oyun', 'magaza', 'gorevler', 'fitness', 'taraftar-karti', 'destek']) {
     testWidgets('$ad koyu', (t) async {
       await ekranAc(t, yollar[ad]!, tema: Brightness.dark);
       expect(t.takeException(), isNull);

@@ -79,7 +79,7 @@ class _FanMatchState extends ConsumerState<FanMatchScreen> {
                   Row(children: [
                     Expanded(child: OutlinedButton(onPressed: () => _answer(u, false), child: const Text('Geç'))),
                     const SizedBox(width: 12),
-                    Expanded(child: FilledButton(onPressed: () => _answer(u, true), child: const Text('Tanışmak isterim', maxLines: 1, softWrap: false))),
+                    Expanded(flex: 2, child: FilledButton(onPressed: () => _answer(u, true), child: const FittedBox(child: Text('Tanışmak isterim')))),
                   ]),
                 ]),
               );
