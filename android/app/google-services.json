@@ -1,0 +1,28 @@
+{
+  "project_info": {
+    "project_number": "922167855840",
+    "project_id": "baseball-af805",
+    "storage_bucket": "baseball-af805.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:922167855840:android:805a960aefc72a46a4de85",
+        "android_client_info": {
+          "package_name": "com.baseball.app"
+        }
+      },
+      "api_key": [
+        {
+          "current_key": "AIzaSyAnPPhsge2GoygYP6WDExgN-mTeqZQZins"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,0 +1,348 @@
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+/// Modül 19 — Ücretsiz (API key gerektirmeyen) spor API'leri.
+/// ESPN scoreboard, TheSportsDB, Jolpica (F1) ve Open-Meteo tamamen
+/// ücretsizdir; key isteyenler `SportsApiConfig` üzerinden okunur.
+class FreeSportsApi {
+  FreeSportsApi._();
+
+  static final Map<String,List<EspnEvent>> _scoreCache = {};
+  static final Map<String,DateTime> _scoreCacheAt = {};
+  static const Map<String,String> _sportsDbLeagueIds={
+    'nba':'4387','mlb':'4424','nfl':'4391','nhl':'4380',
+  };
+
+  static DateTime? scoreCacheTime(String sport,String league)=>_scoreCacheAt['$sport|$league'];
+
+  static const footballCompetitions = <SportsCompetition>[
+    SportsCompetition('tur.1','Süper Lig','Türkiye'),
+    SportsCompetition('uefa.champions_qual','Şampiyonlar Ligi Elemeleri','Avrupa',priority: 1),
+    SportsCompetition('uefa.europa_qual','Avrupa Ligi Elemeleri','Avrupa',priority: 1),
+    SportsCompetition('uefa.europa.conf_qual','Konferans Ligi Elemeleri','Avrupa',priority: 1),
+    SportsCompetition('uefa.champions','Şampiyonlar Ligi','Avrupa',priority: 2),
+    SportsCompetition('uefa.europa','Avrupa Ligi','Avrupa',priority: 2),
+    SportsCompetition('uefa.europa.conf','Konferans Ligi','Avrupa',priority: 2),
+    SportsCompetition('eng.1','Premier Lig','İngiltere'),
+    SportsCompetition('esp.1','LaLiga','İspanya'),
+    SportsCompetition('ita.1','Serie A','İtalya'),
+    SportsCompetition('ger.1','Bundesliga','Almanya'),
+    SportsCompetition('fra.1','Ligue 1','Fransa'),
+    SportsCompetition('ned.1','Eredivisie','Hollanda'),
+    SportsCompetition('por.1','Primeira Liga','Portekiz'),
+    SportsCompetition('club.friendly','Kulüp Hazırlık','Dünya',priority: 8),
+    SportsCompetition('fifa.friendly','Milli Hazırlık','Dünya',priority: 8),
+    SportsCompetition('fifa.worldq.uefa','Dünya Kupası Elemeleri - UEFA','Milli',priority: 3),
+    SportsCompetition('uefa.nations','UEFA Uluslar Ligi','Milli',priority: 3),
+  ];
+
+  static Future<Map<String, dynamic>> _json(String url) async {
+    final r = await http
+        .get(Uri.parse(url))
+        .timeout(const Duration(seconds: 12));
+    if (r.statusCode != 200) {
+      throw Exception('API ${r.statusCode}: $url');
+    }
+    return jsonDecode(r.body) as Map<String, dynamic>;
+  }
+
+  /// ESPN canlı skorlar. [sport]/[league] örnekleri:
+  /// soccer/tur.1, basketball/nba, baseball/mlb, football/nfl,
+  /// hockey/nhl. Tarih seçiliyse o gün istenir.
+  static Future<List<EspnEvent>> scoreboard(
+      String sport, String league, {DateTime? date, String competitionLabel='', String region=''}) async {
+    final day=date==null?'':_yyyymmdd(date);
+    final key='$sport|$league|$day';
+    try {
+      final suffix=day.isEmpty?'':'?dates=$day&limit=100';
+      final j=await _json('https://site.api.espn.com/apis/site/v2/sports/$sport/$league/scoreboard$suffix');
+      final parsed=_parseScoreboard(j,league:league,competitionLabel:competitionLabel,region:region);
+      // Bazı ESPN liglerinde bugünün dates filtresi boş dönerken default scoreboard
+      // mevcut etkinlikleri döndürebiliyor. Yalnızca bugün için güvenli fallback.
+      if(parsed.isEmpty && date!=null && _sameDay(_turkeyDateOnly(date),_turkeyDateOnly(DateTime.now().toUtc()))){
+        try{
+          final fallback=await _json('https://site.api.espn.com/apis/site/v2/sports/$sport/$league/scoreboard?limit=100');
+          final rows=_parseScoreboard(fallback,league:league,competitionLabel:competitionLabel,region:region)
+              .where((e){final d=e.date;if(d==null)return false;return _sameDay(_turkeyDateOnly(d.toUtc()),_turkeyDateOnly(date));}).toList();
+          if(rows.isNotEmpty){_scoreCache[key]=rows;_scoreCacheAt[key]=DateTime.now();return rows;}
+        }catch(_){}
+      }
+      if(parsed.isEmpty && date!=null && _sportsDbLeagueIds.containsKey(league)){
+        final alt=await sportsDbUpcoming(league);
+        final wanted=_turkeyDateOnly(date);
+        final same=alt.where((e){final d=e.date;return d!=null&&_sameDay(_turkeyDateOnly(d),wanted);}).toList();
+        if(same.isNotEmpty){_scoreCache[key]=same;_scoreCacheAt[key]=DateTime.now();return same;}
+      }
+      _scoreCache[key]=parsed;
+      _scoreCacheAt[key]=DateTime.now();
+      return parsed;
+    } catch (_) {
+      final cached=_scoreCache[key];
+      if(cached!=null)return cached;
+      rethrow;
+    }
+  }
+
+  /// Seçilen günde maç yoksa boş sekme bırakmamak için yakın takvimi getirir.
+  /// Bu liste ana gün filtresinin yerine geçmez; UI'da "Yaklaşan" olarak gösterilir.
+  static Future<List<EspnEvent>> scoreboardRange(
+      String sport,String league,{required DateTime from,required DateTime to,String competitionLabel=''}) async {
+    final start=_yyyymmdd(from),end=_yyyymmdd(to);
+    try{
+      final j=await _json('https://site.api.espn.com/apis/site/v2/sports/$sport/$league/scoreboard?dates=$start-$end&limit=200');
+      var rows=_parseScoreboard(j,league:league,competitionLabel:competitionLabel,region:'');
+      if(rows.isEmpty&&_sportsDbLeagueIds.containsKey(league)){rows=await sportsDbUpcoming(league);}
+      rows=rows.where((e){final d=e.date;if(d==null)return false;final day=_turkeyDateOnly(d);return !day.isBefore(_turkeyDateOnly(from))&&!day.isAfter(_turkeyDateOnly(to));}).toList();
+      rows.sort((a,b)=>(a.date??DateTime(2100)).compareTo(b.date??DateTime(2100)));
+      return rows;
+    }catch(_){
+      if(_sportsDbLeagueIds.containsKey(league)){try{return await sportsDbUpcoming(league);}catch(_){} }
+      return const <EspnEvent>[];
+    }
+  }
+
+  static List<EspnEvent> _parseScoreboard(Map<String,dynamic> j,{required String league,String competitionLabel='',String region=''}) {
+    final events=(j['events'] as List?)??const[];
+    return events.whereType<Map>().map((raw){
+      final e=Map<String,dynamic>.from(raw);
+      final compRaw=(e['competitions'] as List?)?.firstOrNull;
+      final comp=compRaw is Map?Map<String,dynamic>.from(compRaw):<String,dynamic>{};
+      final competitors=((comp['competitors'] as List?)??const[]).whereType<Map>().map((x)=>Map<String,dynamic>.from(x)).toList();
+      Map<String,dynamic> side(String value){
+        for(final c in competitors){if((c['homeAway']??'').toString()==value)return c;}
+        if(competitors.isEmpty)return <String,dynamic>{};
+        return competitors[value=='home'?0:(competitors.length>1?1:0)];
+      }
+      String teamName(Map<String,dynamic> c)=>(c['team']?['displayName']??c['team']?['shortDisplayName']??'').toString();
+      String logo(Map<String,dynamic> c)=>(c['team']?['logo']??'').toString();
+      final home=side('home'),away=side('away');
+      final status=(e['status'] is Map)?Map<String,dynamic>.from(e['status'] as Map):<String,dynamic>{};
+      final type=(status['type'] is Map)?Map<String,dynamic>.from(status['type'] as Map):<String,dynamic>{};
+      final venue=(comp['venue'] is Map)?Map<String,dynamic>.from(comp['venue'] as Map):<String,dynamic>{};
+      return EspnEvent(
+        id:(e['id']??'').toString(),
+        name:(e['name']??'').toString(),
+        shortName:(e['shortName']??'').toString(),
+        home:teamName(home),away:teamName(away),homeLogo:logo(home),awayLogo:logo(away),
+        homeScore:(home['score']??'').toString(),awayScore:(away['score']??'').toString(),
+        status:(type['description']??'').toString(),
+        statusDetail:(type['shortDetail']??type['detail']??status['displayClock']??'').toString(),
+        live:type['state']=='in',completed:type['state']=='post'||type['completed']==true,
+        date:DateTime.tryParse((e['date']??'').toString()),league:league,
+        competition:competitionLabel,region:region,round:_roundLabel(comp,e),
+        venue:(venue['fullName']??venue['address']?['city']??'').toString(),
+      );
+    }).toList();
+  }
+
+  /// Türkiye saatine göre belirli bir günün gerçek futbol programı. Avrupa
+  /// eleme/play-off maçları dahil birden fazla ESPN yarışmasını birleştirir.
+  static Future<List<EspnEvent>> footballForDate(DateTime turkeyDay) async {
+    final requests=footballCompetitions.map((c) async {
+      try {
+        return await scoreboard('soccer', c.slug, date: turkeyDay, competitionLabel:c.label, region:c.region);
+      } catch (_) {
+        return <EspnEvent>[];
+      }
+    });
+    final groups=await Future.wait(requests);
+    final wanted=_turkeyDateOnly(turkeyDay);
+    final seen=<String>{};
+    final out=<EspnEvent>[];
+    for(final group in groups){
+      for(final e in group){
+        final d=e.date;
+        if(d==null)continue;
+        final tr=_turkeyDateOnly(d.toUtc());
+        if(!_sameDay(tr,wanted))continue;
+        final k=e.id.isNotEmpty?e.id:'${e.league}|${e.home}|${e.away}|${e.date?.toUtc().toIso8601String()}';
+        if(seen.add(k))out.add(e);
+      }
+    }
+    int priority(EspnEvent e)=>footballCompetitions.where((c)=>c.slug==e.league).map((c)=>c.priority).firstOrNull??9;
+    out.sort((a,b){
+      if(a.live!=b.live)return a.live?-1:1;
+      if(a.completed!=b.completed)return a.completed?1:-1;
+      final p=priority(a).compareTo(priority(b)); if(p!=0)return p;
+      return (a.date??DateTime(2100)).compareTo(b.date??DateTime(2100));
+    });
+    return out;
+  }
+
+  static String _yyyymmdd(DateTime d){
+    final x=_turkeyDateOnly(d);
+    return '${x.year.toString().padLeft(4,'0')}${x.month.toString().padLeft(2,'0')}${x.day.toString().padLeft(2,'0')}';
+  }
+  static DateTime _turkeyDateOnly(DateTime d){
+    final x=d.isUtc?d.add(const Duration(hours:3)):d;
+    return DateTime(x.year,x.month,x.day);
+  }
+  static bool _sameDay(DateTime a,DateTime b)=>a.year==b.year&&a.month==b.month&&a.day==b.day;
+  static String _roundLabel(Map<String,dynamic> comp,Map<String,dynamic> event){
+    final notes=(comp['notes'] as List?)??const[];
+    for(final n in notes){if(n is Map && (n['headline']??'').toString().trim().isNotEmpty)return (n['headline']??'').toString().trim();}
+    final type=comp['type'];
+    if(type is Map && (type['text']??'').toString().trim().isNotEmpty)return (type['text']??'').toString().trim();
+    final season=event['season'];
+    if(season is Map){
+      final st=season['type'];
+      if(st is Map){
+        for(final key in const ['name','description','abbreviation']){final v=(st[key]??'').toString().trim();if(v.isNotEmpty)return v;}
+      }
+    }
+    return '';
+  }
+
+  /// Maç özeti/istatistik/kadro/olay verisi. UI gerektiğinde lazy-load eder.
+  static Future<Map<String,dynamic>> eventSummary(String sport,String league,String eventId) =>
+      _json('https://site.api.espn.com/apis/site/v2/sports/$sport/$league/summary?event=$eventId');
+
+  /// Futbol puan durumu. ESPN'in /apis/v2/ yolu tablo/form bilgisini döndürür.
+  static Future<Map<String,dynamic>> soccerStandings(String league) =>
+      _json('https://site.api.espn.com/apis/v2/sports/soccer/$league/standings');
+
+  /// ESPN spor haberleri (ücretsiz, key gerektirmez).
+  static Future<List<EspnArticle>> news(
+      {String sport = 'soccer', String league = 'tur.1'}) async {
+    final j = await _json(
+        'https://site.api.espn.com/apis/site/v2/sports/$sport/$league/news');
+    final arts = (j['articles'] as List?) ?? [];
+    return arts
+        .map((a) => EspnArticle(
+              headline: (a['headline'] ?? '').toString(),
+              description: (a['description'] ?? '').toString(),
+              imageUrl: ((a['images'] as List?)?.firstOrNull?['url'] ?? '')
+                  .toString(),
+              link: (a['links']?['web']?['href'] ?? '').toString(),
+              published:
+                  DateTime.tryParse((a['published'] ?? '').toString()),
+            ))
+        .toList();
+  }
+
+  /// ESPN boş dönerse Kuzey Amerika liglerinde ikinci ücretsiz kaynak.
+  /// TheSportsDB yalnızca fallback; ESPN bulunduğunda ana kaynak değişmez.
+  static Future<List<EspnEvent>> sportsDbUpcoming(String league) async {
+    final id=_sportsDbLeagueIds[league];if(id==null)return const[];
+    final rows=await upcomingByLeague(id);final out=<EspnEvent>[];
+    for(final r in rows){
+      final timestamp=(r['strTimestamp']??'').toString();
+      DateTime? date=DateTime.tryParse(timestamp);
+      date??=DateTime.tryParse('${r['dateEvent']??''}T${r['strTime']??'00:00:00'}Z');
+      final status=(r['strStatus']??'').toString();
+      final homeScore=(r['intHomeScore']??'').toString(),awayScore=(r['intAwayScore']??'').toString();
+      final done=status.toLowerCase()=='ft'||status.toLowerCase().contains('final');
+      out.add(EspnEvent(
+        id:'tsdb-${r['idEvent']??''}',name:(r['strEvent']??'').toString(),shortName:(r['strEventAlternate']??'').toString(),
+        home:(r['strHomeTeam']??'').toString(),away:(r['strAwayTeam']??'').toString(),homeLogo:(r['strHomeTeamBadge']??'').toString(),awayLogo:(r['strAwayTeamBadge']??'').toString(),
+        homeScore:homeScore,awayScore:awayScore,status:status.isEmpty?'Scheduled':status,statusDetail:(r['strTimeLocal']??r['strTime']??'').toString(),live:false,completed:done,date:date,
+        league:league,competition:league.toUpperCase(),region:'ABD/Kanada',round:(r['intRound']??'').toString(),venue:(r['strVenue']??'').toString(),
+      ));
+    }
+    return out;
+  }
+
+
+  /// TheSportsDB ücretsiz V1 günlük programı. Voleybol/tenis gibi ESPN'in
+  /// bu projede güvenilir site scoreboard'u olmayan dalları tamamlar.
+  static Future<List<EspnEvent>> sportsDbDay(String sportName, DateTime date,{String competitionLabel=''}) async {
+    final day='${date.year.toString().padLeft(4,'0')}-${date.month.toString().padLeft(2,'0')}-${date.day.toString().padLeft(2,'0')}';
+    final j=await _json('https://www.thesportsdb.com/api/v1/json/123/eventsday.php?d=$day&s=${Uri.encodeQueryComponent(sportName)}');
+    final rows=List<Map<String,dynamic>>.from((j['events'] as List?)??const[]);
+    final out=<EspnEvent>[];
+    for(final r in rows){
+      final timestamp=(r['strTimestamp']??'').toString();
+      DateTime? dt=DateTime.tryParse(timestamp);
+      dt??=DateTime.tryParse('${r['dateEvent']??day}T${(r['strTime']??'00:00:00').toString().replaceAll('Z','')}Z');
+      final raw=(r['strStatus']??'').toString(); final low=raw.toLowerCase();
+      final done=low=='ft'||low.contains('final')||low.contains('finished')||low.contains('after');
+      final live=low.contains('live')||low.contains('progress')||low.contains('set ')||low.contains('quarter');
+      final league=(r['strLeague']??competitionLabel).toString();
+      out.add(EspnEvent(
+        id:'tsdb-${r['idEvent']??''}',name:(r['strEvent']??'').toString(),shortName:(r['strEventAlternate']??'').toString(),
+        home:(r['strHomeTeam']??'').toString(),away:(r['strAwayTeam']??'').toString(),
+        homeLogo:(r['strHomeTeamBadge']??'').toString(),awayLogo:(r['strAwayTeamBadge']??'').toString(),
+        homeScore:(r['intHomeScore']??'').toString(),awayScore:(r['intAwayScore']??'').toString(),
+        status:raw.isEmpty?'Scheduled':raw,statusDetail:(r['strProgress']??r['strTimeLocal']??r['strTime']??'').toString(),
+        live:live,completed:done,date:dt,league:'tsdb-${sportName.toLowerCase()}',
+        competition:league.isEmpty?competitionLabel:league,region:(r['strCountry']??'').toString(),
+        round:(r['intRound']??'').toString(),venue:(r['strVenue']??'').toString(),
+      ));
+    }
+    out.sort((a,b)=>(a.date??DateTime(2100)).compareTo(b.date??DateTime(2100)));
+    return out;
+  }
+
+  /// TheSportsDB: bir ligin sıradaki maçları (ücretsiz demo key: 123).
+  static Future<List<Map<String, dynamic>>> upcomingByLeague(
+      String leagueId) async {
+    final j = await _json(
+        'https://www.thesportsdb.com/api/v1/json/123/eventsnextleague.php?id=$leagueId');
+    return List<Map<String, dynamic>>.from((j['events'] as List?) ?? []);
+  }
+
+  /// Jolpica (Ergast devamı) F1 takvimi — ücretsiz.
+  static Future<List<Map<String, dynamic>>> f1Calendar() async {
+    final j = await _json('https://api.jolpi.ca/ergast/f1/current.json');
+    return List<Map<String, dynamic>>.from(
+        j['MRData']?['RaceTable']?['Races'] as List? ?? []);
+  }
+
+  /// Open-Meteo hava durumu — ücretsiz, key yok.
+  static Future<double?> currentTemperature(double lat, double lon) async {
+    final j = await _json(
+        'https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=temperature_2m');
+    final t = j['current']?['temperature_2m'];
+    return t is num ? t.toDouble() : null;
+  }
+}
+
+class SportsCompetition {
+  const SportsCompetition(this.slug,this.label,this.region,{this.priority=5});
+  final String slug,label,region;
+  final int priority;
+}
+
+class EspnEvent {
+  const EspnEvent({
+    required this.id,
+    required this.name,
+    required this.shortName,
+    required this.home,
+    required this.away,
+    required this.homeScore,
+    required this.awayScore,
+    required this.status,
+    required this.live,
+    this.homeLogo='',
+    this.awayLogo='',
+    this.statusDetail='',
+    this.completed=false,
+    this.date,
+    this.league='',
+    this.competition='',
+    this.region='',
+    this.round='',
+    this.venue='',
+  });
+
+  final String id, name, shortName, home, away, homeScore, awayScore, status;
+  final String homeLogo,awayLogo,statusDetail;
+  final String league,competition,region,round,venue;
+  final bool live,completed;
+  final DateTime? date;
+}
+
+class EspnArticle {
+  const EspnArticle({
+    required this.headline,
+    required this.description,
+    required this.imageUrl,
+    required this.link,
+    this.published,
+  });
+
+  final String headline, description, imageUrl, link;
+  final DateTime? published;
+}

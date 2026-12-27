@@ -1,0 +1,80 @@
+import '../../shared/models/sport_category.dart';
+
+enum FeedItemType {
+  userPost,
+  news,
+  video,
+  poll,
+  liveMatch,
+  statistic,
+  transfer,
+  community,
+}
+
+class FeedItem {
+  final String id;
+  final FeedItemType type;
+  final SportCategory sport;
+  final String title;
+  final String subtitle;
+  final String author;
+  final String timeLabel;
+  final String body;
+  final String imageUrl;
+  final int likeCount;
+  final int commentCount;
+  final bool isTrending;
+  final bool isFollowing;
+  final List<String> tags;
+  final String userId;
+  final String authorUsername;
+  final bool isLikedByMe;
+  final String authorAvatarUrl;
+  final String pollQuestion;
+  final List<String> pollOptions;
+  final List<int> pollVotes;
+  final int pollMyChoice;
+  final String visibility;
+  final bool allowComments;
+  final String locationLabel;
+  final String mediaType;
+  final String audioUrl;
+  final String audioTitle;
+  final String audioArtist;
+  final bool isPinned;
+  final List<String> collaboratorNames;
+
+  const FeedItem({
+    required this.id,
+    required this.type,
+    required this.sport,
+    required this.title,
+    required this.subtitle,
+    required this.author,
+    required this.timeLabel,
+    required this.body,
+    this.imageUrl = '',
+    this.likeCount = 0,
+    this.commentCount = 0,
+    this.isTrending = false,
+    this.isFollowing = false,
+    this.tags = const [],
+    this.userId = '',
+    this.authorUsername = '',
+    this.isLikedByMe = false,
+    this.authorAvatarUrl = '',
+    this.pollQuestion = '',
+    this.pollOptions = const [],
+    this.pollVotes = const [],
+    this.pollMyChoice = -1,
+    this.visibility = 'public',
+    this.allowComments = true,
+    this.locationLabel = '',
+    this.mediaType = 'auto',
+    this.audioUrl = '',
+    this.audioTitle = '',
+    this.audioArtist = '',
+    this.isPinned = false,
+    this.collaboratorNames = const [],
+  });
+}
