@@ -1,0 +1,22 @@
+.dart_tool/
+.packages
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+.idea/
+*.iml
+**/android/.gradle/
+**/android/local.properties
+**/GeneratedPluginRegistrant.*
+ios/Pods/
+ios/.symlinks/
+
+# Gizli dosyalar repoya girmez
+.env*
+*.jks
+*.keystore
+key.properties
+*service-account*.json
+*firebase-adminsdk*.json
+*.backup
+*.backup.gz

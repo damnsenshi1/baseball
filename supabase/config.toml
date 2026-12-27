@@ -1,0 +1,14 @@
+project_id = "kzebtlzmpeqglnuevhbe"
+
+[db]
+major_version = 17
+
+# Uygulama çağırır, oturum ister.
+[functions.news-proxy]
+verify_jwt = true
+
+# Veritabanı ve zamanlayıcı çağırır, kendi gizli başlığını denetler.
+[functions.fcm-push]
+verify_jwt = false
+[functions.match-notify]
+verify_jwt = false
