@@ -28,8 +28,8 @@ Future<void> main() async {
     FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
   }
   await Supabase.initialize(
-    url: 'https://zjndwweybjqttdszdlma.supabase.co',
-    publishableKey: 'sb_publishable_9CJyLEbDtoWGB40WAneLVQ_2qQFcHes',
+    url: 'https://kzebtlzmpeqglnuevhbe.supabase.co',
+    publishableKey: 'sb_publishable_YzMKSgt3w897W_gVh41qxQ_CbnoNtCO',
   );
   runApp(const ProviderScope(child: BaseballApp()));
 }
