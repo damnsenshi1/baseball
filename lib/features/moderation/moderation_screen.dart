@@ -12,6 +12,7 @@ import '../support/support_screen.dart';
 import '../feed/providers/feed_providers.dart';
 import '../feed/data/posts_repository.dart';
 import '../stories/stories_providers.dart';
+import 'extra_matches_tab.dart';
 import 'qa_lab_screen.dart';
 
 class ModerationRepository {
@@ -522,9 +523,9 @@ class ModerationScreen extends ConsumerWidget {
         if (!['moderator', 'admin', 'owner'].contains(value)) {
           return const Scaffold(body: Center(child: Text('Bu alan için moderasyon yetkisi gerekiyor.')));
         }
-        final owner = value == 'owner';
+        final owner = value == 'owner', admin = owner || value == 'admin';
         return DefaultTabController(
-          length: owner ? 5 : 4,
+          length: 4 + (admin ? 1 : 0) + (owner ? 1 : 0),
           child: Scaffold(
             appBar: AppBar(
               title: Text('Yönetim'),
@@ -535,6 +536,7 @@ class ModerationScreen extends ConsumerWidget {
                   const Tab(text: 'Kullanıcılar', icon: Icon(Icons.people_alt_rounded)),
                   const Tab(text: 'Test Merkezi', icon: Icon(Icons.science_rounded)),
                   const Tab(text: 'Destek', icon: Icon(Icons.support_agent_rounded)),
+                  if (admin) const Tab(text: 'Maçlar', icon: Icon(Icons.scoreboard_rounded)),
                   if (owner) const Tab(text: 'Yetkiler', icon: Icon(Icons.admin_panel_settings_rounded)),
                 ],
               ),
@@ -545,6 +547,7 @@ class ModerationScreen extends ConsumerWidget {
                 const _UsersTab(),
                 const QaLabScreen(),
                 const _TicketsTab(),
+                if (admin) const ExtraMatchesTab(),
                 if (owner) const _RolesTab(),
               ],
             ),

@@ -94,6 +94,10 @@ FakeBackend ornekSunucu(String yerel) {
     'support_tickets': [{'id': 'd1', 'user_id': ben, 'category': 'Hata bildirimi', 'subject': 'Video yüklenmiyor', 'body': 'Uzun videolarda ilerleme çubuğu duruyor.', 'status': 'waiting_user', 'report_id': null, 'created_at': ago(const Duration(days: 1)), 'last_message_at': ago(const Duration(hours: 1))}],
     'story_highlights': [{'id': 'o1', 'user_id': ben, 'title': 'Maç günleri', 'cover_url': null, 'created_at': ago(const Duration(days: 4))}],
     'user_game_stats': [{'user_id': ben, 'xp': 1240, 'bp': 385, 'streak': 4, 'best_reaction_ms': 241, 'quiz_best': 4, 'games_played': 12, 'profile_theme': 'night_stand', 'avatar_frame': 'classic', 'team_badge': 'fb_badge', 'featured_player_card': ''}],
+    'extra_matches': [
+      {'id': 'em1', 'competition': 'Süper Kupa', 'round': 'Yarı final', 'home': 'Trabzonspor', 'away': 'Fenerbahçe', 'venue': 'Gürsel Aksel Stadı, İzmir', 'starts_at': DateTime.now().toUtc().add(const Duration(days: 9)).toIso8601String(), 'phase': 'pre', 'phase_at': DateTime.now().toUtc().toIso8601String(), 'home_score': 0, 'away_score': 0},
+      {'id': 'em2', 'competition': 'Süper Kupa', 'round': 'Final', 'home': 'Galatasaray / Konyaspor', 'away': 'Trabzonspor / Fenerbahçe', 'venue': 'Antalya Stadı, Antalya', 'starts_at': DateTime.now().toUtc().add(const Duration(days: 13)).toIso8601String(), 'phase': 'pre', 'phase_at': DateTime.now().toUtc().toIso8601String(), 'home_score': 0, 'away_score': 0},
+    ],
     'user_favorite_teams': [{'user_id': ben, 'team': 'Aston Villa'}],
   }, rpc: {
     'feed_meta': (a) => [for (final id in a['p_ids'] as List) {'post_id': id, 'likes': id == post(1) ? 128 : id == post(2) ? 25 : 3, 'comments': id == post(2) ? 3 : id == post(1) ? 12 : 0, 'reposts': id == post(2) ? 4 : 0, 'liked': id == post(1), 'reposted': false, 'saved': id == post(2)}],
@@ -129,6 +133,8 @@ FakeBackend ornekSunucu(String yerel) {
     'soccer/eng.1/scoreboard': {'events': [_event('1', 'Aston Villa', 'Leeds United', '2', '1', 'in', "64'", const Duration(hours: -1)), _event('2', 'Coventry City', 'Chelsea', '', '', 'pre', '', const Duration(minutes: 20)), _event('3', 'Manchester United', 'Nottingham Forest', '1', '3', 'post', 'FT', const Duration(hours: -3))]},
     'soccer/por.1/scoreboard': {'events': [_event('4', 'Santa Clara', 'Estrela', '', '', 'pre', '', const Duration(minutes: 30))]},
     '/scoreboard': {'events': <Object>[]},
+    'eventsnextleague': {'events': <Object>[]},
+    'tur.1/teams': {'sports': <Object>[]},
     'eventsday': {'events': <Object>[]},
     'ergast': {'MRData': {'RaceTable': {'Races': [{'raceName': 'Avustralya Grand Prix', 'date': '2027-03-07', 'time': '04:00:00Z', 'Circuit': {'circuitName': 'Albert Park'}}]}}},
     'news-proxy': {'items': <Object>[]},

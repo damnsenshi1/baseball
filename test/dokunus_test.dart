@@ -47,6 +47,16 @@ void main() {
     await dokun(t, find.text('Gönder'));
     expect(sunucu.tables['support_tickets']!.last['subject'], 'Deneme konusu');
   });
+  deneme('süper kupa maçı görünür ve yönetilir', '/moderation', (t) async {
+    await dokun(t, find.text('Maçlar'), kez: 20);
+    await resim(t, 'pencere-mac-yonetimi');
+    expect(find.text('Fenerbahçe'), findsWidgets);
+    await dokun(t, find.text('Maçı başlat').first, kez: 20);
+    expect(sunucu.tables['extra_matches']!.first['phase'], 'h1');
+    await dokun(t, find.byTooltip('Fenerbahçe gol').first, kez: 20);
+    expect(sunucu.tables['extra_matches']!.first['away_score'], 1);
+    sunucu.tables['extra_matches']!.first.addAll({'phase': 'pre', 'away_score': 0});
+  });
   deneme('mağaza ürünü açılır', '/store', (t) async {
     await dokun(t, find.text('Ateş Serisi'));
     expect(find.text('100 puana al'), findsOneWidget);

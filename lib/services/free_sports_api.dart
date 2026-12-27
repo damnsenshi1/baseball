@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:supabase_flutter/supabase_flutter.dart' show Supabase;
 
 import 'country_names.dart';
 
@@ -60,11 +61,95 @@ class FreeSportsApi {
     }
     await Future.wait([
       for (final l in leagues)
-        if (_sportOf[l] != null)
+        if (l == extraLeague)
+          extraMatches(now.subtract(const Duration(hours: 8)), now.add(const Duration(hours: 1))).then<void>((_) {}, onError: (_) {})
+        else if (_sportOf[l] != null)
           _json('https://site.api.espn.com/apis/site/v2/sports/${_sportOf[l]}/$l/scoreboard').then<void>((j) {
             _parseScoreboard(j, league: l);
           }, onError: (_) {}),
     ]);
+  }
+
+  /// Kaynaklarda bulunmayan, yönetimden girilen maçlar (ör. Süper Kupa).
+  static const extraLeague = 'bb';
+
+  static Future<List<EspnEvent>> extraMatches(DateTime from, DateTime to) async {
+    final rows = await Supabase.instance.client.from('extra_matches').select().gte('starts_at', from.toUtc().toIso8601String()).lte('starts_at', to.toUtc().toIso8601String()).order('starts_at', ascending: true);
+    final logos = rows.isEmpty ? const <String, String>{} : await turkishLogos();
+    final out = [for (final r in rows) extraEvent(r, logos)];
+    remember(out);
+    return out;
+  }
+
+  static EspnEvent extraEvent(Map<String, dynamic> r, [Map<String, String> logos = const {}]) {
+    final phase = '${r['phase']}', home = '${r['home']}', away = '${r['away']}';
+    final since = DateTime.tryParse('${r['phase_at']}');
+    final part = switch (phase) { 'h1' => (0, 45), 'h2' => (45, 90), 'et' => (90, 120), _ => null };
+    var clock = '';
+    if (part != null && since != null) {
+      final at = part.$1 + DateTime.now().difference(since).inMinutes.clamp(0, 60) + 1;
+      clock = at > part.$2 ? "${part.$2}'+${at - part.$2}'" : "$at'";
+    }
+    return EspnEvent(
+      id: '$extraLeague-${r['id']}', name: '$home – $away', shortName: '', home: home, away: away,
+      homeLogo: logos[_plain(home)] ?? '', awayLogo: logos[_plain(away)] ?? '',
+      homeScore: '${r['home_score'] ?? 0}', awayScore: '${r['away_score'] ?? 0}',
+      status: switch (phase) { 'pre' => 'Scheduled', 'ht' => 'Halftime', 'post' => 'Full Time', 'off' => 'Postponed', _ => 'In Progress' },
+      statusDetail: switch (phase) { 'ht' => 'HT', 'pen' => "120'", 'post' => 'FT', _ => clock },
+      live: const {'h1', 'ht', 'h2', 'et', 'pen'}.contains(phase), completed: phase == 'post',
+      date: DateTime.tryParse('${r['starts_at']}')?.toUtc(), league: extraLeague,
+      competition: '${r['competition']}', region: 'Türkiye', round: '${r['round'] ?? ''}', venue: '${r['venue'] ?? ''}', //
+    );
+  }
+
+  static EspnEvent? known(String id) => _latest[id]?.$1;
+
+  static String _plain(String v) {
+    const from = 'çğıöşüâîû', to = 'cgiosuaiu';
+    var x = v.replaceAll('İ', 'i').toLowerCase();
+    for (var i = 0; i < from.length; i++) {
+      x = x.replaceAll(from[i], to[i]);
+    }
+    return x.replaceAll(RegExp('[^a-z0-9]'), '');
+  }
+
+  static Map<String, String>? _logos;
+  static Future<Map<String, String>> turkishLogos() async {
+    if (_logos != null) return _logos!;
+    try {
+      final j = await _json('https://site.api.espn.com/apis/site/v2/sports/soccer/tur.1/teams');
+      final teams = (j['sports'] as List?)?.firstOrNull?['leagues']?[0]?['teams'] as List? ?? const [];
+      final out = <String, String>{
+        for (final t in teams)
+          for (final k in ['displayName', 'shortDisplayName', 'name'])
+            if (t is Map && t['team']?[k] != null && t['team']?['logos']?[0]?['href'] != null) _plain('${t['team'][k]}'): '${t['team']['logos'][0]['href']}',
+      };
+      if (out.isNotEmpty) _logos = out;
+      return out;
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  static bool turkish(EspnEvent e) => const {'tur.1', 'tur.cup', extraLeague}.contains(e.league);
+
+  /// Bizim takımların sıradaki maçları (lig, kupa, Süper Kupa).
+  static Future<List<EspnEvent>> nextTurkish(DateTime from) async {
+    final to = from.add(const Duration(days: 30));
+    final all = await Future.wait([
+      scoreboardRange('soccer', 'tur.1', from: from, to: to, competitionLabel: 'Süper Lig'),
+      extraMatches(from, to).catchError((_) => const <EspnEvent>[]),
+      turkishCup().catchError((_) => const <EspnEvent>[]),
+    ]);
+    final rows = [for (final e in all.expand((x) => x)) if (!e.completed && !e.off && e.date != null && !_turkeyDateOnly(e.date!.toUtc()).isBefore(from)) e];
+    return rows..sort((a, b) => a.date!.compareTo(b.date!));
+  }
+
+  /// Türkiye Kupası programı ikinci kaynaktan gelir.
+  static Future<List<EspnEvent>> turkishCup([DateTime? day]) async {
+    final d = day == null ? '' : '${day.year}-${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}';
+    final j = await _json('https://www.thesportsdb.com/api/v1/json/123/${day == null ? 'eventsnextleague.php?id=4960' : 'eventsday.php?d=$d&l=4960'}');
+    return _sportsDbRows((j['events'] as List?) ?? const [], league: 'tur.cup', competitionLabel: 'Türkiye Kupası', day: d);
   }
 
   static EspnEvent latest(EspnEvent e) {
@@ -76,7 +161,8 @@ class FreeSportsApi {
   static DateTime? scoreCacheTime(String sport,String league)=>_scoreCacheAt['$sport|$league'];
 
   static const footballCompetitions = <SportsCompetition>[
-    SportsCompetition('tur.1','Süper Lig','Türkiye'),
+    SportsCompetition('tur.1','Süper Lig','Türkiye',priority: 0),
+    SportsCompetition('tur.cup','Türkiye Kupası','Türkiye',priority: 0),
     SportsCompetition('uefa.champions_qual','Şampiyonlar Ligi elemeleri','Avrupa',priority: 1),
     SportsCompetition('uefa.europa_qual','Avrupa Ligi elemeleri','Avrupa',priority: 1),
     SportsCompetition('uefa.europa.conf_qual','Konferans Ligi elemeleri','Avrupa',priority: 1),
@@ -90,6 +176,15 @@ class FreeSportsApi {
     SportsCompetition('fra.1','Fransa Ligue 1','Fransa'),
     SportsCompetition('ned.1','Hollanda Ligi','Hollanda'),
     SportsCompetition('por.1','Portekiz Ligi','Portekiz'),
+    SportsCompetition('uefa.super_cup','UEFA Süper Kupa','Avrupa',priority: 2),
+    SportsCompetition('eng.fa','İngiltere FA Cup','İngiltere',priority: 6),
+    SportsCompetition('eng.league_cup','İngiltere Lig Kupası','İngiltere',priority: 6),
+    SportsCompetition('esp.copa_del_rey','İspanya Kral Kupası','İspanya',priority: 6),
+    SportsCompetition('esp.super_cup','İspanya Süper Kupa','İspanya',priority: 6),
+    SportsCompetition('ita.coppa_italia','İtalya Kupası','İtalya',priority: 6),
+    SportsCompetition('ita.super_cup','İtalya Süper Kupa','İtalya',priority: 6),
+    SportsCompetition('ger.dfb_pokal','Almanya Kupası','Almanya',priority: 6),
+    SportsCompetition('fra.coupe_de_france','Fransa Kupası','Fransa',priority: 6),
     SportsCompetition('club.friendly','Hazırlık maçları','Dünya',priority: 8),
     SportsCompetition('fifa.friendly','Milli hazırlık maçları','Dünya',priority: 8),
     SportsCompetition('fifa.worldq.uefa','Dünya Kupası elemeleri','Milli',priority: 3),
@@ -210,7 +305,12 @@ class FreeSportsApi {
         return <EspnEvent>[];
       }
     });
-    final groups=await Future.wait(requests);
+    final groups=await Future.wait([
+      extraMatches(turkeyDay.subtract(const Duration(days:1)),turkeyDay.add(const Duration(days:2))).catchError((_)=>const <EspnEvent>[]),
+      ...requests,
+    ]);
+    // Kupa ana kaynakta yoksa ikinci kaynağa bakılır.
+    if(!groups.any((g)=>g.any((e)=>e.league=='tur.cup')))groups.add(await turkishCup(turkeyDay).catchError((_)=>const <EspnEvent>[]));
     final wanted=_turkeyDateOnly(turkeyDay);
     final seen=<String>{};
     final out=<EspnEvent>[];
@@ -224,7 +324,7 @@ class FreeSportsApi {
         if(seen.add(k))out.add(e);
       }
     }
-    int priority(EspnEvent e)=>footballCompetitions.where((c)=>c.slug==e.league).map((c)=>c.priority).firstOrNull??9;
+    int priority(EspnEvent e)=>e.league==extraLeague?0:footballCompetitions.where((c)=>c.slug==e.league).map((c)=>c.priority).firstOrNull??9;
     out.sort((a,b){
       if(a.live!=b.live)return a.live?-1:1;
       if(a.completed!=b.completed)return a.completed?1:-1;
@@ -313,24 +413,28 @@ class FreeSportsApi {
   static Future<List<EspnEvent>> sportsDbDay(String sportName, DateTime date,{String competitionLabel=''}) async {
     final day='${date.year.toString().padLeft(4,'0')}-${date.month.toString().padLeft(2,'0')}-${date.day.toString().padLeft(2,'0')}';
     final j=await _json('https://www.thesportsdb.com/api/v1/json/123/eventsday.php?d=$day&s=${Uri.encodeQueryComponent(sportName)}');
-    final rows=List<Map<String,dynamic>>.from((j['events'] as List?)??const[]);
+    return _sportsDbRows((j['events'] as List?)??const[],league:'tsdb-${sportName.toLowerCase()}',competitionLabel:competitionLabel,day:day);
+  }
+
+  static List<EspnEvent> _sportsDbRows(List<dynamic> events,{required String league,required String competitionLabel,String day=''}) {
+    final leagueKey=league;
     final out=<EspnEvent>[];
-    for(final r in rows){
+    for(final r in events.whereType<Map>()){
       final timestamp=(r['strTimestamp']??'').toString();
       DateTime? dt=DateTime.tryParse(timestamp);
       dt??=DateTime.tryParse('${r['dateEvent']??day}T${(r['strTime']??'00:00:00').toString().replaceAll('Z','')}Z');
       final raw=(r['strStatus']??'').toString(); final low=raw.toLowerCase();
       final done=low=='ft'||low.contains('final')||low.contains('finished')||low.contains('after');
       final live=low.contains('live')||low.contains('progress')||low.contains('set ')||low.contains('quarter');
-      final league=(r['strLeague']??competitionLabel).toString();
+      final label=leagueKey=='tur.cup'?competitionLabel:(r['strLeague']??competitionLabel).toString();
       out.add(EspnEvent(
         id:'tsdb-${r['idEvent']??''}',name:(r['strEvent']??'').toString(),shortName:(r['strEventAlternate']??'').toString(),
         home:(r['strHomeTeam']??'').toString(),away:(r['strAwayTeam']??'').toString(),
         homeLogo:(r['strHomeTeamBadge']??'').toString(),awayLogo:(r['strAwayTeamBadge']??'').toString(),
         homeScore:(r['intHomeScore']??'').toString(),awayScore:(r['intAwayScore']??'').toString(),
         status:raw.isEmpty?'Scheduled':raw,statusDetail:(r['strProgress']??r['strTimeLocal']??r['strTime']??'').toString(),
-        live:live,completed:done,date:dt,league:'tsdb-${sportName.toLowerCase()}',
-        competition:league.isEmpty?competitionLabel:league,region:(r['strCountry']??'').toString(),
+        live:live,completed:done,date:dt,league:leagueKey,
+        competition:label.isEmpty?competitionLabel:label,region:(r['strCountry']??'').toString(),
         round:(r['intRound']??'').toString(),venue:(r['strVenue']??'').toString(),
       ));
     }

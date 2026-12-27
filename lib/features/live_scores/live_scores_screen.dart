@@ -217,7 +217,7 @@ class _DayList extends ConsumerWidget {
             final list = mine ? all.where(fav).toList() : all;
             if (list.isEmpty) {
               if (mine) return [SliverFillRemaining(hasScrollBody: false, child: EmptyNote(text: 'Takımlarının bu gün maçı yok.', action: 'Tüm maçları göster', onAction: onShowAll))];
-              if (soccer) return [SliverFillRemaining(hasScrollBody: false, child: EmptyNote(text: 'Bu gün takip ettiğimiz liglerde maç yok.', action: 'Sonraki güne geç', onAction: () => onDay(DateTime(day.year, day.month, day.day + 1))))];
+              if (soccer) return [_NextTurkish(day: day), SliverFillRemaining(hasScrollBody: false, child: EmptyNote(text: 'Bu gün takip ettiğimiz liglerde maç yok.', action: 'Sonraki güne geç', onAction: () => onDay(DateTime(day.year, day.month, day.day + 1))))];
               return [_Upcoming(sport: sport, sportKey: sportKey)];
             }
             final live = [for (final e in list) if (e.live) e];
@@ -231,6 +231,7 @@ class _DayList extends ConsumerWidget {
             }
             return [
               if (live.isNotEmpty) ..._group(context, 'Şu an oynanıyor', live),
+              if (soccer && !mine && !all.any(FreeSportsApi.turkish)) _NextTurkish(day: day),
               for (final g in groups.entries) ..._group(context, g.key, g.value),
               const SliverToBoxAdapter(child: SizedBox(height: 24)),
             ];
@@ -260,6 +261,24 @@ class _GroupTitle extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
         child: Text(text, style: display(21, color: Theme.of(context).colorScheme.onSurface)),
       );
+}
+
+/// O gün bizim takımların maçı yoksa sıradaki ilk maç günleri.
+class _NextTurkish extends ConsumerWidget {
+  const _NextTurkish({required this.day});
+  final DateTime day;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final next = [
+      for (final e in ref.watch(nextTurkishProvider).valueOrNull ?? const <EspnEvent>[])
+        if (turkeyTime(e.date)!.isAfter(day)) e,
+    ];
+    if (day.isBefore(turkeyToday()) || next.isEmpty) return const SliverToBoxAdapter(child: SizedBox.shrink());
+    return SliverList.list(children: [
+      const _GroupTitle('Bizim takımlarda sıradaki'),
+      for (final e in next.take(3)) ...[MatchRow(event: e, sport: 'soccer', showDate: true, showLeague: true), const Divider()],
+    ]);
+  }
 }
 
 /// Seçilen gün boşsa yakın maçlar.

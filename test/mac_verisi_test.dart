@@ -37,6 +37,20 @@ void main() {
     expect(matchClock(FreeSportsApi.latest(page)), 'Bitti');
   });
 
+  test('elle girilen maç: saat, dakika ve bitiş', () {
+    Map<String, dynamic> m(String phase, int min) => {'id': 'x$phase$min', 'competition': 'Süper Kupa', 'home': 'Trabzonspor', 'away': 'Fenerbahçe', 'starts_at': '2027-01-05T17:30:00Z', 'phase': phase, 'phase_at': DateTime.now().toUtc().subtract(Duration(minutes: min)).toIso8601String(), 'home_score': 1, 'away_score': 0};
+    String at(String phase, [int min = 0]) => matchClock(FreeSportsApi.extraEvent(m(phase, min)));
+    expect(at('pre'), '20:30');
+    expect(at('h1', 11), '12. dk');
+    expect(at('h1', 46), '45+2. dk');
+    expect(at('ht'), 'Devre');
+    expect(at('h2', 0), '46. dk');
+    expect(at('post'), 'Bitti');
+    expect(at('off'), 'Ertelendi');
+    final e = FreeSportsApi.extraEvent(m('h1', 3), {'fenerbahce': 'logo'});
+    expect((e.live, e.awayLogo, e.homeScore), (true, 'logo', '1'));
+  });
+
   test('iptal maçın skoru yazılmaz', () {
     expect(ev(done: true, status: 'Canceled').started, isFalse);
     expect(matchClock(ev(done: true, status: 'Canceled')), 'İptal');

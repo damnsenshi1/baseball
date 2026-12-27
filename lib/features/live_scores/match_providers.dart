@@ -66,10 +66,16 @@ final f1CalendarProvider = FutureProvider<List<Map<String, dynamic>>>(
   (ref) => FreeSportsApi.f1Calendar(),
 );
 
+final nextTurkishProvider = FutureProvider<List<EspnEvent>>((ref) => FreeSportsApi.nextTurkish(turkeyToday()));
+
 typedef MatchKey = ({String sport, String league, String id});
 
 /// Maçın özeti: istatistik, olay, kadro.
 final matchSummaryProvider = FutureProvider.autoDispose.family<Map<String, dynamic>, MatchKey>((ref, k) {
+  if (k.league == FreeSportsApi.extraLeague) {
+    final now = DateTime.now();
+    return FreeSportsApi.extraMatches(now.subtract(const Duration(days: 30)), now.add(const Duration(days: 60))).then((_) => const <String, dynamic>{});
+  }
   if (k.id.startsWith('tsdb-')) return Future.value(const <String, dynamic>{});
   return FreeSportsApi.eventSummary(k.sport, k.league, k.id).then((data) {
     final e = refreshEvent(data, EspnEvent(id: k.id, name: '', shortName: '', home: '', away: '', homeScore: '', awayScore: '', status: '', live: false, league: k.league));

@@ -79,6 +79,16 @@ const PROJECT_COMPETITIONS: Competition[] = [
   { sport: 'soccer', league: 'fifa.friendly' },
   { sport: 'soccer', league: 'fifa.worldq.uefa' },
   { sport: 'soccer', league: 'uefa.nations' },
+  { sport: 'soccer', league: 'tur.cup' },
+  { sport: 'soccer', league: 'uefa.super_cup' },
+  { sport: 'soccer', league: 'eng.fa' },
+  { sport: 'soccer', league: 'eng.league_cup' },
+  { sport: 'soccer', league: 'esp.copa_del_rey' },
+  { sport: 'soccer', league: 'esp.super_cup' },
+  { sport: 'soccer', league: 'ita.coppa_italia' },
+  { sport: 'soccer', league: 'ita.super_cup' },
+  { sport: 'soccer', league: 'ger.dfb_pokal' },
+  { sport: 'soccer', league: 'fra.coupe_de_france' },
   { sport: 'basketball', league: 'nba' },
   { sport: 'baseball', league: 'mlb' },
   { sport: 'football', league: 'nfl' },
@@ -295,6 +305,34 @@ async function fetchScoreboard(c: Competition): Promise<ParsedEvent[]> {
   }
 }
 
+type ExtraRow = {
+  id: string; home: string; away: string; starts_at: string; phase: string; phase_at: string;
+  home_score: number; away_score: number;
+};
+
+// Kaynaklarda bulunmayan, yönetimden girilen maçlar (ör. Süper Kupa).
+function extraEvent(m: ExtraRow): ParsedEvent {
+  const passed = Math.max(0, Math.floor((Date.now() - Date.parse(m.phase_at)) / 60_000)) + 1;
+  const part = m.phase === 'h1' ? [0, 45] : m.phase === 'h2' ? [45, 90] : m.phase === 'et' ? [90, 120] : null;
+  const at = part ? part[0] + passed : 0;
+  const clock = !part ? '' : at > part[1] ? `${part[1]}'+${at - part[1]}'` : `${at}'`;
+  return {
+    eventId: `bb-${m.id}`,
+    sport: 'soccer',
+    league: 'bb',
+    homeName: m.home,
+    awayName: m.away,
+    homeScore: m.home_score,
+    awayScore: m.away_score,
+    phase: m.phase === 'pre' ? 'pre' : m.phase === 'post' ? 'post' : 'in',
+    statusText: m.phase === 'ht' ? 'Halftime' : clock,
+    startAt: m.starts_at,
+    clock,
+    redCards: [],
+    goals: [],
+  };
+}
+
 Deno.serve(async (req) => {
   if (req.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
   const given = req.headers.get('x-baseball-job-secret') ?? '';
@@ -308,6 +346,13 @@ Deno.serve(async (req) => {
   // Dakikalık iş bütün ligleri, yirmi saniyelik iş yalnızca oynanan maçların liglerini tarar.
   const payload = await req.json().catch(() => ({}));
   let competitions = PROJECT_COMPETITIONS;
+  const { data: extraRows } = await supabase
+    .from('extra_matches')
+    .select('id,home,away,starts_at,phase,phase_at,home_score,away_score')
+    .neq('phase', 'off')
+    .gte('starts_at', new Date(Date.now() - 6 * 3600_000).toISOString())
+    .lte('starts_at', new Date(Date.now() + 3600_000).toISOString());
+  const extras = ((extraRows ?? []) as ExtraRow[]).map(extraEvent);
   if (payload?.live === true) {
     const { data: playing } = await supabase
       .from('match_notification_state')
@@ -316,7 +361,7 @@ Deno.serve(async (req) => {
       .gt('checked_at', new Date(Date.now() - 5 * 60_000).toISOString());
     const now = new Set((playing ?? []).map((x) => `${x.sport}/${x.league}`));
     competitions = PROJECT_COMPETITIONS.filter((c) => now.has(`${c.sport}/${c.league}`));
-    if (competitions.length === 0) return json({ ok: true, live: 0 });
+    if (competitions.length === 0 && extras.length === 0) return json({ ok: true, live: 0 });
   }
 
   const runInsert = payload?.live === true ? { data: null } : await supabase
@@ -344,7 +389,7 @@ Deno.serve(async (req) => {
     const groups = favoriteRows.length === 0
       ? []
       : await Promise.all(competitions.map((c) => fetchScoreboard(c)));
-    const events = groups.flat();
+    const events = [...groups.flat(), ...extras];
 
     const stateIds = events.map((e) => e.eventId);
     const oldStateMap = new Map<string, EventState>();
