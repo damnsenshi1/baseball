@@ -72,7 +72,7 @@ class _LiveRoomState extends ConsumerState<LiveRoom> {
         final body = '${p['body'] ?? ''}'.trim();
         if (!mounted || body.isEmpty) return;
         setState(() {
-          _messages.insert(0, (id: '${p['user_id'] ?? ''}', name: '${p['author'] ?? 'Sporcu'}', avatar: '${p['avatar'] ?? ''}', body: body.length > 500 ? body.substring(0, 500) : body, kind: '${p['kind'] ?? 'chat'}'));
+          _messages.insert(0, (id: '${p['user_id'] ?? ''}', name: '${p['author'] ?? 'Sporsever'}', avatar: '${p['avatar'] ?? ''}', body: body.length > 500 ? body.substring(0, 500) : body, kind: '${p['kind'] ?? 'chat'}'));
           if (_messages.length > 300) _messages.removeLast();
         });
       },

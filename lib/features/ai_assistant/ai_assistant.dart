@@ -38,9 +38,9 @@ class _AssistantState extends ConsumerState<AiAssistantScreen> {
     (['mağaza', 'çerçeve', 'rozet'], '/store', 'Çerçeve, kapak ve rozetler burada.'),
     (['başarım'], '/achievements', 'Başarımların burada.'),
     (['oyun'], '/game', 'Oyunlar burada.'),
-    (['eşleş', 'arkadaş bul', 'eş sporcu'], '/fan-match', 'Sana benzeyen sporcularla burada tanışırsın.'),
+    (['eşleş', 'arkadaş bul', 'eş sporcu', 'tanış'], '/fan-match', 'Sana benzeyen sporseverlerle burada tanışırsın.'),
     (['davet'], '/referral', 'Davet kodun burada.'),
-    (['ara', 'bul'], '/search', 'Sporcu, gönderi ve konu araması burada.'),
+    (['ara', 'bul'], '/search', 'Kişi, gönderi ve konu araması burada.'),
     (['destek', 'yardım', 'sorun', 'hata', 'şikâyet', 'şikayet'], '/support-center', 'Ekibimize buradan yazabilirsin.'),
   ];
   final _lines = <_Line>[(text: 'Merhaba. Maçları sorabilir ya da uygulamada aradığın şeyi yazabilirsin, seni yerine götüreyim.', mine: false, route: '')];

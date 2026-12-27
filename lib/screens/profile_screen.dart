@@ -174,7 +174,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       DropdownButtonFormField<String>(
                         initialValue: _sport.isEmpty ? '' : _sport,
                         isExpanded: true,
-                        decoration: const InputDecoration(labelText: 'Yaptığın spor'),
+                        decoration: const InputDecoration(labelText: 'En sevdiğin spor'),
                         items: [const DropdownMenuItem(value: '', child: Text('Seçilmedi')), for (final x in athleteSports.keys) DropdownMenuItem(value: x, child: Text(x))],
                         onChanged: (v) => setState(() {
                           _sport = v ?? '';
@@ -188,7 +188,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                           key: ValueKey(_sport),
                           initialValue: _position,
                           isExpanded: true,
-                          decoration: const InputDecoration(labelText: 'Mevki ya da dal'),
+                          decoration: const InputDecoration(labelText: 'Oynuyorsan mevkin ya da dalın'),
                           items: [const DropdownMenuItem(value: '', child: Text('Seçilmedi')), for (final x in positions) DropdownMenuItem(value: x, child: Text(x))],
                           onChanged: (v) => setState(() {
                             _position = v ?? '';

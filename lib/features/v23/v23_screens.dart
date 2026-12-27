@@ -89,13 +89,13 @@ class _CloseFriendsState extends ConsumerState<CloseFriendsScreen> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('Yakın arkadaşlara açtığın gönderi ve hikâyeleri yalnızca bu listedekiler görür. Kimse listeye eklendiğini öğrenmez.', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
             const SizedBox(height: 14),
-            TextField(textInputAction: TextInputAction.search, decoration: const InputDecoration(hintText: 'Eklemek için sporcu ara', prefixIcon: Icon(Icons.search_rounded)), onChanged: _search),
+            TextField(textInputAction: TextInputAction.search, decoration: const InputDecoration(hintText: 'Eklemek için birini ara', prefixIcon: Icon(Icons.search_rounded)), onChanged: _search),
           ]),
         ),
         Expanded(
           child: _q.length >= 2
               ? _found.isEmpty
-                  ? const EmptyNote(text: 'Bu adda bir sporcu yok.')
+                  ? const EmptyNote(text: 'Bu adda biri yok.')
                   : ListView(children: [for (final p in _found) tile(p)])
               : list.when(
                   loading: _wait,
@@ -604,7 +604,7 @@ class CollaborationsScreen extends ConsumerWidget {
               loading: _wait,
               error: (_, __) => EmptyNote(text: 'Ortak gönderiler yüklenemedi.', action: 'Tekrar dene', onAction: () => ref.invalidate(collaborationOverviewProvider)),
               data: (all) {
-                if (all.isEmpty) return const EmptyNote(title: 'Ortak gönderin yok', text: 'Gönderi paylaşırken bir sporcuyu ortak olarak ekleyebilirsin. Kabul edince gönderi iki profilde de görünür.');
+                if (all.isEmpty) return const EmptyNote(title: 'Ortak gönderin yok', text: 'Gönderi paylaşırken birini ortak olarak ekleyebilirsin. Kabul edince gönderi iki profilde de görünür.');
                 List<Map<String, dynamic>> pick(String status, [String? way]) => [for (final x in all) if (x['status'] == status && (way == null || x['direction'] == way)) x];
                 final parts = [('Yanıtını bekleyenler', pick('pending', 'incoming')), ('Ortak gönderilerin', pick('accepted')), ('Gönderdiğin davetler', pick('pending', 'outgoing')), ('Kabul edilmeyenler', pick('declined'))];
                 return RefreshIndicator(

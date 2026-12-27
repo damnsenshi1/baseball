@@ -30,7 +30,7 @@ class Story {
     return Story(
       id: s(j, 'id'),
       userId: s(j, 'user_id'),
-      authorName: name.isNotEmpty ? name : (s(p, 'username').isNotEmpty ? s(p, 'username') : 'BASEBALL sporcusu'),
+      authorName: name.isNotEmpty ? name : (s(p, 'username').isNotEmpty ? s(p, 'username') : 'BASEBALL üyesi'),
       createdAt: DateTime.tryParse(s(j, 'created_at')) ?? DateTime.now(),
       imageUrl: s(j, 'media_url'),
       text: s(j, 'caption'),

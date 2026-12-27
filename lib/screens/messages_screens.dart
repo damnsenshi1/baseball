@@ -94,7 +94,7 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
           loading: () => const Center(child: CircularProgressIndicator()),
           error: (_, __) => EmptyNote(text: 'Mesajlar yüklenemedi. Bağlantını kontrol et.', action: 'Tekrar dene', onAction: () => ref.invalidate(conversationsProvider)),
           data: (_) => all.isEmpty
-              ? EmptyNote(title: 'Henüz mesajın yok', text: 'Takım arkadaşını ya da takip ettiğin bir sporcuyu bul, yaz.', action: 'Mesaj yaz', onAction: _new)
+              ? EmptyNote(title: 'Henüz mesajın yok', text: 'Takım arkadaşını ya da takip ettiğin birini bul, yaz.', action: 'Mesaj yaz', onAction: _new)
               : RefreshIndicator(
                   onRefresh: () async => ref.invalidate(conversationsProvider),
                   child: ListView(physics: const AlwaysScrollableScrollPhysics(), padding: const EdgeInsets.only(bottom: 24), children: [

@@ -31,7 +31,7 @@ const appPlaces = [
   ('Oyunlar', Icons.sports_esports_outlined, '/game'),
   ('Mağaza', Icons.storefront_outlined, '/store'),
   ('Antrenman', Icons.fitness_center_rounded, '/fitness'),
-  ('Eş sporcu', Icons.handshake_outlined, '/fan-match'),
+  ('Tanış', Icons.handshake_outlined, '/fan-match'),
   ('Yayın odası', Icons.live_tv_rounded, '/broadcast-room'),
   ('Maçlar', Icons.scoreboard_outlined, '/sports-calendar'),
   ('Görevler', Icons.task_alt_rounded, '/daily-quests'),
@@ -125,7 +125,7 @@ class _GlobalSearchState extends ConsumerState<GlobalSearchScreen> {
                       focusNode: _focus,
                       textInputAction: TextInputAction.search,
                       decoration: InputDecoration(
-                        hintText: 'Sporcu, gönderi ya da konu',
+                        hintText: 'Kişi, gönderi ya da konu',
                         prefixIcon: const Icon(Icons.search_rounded),
                         suffixIcon: _c.text.isEmpty ? null : IconButton(tooltip: 'Temizle', onPressed: () => _use(''), icon: const Icon(Icons.close_rounded)),
                       ),
@@ -152,13 +152,13 @@ class _GlobalSearchState extends ConsumerState<GlobalSearchScreen> {
           if (_found == null || s.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
           if (s.hasError) return EmptyNote(text: 'Arama yapılamadı. Bağlantını kontrol et.', action: 'Tekrar dene', onAction: _search);
           final (people, posts) = s.data!;
-          if (people.isEmpty && posts.isEmpty) return EmptyNote(title: 'Sonuç yok', text: '“$_q” ile ilgili bir sporcu ya da gönderi bulunamadı.');
+          if (people.isEmpty && posts.isEmpty) return EmptyNote(title: 'Sonuç yok', text: '“$_q” ile ilgili biri ya da gönderi bulunamadı.');
           return DefaultTabController(
             key: ValueKey(_q),
             length: 2,
             initialIndex: people.isEmpty ? 1 : 0,
             child: Column(children: [
-              TabBar(tabAlignment: TabAlignment.fill, tabs: [Tab(text: 'Sporcular (${people.length})'), Tab(text: 'Gönderiler (${posts.length})')]),
+              TabBar(tabAlignment: TabAlignment.fill, tabs: [Tab(text: 'Kişiler (${people.length})'), Tab(text: 'Gönderiler (${posts.length})')]),
               Expanded(
                 child: NotificationListener<ScrollStartNotification>(
                   onNotification: (_) {
@@ -167,7 +167,7 @@ class _GlobalSearchState extends ConsumerState<GlobalSearchScreen> {
                     return false;
                   },
                   child: TabBarView(children: [
-                    people.isEmpty ? const EmptyNote(text: 'Bu adda bir sporcu yok.') : ListView(children: [for (final u in people) PersonTile(user: u)]),
+                    people.isEmpty ? const EmptyNote(text: 'Bu adda biri yok.') : ListView(children: [for (final u in people) PersonTile(user: u)]),
                     posts.isEmpty ? const EmptyNote(text: 'Bu sözü içeren gönderi yok.') : ListView.builder(itemCount: posts.length, itemBuilder: (_, i) => FeedItemCard(item: posts[i])),
                   ]),
                 ),
@@ -243,7 +243,7 @@ class _Discover extends ConsumerWidget {
             ),
           ],
           if (people.isNotEmpty) ...[
-            SliverToBoxAdapter(child: SectionTitle('Tanıyabileceğin sporcular', action: 'Ara', onAction: () => context.push('/people'))),
+            SliverToBoxAdapter(child: SectionTitle('Tanıyabileceğin kişiler', action: 'Ara', onAction: () => context.push('/people'))),
             SliverToBoxAdapter(
               child: SizedBox(
                 height: 196 + (MediaQuery.textScalerOf(context).scale(16) - 16) * 3.2,

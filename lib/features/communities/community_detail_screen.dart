@@ -333,7 +333,7 @@ class _AboutState extends State<_AboutScreen> {
   Future<void> _invite() async {
     final p = await showPeoplePicker(context, s.ref, title: 'Topluluğa davet et', hint: 'Ad ya da kullanıcı adı');
     if (p == null || !mounted) return;
-    if (s._members.any((m) => m['user_id'] == p['id'] && m['status'] == 'active')) return showMessage(context, 'Bu sporcu zaten üye.');
+    if (s._members.any((m) => m['user_id'] == p['id'] && m['status'] == 'active')) return showMessage(context, 'Bu kişi zaten üye.');
     await _do(() => s._c.from('community_invites').upsert({'community_id': s.widget.id, 'inviter_id': s._uid, 'invitee_id': p['id'], 'status': 'pending'}, onConflict: 'community_id,invitee_id'), 'Davet gönderildi.');
   }
 
@@ -405,7 +405,7 @@ class _AboutState extends State<_AboutScreen> {
           ]),
         ),
         const Divider(),
-        if (s._joined) SettingRow('Sporcu davet et', icon: Icons.person_add_alt_rounded, onTap: _invite),
+        if (s._joined) SettingRow('Arkadaşını davet et', icon: Icons.person_add_alt_rounded, onTap: _invite),
         SettingRow('Bağlantıyı paylaş', icon: Icons.ios_share_rounded, onTap: () => Share.share(communityLink(s.widget.id, s._name))),
         if (s._manager && waiting.isNotEmpty) ...[
           const SectionTitle('Katılmak isteyenler'),

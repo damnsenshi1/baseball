@@ -535,7 +535,7 @@ class _BallHeader extends StatelessWidget {
               BaseballWordmark(height: small ? 62 : 96),
               if (!small) ...[
                 const SizedBox(height: 12),
-                const Text('Sporcuların buluştuğu yer', textScaler: TextScaler.noScaling, style: TextStyle(color: Palet.navy, fontSize: 16, fontWeight: FontWeight.w600)),
+                const Text('Sporseverlerin buluştuğu yer', textScaler: TextScaler.noScaling, style: TextStyle(color: Palet.navy, fontSize: 16, fontWeight: FontWeight.w600)),
               ],
             ]),
           ),

@@ -200,7 +200,7 @@ class _CommunitiesState extends ConsumerState<CommunitiesScreen> {
 
   Widget _invite(Map<String, dynamic> x, CommunityRepository repo) {
     final c = x['community'] is Map ? x['community'] as Map : const {}, p = x['inviter'] is Map ? x['inviter'] as Map : const {};
-    final id = '${x['id']}', who = '${p['display_name'] ?? p['username'] ?? 'Bir sporcu'}';
+    final id = '${x['id']}', who = '${p['display_name'] ?? p['username'] ?? 'Biri'}';
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
       child: Column(children: [

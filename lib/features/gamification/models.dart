@@ -69,7 +69,7 @@ const achievementsCatalog = <Achievement>[
  Achievement(id:'reels_1',title:'İlk video',description:'İlk kısa videonu paylaş.',icon:Icons.smart_display_outlined,metric:'reels',threshold:1,xpReward:80,bpReward:30),
  Achievement(id:'reels_10',title:'Kısa Video Ustası',description:'10 kısa video paylaş.',icon:Icons.video_collection_outlined,metric:'reels',threshold:10,xpReward:180,bpReward:70),
  Achievement(id:'highlight_1',title:'Vitrin Hazır',description:'İlk öne çıkanını oluştur.',icon:Icons.auto_awesome_outlined,metric:'highlights',threshold:1,xpReward:80,bpReward:30),
- Achievement(id:'sports_3',title:'Çok yönlü sporcu',description:'3 farklı sporu takip et.',icon:Icons.sports_rounded,metric:'sports_following',threshold:3,xpReward:100,bpReward:40),
+ Achievement(id:'sports_3',title:'Çok yönlü sporsever',description:'3 farklı sporu takip et.',icon:Icons.sports_rounded,metric:'sports_following',threshold:3,xpReward:100,bpReward:40),
  Achievement(id:'communities_3',title:'Kulüp Gezgini',description:'3 topluluğa katıl.',icon:Icons.diversity_3_rounded,metric:'communities',threshold:3,xpReward:120,bpReward:50),
  Achievement(id:'community_create',title:'Tribün Kurucusu',description:'İlk topluluğunu kur.',icon:Icons.flag_circle_rounded,metric:'communities_created',threshold:1,xpReward:180,bpReward:80),
  Achievement(id:'inventory_5',title:'Koleksiyoncu',description:'Mağazadan 5 parça topla.',icon:Icons.collections_bookmark_outlined,metric:'inventory',threshold:5,xpReward:120,bpReward:40),

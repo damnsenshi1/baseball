@@ -46,7 +46,7 @@ class _PeopleState extends ConsumerState<PeopleScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: const PageHeader(title: 'Sporcu bul'),
+        appBar: const PageHeader(title: 'Kişi bul'),
         body: Column(children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
@@ -62,14 +62,14 @@ class _PeopleState extends ConsumerState<PeopleScreen> {
           ),
           Expanded(
             child: _found == null
-                ? const EmptyNote(text: 'Aradığın sporcunun adını yaz.')
+                ? const EmptyNote(text: 'Aradığın kişinin adını yaz.')
                 : FutureBuilder(
                     future: _found,
                     builder: (_, s) {
                       if (s.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
                       if (s.hasError) return EmptyNote(text: 'Arama yapılamadı.', action: 'Tekrar dene', onAction: _search);
                       final list = s.data!;
-                      if (list.isEmpty) return const EmptyNote(text: 'Bu adda bir sporcu yok.');
+                      if (list.isEmpty) return const EmptyNote(text: 'Bu adda biri yok.');
                       return ListView(children: [for (final u in list) PersonTile(user: u)]);
                     },
                   ),

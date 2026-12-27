@@ -15,7 +15,7 @@ class _PermissionsScreenState extends State<PermissionsScreen> with WidgetsBindi
     (Permission.camera, Icons.photo_camera_outlined, 'Kamera', 'Fotoğraf, video ve hikâye çekmek için'),
     (Permission.microphone, Icons.mic_none_rounded, 'Mikrofon', 'Sesli mesaj ve sesli video için'),
     (Permission.photos, Icons.photo_library_outlined, 'Fotoğraflar', 'Galeriden paylaşmak için'),
-    (Permission.locationWhenInUse, Icons.location_on_outlined, 'Konum', 'Yakınındaki sporcuları görmek için'),
+    (Permission.locationWhenInUse, Icons.location_on_outlined, 'Konum', 'Yakınındaki sporseverleri görmek için'),
   ];
   final _status = <Permission, PermissionStatus>{};
 

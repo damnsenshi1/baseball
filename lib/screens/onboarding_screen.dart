@@ -8,7 +8,7 @@ import '../features/shared/models/positions.dart';
 import '../features/shared/models/sports_catalog.dart';
 import '../providers/user_provider.dart';
 
-/// Kayıttan sonraki iki adım: yaptığı spor ve mevkisi, sonra takip edeceği takımlar.
+/// Kayıttan sonraki iki adım: en sevdiği spor, sonra takip edeceği takımlar.
 class OnboardingScreen extends ConsumerStatefulWidget {
   const OnboardingScreen({super.key});
   @override
@@ -18,7 +18,7 @@ class OnboardingScreen extends ConsumerStatefulWidget {
 class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   int _step = 0;
   bool _saving = false;
-  String _sport = '', _position = '', _query = '';
+  String _sport = '', _query = '';
   final _city = TextEditingController();
   final _teams = <String>{};
 
@@ -42,13 +42,13 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       final meta = user?.userMetadata ?? {};
       String pick(String a, Object? b, String c) => a.isNotEmpty ? a : ((b ?? '').toString().isNotEmpty ? b.toString() : c);
       await ref.read(userProfileProvider.notifier).saveProfile(
-            displayName: pick(p.displayName, meta['display_name'] ?? meta['full_name'], 'Sporcu'),
+            displayName: pick(p.displayName, meta['display_name'] ?? meta['full_name'], 'Sporsever'),
             username: pick(p.username, meta['username'], 'user_${(user?.id ?? '00000000').substring(0, 8)}'),
             teams: _teams.toList(),
             leagues: {for (final t in _teams) _teamLeague[t] ?? ''}.where((x) => x.isNotEmpty).toList(),
             interests: _sport.isEmpty ? const [] : [_sport],
             mainSport: _sport,
-            position: _position,
+            position: '',
             city: _city.text,
           );
       if (mounted) context.go('/home');
@@ -111,11 +111,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   }
 
   Widget _sportStep(ColorScheme c) {
-    final positions = athleteSports[_sport] ?? const <String>[];
     return ListView(padding: const EdgeInsets.fromLTRB(24, 10, 24, 10), children: [
-      Text('Hangi sporu yapıyorsun?', style: display(33)),
+      Text('En sevdiğin spor', style: display(33)),
       const SizedBox(height: 6),
-      Text('Akışını ve önerdiğimiz sporcuları buna göre hazırlayacağız.', style: TextStyle(fontSize: 16, color: c.onSurfaceVariant)),
+      Text('Akışını ve önerdiğimiz kişileri buna göre hazırlayacağız.', style: TextStyle(fontSize: 16, color: c.onSurfaceVariant)),
       const SizedBox(height: 18),
       _Grid(
         options: athleteSports.keys.toList(),
@@ -124,15 +123,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         radius: 16,
         onTap: (x) => setState(() {
           _sport = _sport == x ? '' : x;
-          _position = '';
         }),
       ),
-      if (positions.isNotEmpty) ...[
-        const SizedBox(height: 24),
-        Text(_sport == 'Futbol' || _sport == 'Basketbol' || _sport == 'Voleybol' || _sport == 'Beyzbol' ? 'Mevkin' : 'Dalın', style: display(22)),
-        const SizedBox(height: 10),
-        _Grid(options: positions, selected: {_position}, height: 50, radius: 25, onTap: (x) => setState(() => _position = _position == x ? '' : x)),
-      ],
       const SizedBox(height: 24),
       Text('Şehrin', style: display(22)),
       const SizedBox(height: 10),

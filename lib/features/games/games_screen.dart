@@ -54,7 +54,7 @@ class GameCenterScreen extends ConsumerWidget {
           SettingRow('Görevler ve ödüller', onTap: () => context.push('/missions')),
           SettingRow('Başarımlar', onTap: () => context.push('/achievements')),
           SettingRow('Mağaza', value: '${s.bp} puan', onTap: () => context.push('/store')),
-          SettingRow('Sporcu kartım', onTap: () => context.push('/fan-card')),
+          SettingRow('BASEBALL kartım', onTap: () => context.push('/fan-card')),
         ]),
       ),
     );
@@ -337,8 +337,8 @@ class _MissionsState extends ConsumerState<MissionsScreen> {
       (id: 'social_like', title: '5 gönderi beğen', now: p['likes'] ?? 0, goal: 5, bp: 20),
       (id: 'social_comment', title: '3 yorum yap', now: p['comments'] ?? 0, goal: 3, bp: 25),
       (id: 'social_poll', title: '2 ankete oy ver', now: p['poll_votes'] ?? 0, goal: 2, bp: 20),
-      (id: 'social_follow', title: '2 sporcuyu takip et', now: p['follows'] ?? 0, goal: 2, bp: 20),
-      (id: 'social_match', title: 'Eş sporcuda 3 kişiye bak', now: p['fan_match'] ?? 0, goal: 3, bp: 30),
+      (id: 'social_follow', title: '2 kişiyi takip et', now: p['follows'] ?? 0, goal: 2, bp: 20),
+      (id: 'social_match', title: 'Tanış bölümünde 3 kişiye bak', now: p['fan_match'] ?? 0, goal: 3, bp: 30),
       (id: 'weekly_games', title: '10 oyun oyna', now: s?.gamesPlayed ?? 0, goal: 10, bp: 75),
       (id: 'streak_3', title: '3 gün üst üste gel', now: s?.streak ?? 0, goal: 3, bp: 40),
     ];
