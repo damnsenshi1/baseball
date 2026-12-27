@@ -21,12 +21,19 @@ const json = (body: unknown, status = 200) =>
 
 const requiredEnv = (name: string) => Deno.env.get(name) ?? '';
 
-// Telefonda kopyalanırken tire, boşluk ve satır sonları değişebiliyor; anahtar gövdesi aynı kalır.
+// Telefonda kopyalanırken tire, boşluk, satır sonu ve başlık yazısı değişebiliyor; anahtar gövdesi aynı kalır.
+// Gövde her zaman "MII" ile başlar ve kendi uzunluğunu taşır, fazlalık buna göre ayıklanır.
 export function pem(raw: string): string {
-  const body = raw
-    .replace(/\\[nr]/g, '')
-    .replace(/(BEGIN|END)\s+(RSA\s+)?PRIVATE\s+KEY/gi, '')
-    .replace(/[^A-Za-z0-9+/=]/g, '');
+  let body = raw.replace(/\\[nr]/g, '').replace(/[^A-Za-z0-9+/=]/g, '');
+  const start = body.indexOf('MII');
+  if (start > 0) body = body.slice(start);
+  // Ters bölüleri düşmüş "\n": her 64 karakterde bir fazladan "n".
+  if (/^(.{64}n){20}/.test(body)) body = body.replace(/(.{64})n/g, '$1');
+  if (body.startsWith('MII')) {
+    const head = atob(body.slice(0, 8));
+    const bytes = 4 + head.charCodeAt(2) * 256 + head.charCodeAt(3);
+    body = body.slice(0, Math.ceil(bytes / 3) * 4);
+  }
   return `-----BEGIN PRIVATE KEY-----\n${body.match(/.{1,64}/g)?.join('\n') ?? ''}\n-----END PRIVATE KEY-----`;
 }
 
@@ -204,8 +211,8 @@ Deno.serve(async (req) => {
   try {
     accessToken = await firebaseAccessToken(account.email, account.key);
   } catch (error) {
-    // Anahtarın kendisi değil, yalnızca uzunluğu yazılır.
-    return json({ error: String(error), key_length: account.key.length }, 500);
+    // Anahtarın kendisi değil, yalnızca biçimi yazılır.
+    return json({ error: String(error), key_length: account.key.length, starts_ok: account.key.includes('-----\nMII') }, 500);
   }
 
   // R16.5: webhook bozuk/kurulmamış olsa bile dakikalık match-notify worker'ı
