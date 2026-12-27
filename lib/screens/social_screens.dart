@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/design/bb.dart';
@@ -102,9 +103,27 @@ class _ConnectionsState extends ConsumerState<ConnectionsScreen> {
           final all = s.data!;
           if (all.isEmpty) return EmptyNote(text: followers ? 'Henüz takipçi yok.' : 'Henüz kimse takip edilmiyor.');
           final list = [for (final u in all) if (_q.isEmpty || u.displayName.toLowerCase().contains(_q) || u.username.toLowerCase().contains(_q)) u];
-          return list.isEmpty ? const EmptyNote(text: 'Bu adda biri yok.') : ListView(children: [for (final u in list) PersonTile(user: u)]);
+          return list.isEmpty ? const EmptyNote(text: 'Bu adda biri yok.') : ListView(children: [for (final u in list) PersonTile(user: u, trailing: followers && _mine ? _removable(u) : null)]);
         },
       );
+
+  bool get _mine => widget.userId == Supabase.instance.client.auth.currentUser?.id;
+
+  Widget _removable(SocialUser u) => Row(mainAxisSize: MainAxisSize.min, children: [
+        FollowButton(userId: u.id, name: u.displayName, initial: u.following ? Follow.following : Follow.none),
+        IconButton(tooltip: 'Takipçiyi çıkar', onPressed: () => _remove(u), icon: const Icon(Icons.close_rounded)),
+      ]);
+
+  Future<void> _remove(SocialUser u) async {
+    if (!await askConfirm(context, title: '${u.displayName} takipçilerinden çıkarılsın mı?', text: 'Kendisine haber verilmez.', yes: 'Çıkar', danger: true)) return;
+    try {
+      await ref.read(socialRepositoryProvider).removeFollower(u.id);
+      ref.invalidate(profileStatsProvider);
+      if (mounted) setState(() {_data[true] = _load(true);});
+    } catch (_) {
+      if (mounted) showMessage(context, 'Çıkarılamadı. Bağlantını kontrol et.');
+    }
+  }
 
   @override
   Widget build(BuildContext context) => DefaultTabController(

@@ -60,6 +60,21 @@ class AuthRepository {
     await _client.auth.resetPasswordForEmail(email);
   }
 
+  /// E-postaya gelen kodla hesabı onaylar; oturum da açılır.
+  Future<void> confirmSignUp(String email, String code) async {
+    await _client.auth.verifyOTP(email: email, token: code, type: OtpType.signup);
+    await AccountSwitcher.rememberCurrent();
+  }
+
+  Future<void> resendSignUp(String email) => _client.auth.resend(type: OtpType.signup, email: email);
+
+  Future<void> confirmRecovery(String email, String code) => _client.auth.verifyOTP(email: email, token: code, type: OtpType.recovery);
+
+  Future<void> setPassword(String password) async {
+    await _client.auth.updateUser(UserAttributes(password: password));
+    await AccountSwitcher.rememberCurrent();
+  }
+
   Future<bool> signInWithGoogle() async {
     return _client.auth.signInWithOAuth(
       OAuthProvider.google,

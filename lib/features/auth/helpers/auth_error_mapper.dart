@@ -12,6 +12,18 @@ class AuthErrorMapper {
         message.contains('wrong password')) {
       return 'Giriş bilgisi veya parola hatalı. Lütfen tekrar deneyin.';
     }
+    if (message.contains('otp_expired') || message.contains('expired or is invalid') || message.contains('token has expired')) {
+      return 'Kod yanlış ya da süresi dolmuş. Kontrol et, olmazsa yeni kod iste.';
+    }
+    if (message.contains('for security purposes') || message.contains('rate limit') || message.contains('rate_limit') || message.contains('over_email_send')) {
+      return 'Kısa sürede çok istek yapıldı. Biraz bekleyip yeniden dene.';
+    }
+    if (message.contains('same_password') || message.contains('different from the old')) {
+      return 'Yeni şifren eskisiyle aynı olamaz.';
+    }
+    if (message.contains('error sending')) {
+      return 'E-posta şu an gönderilemedi. Birazdan yeniden dene.';
+    }
     if (message.contains('already registered') ||
         message.contains('user already exists') ||
         message.contains('duplicate key value') ||
@@ -43,7 +55,7 @@ class AuthErrorMapper {
     }
     if (message.contains('email not confirmed') ||
         message.contains('confirm your email')) {
-      return 'E-posta adresiniz doğrulanmamış. Lütfen gelen kutunuzu kontrol edin.';
+      return 'E-postan henüz onaylanmamış.';
     }
     return 'Bir hata oluştu. Lütfen tekrar deneyin.';
   }
