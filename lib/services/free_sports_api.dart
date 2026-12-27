@@ -245,10 +245,17 @@ class FreeSportsApi {
   /// Bu liste ana gün filtresinin yerine geçmez; UI'da "Yaklaşan" olarak gösterilir.
   static Future<List<EspnEvent>> scoreboardRange(
       String sport,String league,{required DateTime from,required DateTime to,String competitionLabel=''}) async {
-    final start=_yyyymmdd(from),end=_yyyymmdd(to);
     try{
-      final j=await _json('https://site.api.espn.com/apis/site/v2/sports/$sport/$league/scoreboard?dates=$start-$end&limit=200');
-      var rows=_parseScoreboard(j,league:league,competitionLabel:competitionLabel,region:'');
+      // Kaynak tarih aralığı kabul etmiyor. Ligin takviminden maç olan ilk günler tek tek sorulur.
+      final head=await _json('https://site.api.espn.com/apis/site/v2/sports/$sport/$league/scoreboard');
+      final first=_turkeyDateOnly(from),last=_turkeyDateOnly(to);
+      final days=[
+        for(final v in ((head['leagues'] as List?)?.firstOrNull?['calendar'] as List?)??const[])
+          if(DateTime.tryParse('$v') case final DateTime d) DateTime(d.year,d.month,d.day),
+      ].where((d)=>!d.isBefore(first)&&!d.isAfter(last)).toSet().toList()..sort();
+      final parts=await Future.wait([for(final d in days.take(3)) scoreboard(sport,league,date:d,competitionLabel:competitionLabel).catchError((_)=>const <EspnEvent>[])]);
+      final seen=<String>{};
+      var rows=[for(final e in [..._parseScoreboard(head,league:league,competitionLabel:competitionLabel),...parts.expand((x)=>x)]) if(seen.add(e.id)) e];
       if(rows.isEmpty&&_sportsDbLeagueIds.containsKey(league)){rows=await sportsDbUpcoming(league);}
       rows=rows.where((e){final d=e.date;if(d==null)return false;final day=_turkeyDateOnly(d);return !day.isBefore(_turkeyDateOnly(from))&&!day.isAfter(_turkeyDateOnly(to));}).toList();
       rows.sort((a,b)=>(a.date??DateTime(2100)).compareTo(b.date??DateTime(2100)));

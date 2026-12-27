@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:sport_hub/features/live_scores/match_data.dart';
 import 'package:sport_hub/services/free_sports_api.dart';
 
@@ -49,6 +52,25 @@ void main() {
     expect(at('off'), 'Ertelendi');
     final e = FreeSportsApi.extraEvent(m('h1', 3), {'fenerbahce': 'logo'});
     expect((e.live, e.awayLogo, e.homeScore), (true, 'logo', '1'));
+  });
+
+  test('sıradaki maçlar ligin takviminden bulunur', () async {
+    final eski = FreeSportsApi.fetch;
+    addTearDown(() => FreeSportsApi.fetch = eski);
+    final istenen = <String>[];
+    Map<String, dynamic> mac(String id, String gun) => {'id': id, 'date': '${gun}T17:00Z', 'status': {'type': {'state': 'pre'}}, 'competitions': [{'competitors': [{'homeAway': 'home', 'team': {'displayName': 'Fenerbahce'}}, {'homeAway': 'away', 'team': {'displayName': 'Amed SFK'}}]}]};
+    FreeSportsApi.fetch = (u) async {
+      istenen.add(u.query);
+      if (u.query.contains('-')) return http.Response('{}', 400);
+      final gun = u.queryParameters['dates'];
+      return http.Response(jsonEncode({
+        'leagues': [{'calendar': ['2026-12-21T08:00Z', '2027-01-15T08:00Z', '2027-01-16T08:00Z', '2027-03-01T08:00Z']}],
+        'events': [if (gun == null) mac('eski', '2026-12-21') else mac(gun, '${gun.substring(0, 4)}-${gun.substring(4, 6)}-${gun.substring(6)}')],
+      }), 200, headers: {'content-type': 'application/json; charset=utf-8'});
+    };
+    final list = await FreeSportsApi.scoreboardRange('soccer', 'tur.1', from: DateTime(2026, 12, 27), to: DateTime(2027, 1, 26));
+    expect([for (final e in list) e.id], ['20270115', '20270116']);
+    expect(istenen, hasLength(3));
   });
 
   test('iptal maçın skoru yazılmaz', () {
