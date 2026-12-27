@@ -132,7 +132,7 @@ class _GoalCelebrationState extends State<GoalCelebration> with SingleTickerProv
                             child: Column(children: [
                               Text(widget.team, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: display(34, color: Colors.white)),
                               const SizedBox(height: 4),
-                              Text(widget.score, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: Palet.cream, decoration: TextDecoration.none)),
+                              Text(widget.score, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: const TextStyle(fontFamily: 'Barlow', fontSize: 18, fontWeight: FontWeight.w600, color: Palet.cream, decoration: TextDecoration.none)),
                             ]),
                           ),
                         ]),

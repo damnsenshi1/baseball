@@ -41,7 +41,7 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: const PageHeader(title: 'Şifremi unuttum'),
+        appBar: const PageHeader(title: 'Parolanı yenile'),
         body: ListView(padding: const EdgeInsets.fromLTRB(24, 16, 24, 24), children: [
           Text(
             _sent

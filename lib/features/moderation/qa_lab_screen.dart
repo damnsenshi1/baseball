@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:permission_handler/permission_handler.dart';
@@ -13,11 +14,14 @@ import 'package:video_player/video_player.dart';
 import 'package:uuid/uuid.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../core/app_update/app_update_service.dart';
+import '../../core/media/upload_queue.dart';
 import '../../core/notifications/local_notifications.dart';
 import '../../core/qa/qa_diagnostics.dart';
 import '../../core/session/user_prefs.dart';
 import '../../core/social/story_action_policy.dart';
+import '../../screens/auth_screen.dart' show showGuestSupport;
 import '../../services/free_sports_api.dart';
+import '../live_scores/goal_celebration.dart';
 import '../news/rss_news.dart';
 import '../social/data/messages_repository.dart';
 import '../social/data/social_repository.dart';
@@ -58,6 +62,8 @@ class QaLabService {
   }
 
   List<QaCase> cases()=>[
+    QaCase('Maç takibi ve bildirim hattı',serverStatus),
+    QaCase('Canlı skor hızı',liveSpeed),
     QaCase('Oturum / Auth',auth),
     QaCase('Profil ve moderasyon rolü',role),
     QaCase('Gönderi okuma + sosyal şema',posts),
@@ -1524,6 +1530,21 @@ class QaLabService {
     return QaResult('FINAL • Güncelleme build eşleşmesi',ok?QaStatus.pass:QaStatus.fail,'client=${AppBuildInfo.version}+${AppBuildInfo.build} • backend=${raw['version']}+$remote',hint:ok?'APK build numarası güncelleme kanalıyla uyumlu.':'Backend release build numarası istemciden geride; final SQL’i yeniden çalıştır.');
   });
 
+  Future<QaResult> serverStatus()=>guard('Maç takibi ve bildirim hattı',()async{
+    final m=Map<String,dynamic>.from(await c.rpc('qa_server_status') as Map);
+    int ago(Object? v){final d=DateTime.tryParse('${v??''}');return d==null?-1:DateTime.now().toUtc().difference(d.toUtc()).inSeconds;}
+    final run=ago(m['last_run']),live=(m['live'] as num).toInt(),liveAgo=ago(m['live_checked']);
+    final ok=run>=0&&run<180&&m['pending']==0&&(m['devices'] as num)>0&&(live==0||liveAgo<75);
+    return QaResult('Maç takibi ve bildirim hattı',ok?QaStatus.pass:QaStatus.fail,'Son tarama $run sn önce. Takip edilen canlı maç: $live${live>0?', son bakış $liveAgo sn önce':''}. Bekleyen bildirim: ${m['pending']}, bugün giden: ${m['sent_day']}, cihazların: ${m['devices']}.',hint:ok?'':'${m['last_error']??'Tarama durmuş ya da bildirimler bekliyor.'}');
+  });
+
+  Future<QaResult> liveSpeed()=>guard('Canlı skor hızı',()async{
+    final watch=Stopwatch()..start();
+    final list=await FreeSportsApi.footballForDate(DateTime.now().toUtc().add(const Duration(hours:3)));
+    final ms=watch.elapsedMilliseconds;
+    return QaResult('Canlı skor hızı',ms<8000?QaStatus.pass:QaStatus.warning,'Bugünün ${list.length} maçı $ms ms içinde geldi, ${list.where((e)=>e.live).length} maç oynanıyor.');
+  });
+
   Future<QaResult> fcmPushHealthR7()=>guard('FINAL • FCM push altyapısı',()async{
     final raw=await c.rpc('push_healthcheck');
     final map=Map<String,dynamic>.from(raw as Map);
@@ -1751,6 +1772,16 @@ class _QaLabScreenState extends State<QaLabScreen>{
         OutlinedButton.icon(onPressed:results.isEmpty?null:_copy,icon:const Icon(Icons.copy_all),label:const Text('Raporu kopyala')),
         OutlinedButton.icon(onPressed:running?null:(){QaDiagnostics.clear();ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Runtime hata kaydı temizlendi.')));},icon:const Icon(Icons.cleaning_services_outlined),label:const Text('Runtime kaydını temizle')),
       ];return compact?Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[for(final x in b)...[SizedBox(height:48,child:x),const SizedBox(height:8)] ]):Wrap(spacing:10,runSpacing:10,children:b);}),
+      Text('Elle dene',style:Theme.of(context).textTheme.titleMedium),
+      const SizedBox(height:8),
+      Wrap(spacing:8,runSpacing:8,children:[
+        ActionChip(avatar:const Icon(Icons.celebration_outlined,size:18),label:const Text('Gol kutlaması'),onPressed:()=>GoalCelebration.show(Overlay.of(context,rootOverlay:true),'Deneme FK gol attı: Deneme FK 1–0 Rakip SK, 90+3. dakika')),
+        ActionChip(avatar:const Icon(Icons.notifications_active_outlined,size:18),label:const Text('Gol bildirimi'),onPressed:_goalPush),
+        ActionChip(avatar:const Icon(Icons.upload_rounded,size:18),label:const Text('Paylaşım çubuğu'),onPressed:_uploadDemo),
+        ActionChip(avatar:const Icon(Icons.help_outline_rounded,size:18),label:const Text('Giriş yardımı'),onPressed:()=>showGuestSupport(context)),
+        ActionChip(avatar:const Icon(Icons.photo_camera_outlined,size:18),label:const Text('Kamera ve mikrofon izni'),onPressed:_camera),
+      ]),
+      const SizedBox(height:14),
       if(running)...[LinearProgressIndicator(value:cases.isEmpty?null:done/cases.length),const SizedBox(height:8),Text('$done / ${cases.length} test tamamlandı'),const SizedBox(height:12)],
       if(results.isEmpty&&!running)Container(padding:const EdgeInsets.symmetric(horizontal:20,vertical:44),decoration:BoxDecoration(color:Theme.of(context).colorScheme.surfaceContainerLow,borderRadius:BorderRadius.circular(22)),child:const Column(children:[Icon(Icons.monitor_heart_outlined,size:48),SizedBox(height:12),Text('Henüz test çalıştırılmadı.',style:TextStyle(fontWeight:FontWeight.w700,fontSize:17)),SizedBox(height:6),Text('Tam Uygulama Testi kırılan katmanı ve çözüm ipucunu gösterir.',textAlign:TextAlign.center)]))
       else ...results.asMap().entries.map((e)=>_card(e.key,e.value)),
@@ -1759,6 +1790,26 @@ class _QaLabScreenState extends State<QaLabScreen>{
 
   Widget _pill(IconData i,String t,Color c)=>Container(padding:const EdgeInsets.symmetric(horizontal:11,vertical:7),decoration:BoxDecoration(color:c.withValues(alpha:.12),borderRadius:BorderRadius.circular(999),border:Border.all(color:c.withValues(alpha:.28))),child:Row(mainAxisSize:MainAxisSize.min,children:[Icon(i,size:16,color:c),const SizedBox(width:6),Text(t,style:const TextStyle(fontWeight:FontWeight.w700))]));
   Widget _card(int i,QaResult r){final color=r.status==QaStatus.pass?Colors.green:r.status==QaStatus.warning?Colors.orange:Colors.redAccent;final icon=r.status==QaStatus.pass?Icons.check_circle:r.status==QaStatus.warning?Icons.warning_amber:Icons.cancel;return Card(margin:const EdgeInsets.only(bottom:10),child:Padding(padding:const EdgeInsets.fromLTRB(14,13,10,13),child:Row(crossAxisAlignment:CrossAxisAlignment.start,children:[Icon(icon,color:color),const SizedBox(width:11),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text(r.name,style:const TextStyle(fontWeight:FontWeight.w700)),const SizedBox(height:4),Text(r.detail),if(r.hint.isNotEmpty)...[const SizedBox(height:7),Text('Çözüm ipucu: ${r.hint}',style:TextStyle(color:Theme.of(context).colorScheme.primary,fontSize: 13.5,fontWeight:FontWeight.w700))],const SizedBox(height:5),Text('${r.ms} ms',style:Theme.of(context).textTheme.labelSmall)])),IconButton(onPressed:running?null:()=>_rerun(i),tooltip:'Tekrar test et',icon:const Icon(Icons.refresh))])));}
+  void _say(String text)=>ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(text)));
+
+  Future<void> _goalPush()async{
+    _say('Beş saniye içinde uygulamadan çık. Bildirim telefonuna gelecek.');
+    try{await Supabase.instance.client.rpc('qa_goal_push');}catch(e){if(mounted)_say('Gönderilemedi: $e');}
+  }
+
+  void _uploadDemo(){
+    ProviderScope.containerOf(context).read(uploadQueueProvider.notifier).add(UploadTask('Deneme bitti, bir şey paylaşılmadı',(ref,task)async{
+      for(var i=0;i<=40;i++){task.check();task.step('Deneme hazırlanıyor',i/40);await Future<void>.delayed(const Duration(milliseconds:250));}
+    }));
+    _say('Ana sayfaya dön; çubuk altta görünür, iptal etmeyi de dene.');
+  }
+
+  Future<void> _camera()async{
+    final r=await [Permission.camera,Permission.microphone].request();
+    if(!mounted)return;
+    r.values.every((x)=>x.isGranted)?_say('İki izin de açık.'):_say('İzin kapalı. Ayarlar, Telefon izinleri bölümünden açabilirsin.');
+  }
+
   Future<void> _runAll() async {
     setState(() {
       running = true;

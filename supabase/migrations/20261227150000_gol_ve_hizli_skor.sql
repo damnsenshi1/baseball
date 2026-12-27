@@ -12,6 +12,7 @@ begin
   end if;
   v_route := case
     when v_kind = 'app_update' then '/settings'
+    when v_kind = 'support_ticket' then '/moderation'
     when v_kind in ('sanction','warning','moderation','moderation_reply') then '/support-center'
     when v_kind = 'collab_invite' then '/collaborations'
     when v_kind like 'community%' then '/communities'
@@ -22,7 +23,7 @@ begin
     when v_kind like '%follow%' and new.actor_id is not null then '/user/' || new.actor_id
     when v_kind similar to '%(match|goal|kickoff|halftime|red_card)%' then '/live-scores'
     else '/notifications' end;
-  if v_kind not in ('app_update','sanction','warning','moderation','moderation_reply','system') and v_name <> '' then v_title := v_name; end if;
+  if v_kind not in ('app_update','sanction','warning','moderation','moderation_reply','system','support_ticket') and v_name <> '' then v_title := v_name; end if;
   v_body := coalesce(nullif(trim(new.message::text),''), 'Yeni bildirimin var');
   if v_hide and v_route = '/live-scores' and v_body ~ '[0-9]+\s*[-–:]\s*[0-9]+' then
     v_body := case when v_kind like '%match_end%' then 'Takımının maçı bitti. Skoru görmek için dokun.' else 'Takımının maçında gelişme var. Skoru görmek için dokun.' end;

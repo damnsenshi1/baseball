@@ -17,7 +17,7 @@ const _together = {'like', 'comment_like', 'story_like', 'repost', 'rt'};
 
 _Kind _kindOf(String t) {
   if (t != 'fan_match' && ['match', 'goal', 'kickoff', 'halftime', 'half_time', 'red_card', 'score'].any(t.contains)) return _Kind.matches;
-  if (const {'app_update', 'system', 'achievement', 'reward', 'moderation', 'moderation_reply', 'sanction', 'warning'}.contains(t)) return _Kind.app;
+  if (const {'app_update', 'system', 'support_ticket', 'achievement', 'reward', 'moderation', 'moderation_reply', 'sanction', 'warning'}.contains(t)) return _Kind.app;
   return _Kind.people;
 }
 
