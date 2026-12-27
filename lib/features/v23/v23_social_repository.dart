@@ -247,7 +247,7 @@ class V23SocialRepository {
     try {
       final rows = await c
           .from('stories')
-          .select('id,user_id,media_url,caption,visibility,match_external_id,location_label,music_label,media_type,audio_url,audio_title,created_at,expires_at')
+          .select('id,user_id,media_url,caption,visibility,match_external_id,location_label,music_label,media_type,audio_url,audio_title,editor_overlays,media_scale,media_x,media_y,created_at,expires_at')
           .eq('user_id', uid)
           .order('created_at', ascending: false)
           .limit(300);
@@ -282,7 +282,7 @@ class V23SocialRepository {
       final storyRows = List<Map<String, dynamic>>.from(
         await c
             .from('stories')
-            .select('id,user_id,media_url,caption,visibility,match_external_id,location_label,music_label,media_type,audio_url,audio_title,created_at,expires_at')
+            .select('id,user_id,media_url,caption,visibility,match_external_id,location_label,music_label,media_type,audio_url,audio_title,editor_overlays,media_scale,media_x,media_y,created_at,expires_at')
             .inFilter('id', ids) as List,
       );
       final byId = {for (final row in storyRows) (row['id'] ?? '').toString(): row};

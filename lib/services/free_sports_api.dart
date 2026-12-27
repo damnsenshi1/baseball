@@ -37,14 +37,16 @@ class FreeSportsApi {
     SportsCompetition('uefa.nations','UEFA Uluslar Ligi','Milli',priority: 3),
   ];
 
+  /// Denemelerde sahte yanıt vermek için değiştirilir.
+  static Future<http.Response> Function(Uri) fetch = http.get;
+
   static Future<Map<String, dynamic>> _json(String url) async {
-    final r = await http
-        .get(Uri.parse(url))
+    final r = await fetch(Uri.parse(url))
         .timeout(const Duration(seconds: 12));
     if (r.statusCode != 200) {
       throw Exception('API ${r.statusCode}: $url');
     }
-    return jsonDecode(r.body) as Map<String, dynamic>;
+    return jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
   }
 
   /// ESPN canlı skorlar. [sport]/[league] örnekleri:

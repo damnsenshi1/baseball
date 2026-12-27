@@ -402,6 +402,11 @@ String fullDate(DateTime? d) {
   return t == null ? 'Tarih bekleniyor' : '${t.day} ${months[t.month - 1]} ${clockLabel(d)}';
 }
 
+String dayLabel(DateTime? d) {
+  final t = turkeyTime(d);
+  return t == null ? 'Tarih bekleniyor' : '${t.day} ${months[t.month - 1]}';
+}
+
 /// Maçın anı: "64. dk", "Devre arası", "Bitti", "19:30". Kaynağın İngilizcesi ekrana çıkmaz.
 String matchClock(EspnEvent e, {bool long = false}) {
   final all = '${e.status} ${e.statusDetail}'.toLowerCase();

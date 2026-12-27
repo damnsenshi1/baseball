@@ -54,7 +54,7 @@ class ScorePill extends StatelessWidget {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final started = e.live || e.completed;
     final score = hidden ? '– : –' : started ? '${e.homeScore.isEmpty ? '0' : e.homeScore} – ${e.awayScore.isEmpty ? '0' : e.awayScore}' : clockLabel(e.date);
-    const name = TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: Palet.cream, height: 1.15);
+    final name = TextStyle(fontSize: compact ? 15 : 16, fontWeight: FontWeight.w600, color: Palet.cream, height: 1.15);
     return Semantics(
       button: onTap != null,
       label: '${e.home} ${hidden ? '' : score} ${e.away}, ${matchClock(e, long: true)}',
@@ -66,15 +66,15 @@ class ScorePill extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: compact ? 14 : 16, vertical: compact ? 10 : 14),
+            padding: EdgeInsets.symmetric(horizontal: compact ? 13 : 16, vertical: compact ? 10 : 14),
             child: Row(children: [
-              if (compact && e.live) Container(width: 10, height: 10, margin: const EdgeInsets.only(right: 9), decoration: const BoxDecoration(color: Palet.live, shape: BoxShape.circle)),
+              if (compact && e.live) Container(width: 10, height: 10, margin: const EdgeInsets.only(right: 4), decoration: const BoxDecoration(color: Palet.live, shape: BoxShape.circle)),
               Expanded(child: Text(e.home, maxLines: compact ? 1 : 2, overflow: TextOverflow.ellipsis, textAlign: compact ? TextAlign.end : TextAlign.start, style: name)),
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
+                padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 10),
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
                   Text(score, maxLines: 1, style: display(compact ? 24 : 32, color: Palet.cream, height: 1)),
-                  if (!compact) Padding(padding: const EdgeInsets.only(top: 3), child: Text(started ? matchClock(e) : fullDate(e.date).replaceAll(' ${clockLabel(e.date)}', ''), style: const TextStyle(fontSize: 13, color: Palet.nightMuted, fontWeight: FontWeight.w600))),
+                  if (!compact) Padding(padding: const EdgeInsets.only(top: 3), child: Text(started ? matchClock(e) : dayLabel(e.date), style: const TextStyle(fontSize: 13, color: Palet.nightMuted, fontWeight: FontWeight.w600))),
                 ]),
               ),
               Expanded(child: Text(e.away, maxLines: compact ? 1 : 2, overflow: TextOverflow.ellipsis, textAlign: compact ? TextAlign.start : TextAlign.end, style: name)),

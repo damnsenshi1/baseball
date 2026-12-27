@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,6 +10,7 @@ import '../../../core/session/user_prefs.dart';
 final messagesRepositoryProvider = Provider<MessagesRepository>((ref) => MessagesRepository());
 final conversationsProvider = FutureProvider<List<ConversationPreview>>((ref) {
   ref.watch(authScopeProvider);
+  ref.watch(dmChangesProvider);
   return ref.read(messagesRepositoryProvider).conversations();
 });
 final archivedConversationsProvider = FutureProvider<Set<String>>((ref) async {
@@ -76,9 +78,6 @@ class MessagesRepository {
       body.startsWith('[QA NEWS DM ') ||
       body.startsWith('[BASEBALL_QA_') ||
       body.startsWith('QA-E2E-');
-
-  Stream<List<Map<String, dynamic>>> watchMyMessages() =>
-      _c.from('direct_messages').stream(primaryKey: ['id']).order('created_at');
 
   Future<Map<String, int>> _hiddenConversations() async {
     final rows = await UserPrefs.getStringList(_hiddenKey) ?? const <String>[];
@@ -180,10 +179,10 @@ class MessagesRepository {
       final mediaType = (r['media_type'] ?? 'image').toString();
       final fallback = mediaUrl.isNotEmpty
           ? (mediaType == 'audio'
-              ? '🎙️ Sesli mesaj'
+              ? 'Sesli mesaj'
               : mediaType == 'video'
-                  ? '🎥 Video'
-                  : '📷 Fotoğraf')
+                  ? 'Video'
+                  : 'Fotoğraf')
           : 'Yeni sohbet';
 
       out.add(
@@ -192,7 +191,7 @@ class MessagesRepository {
           displayName: (p['display_name'] ?? p['username'] ?? 'Kullanıcı').toString(),
           username: (p['username'] ?? '').toString(),
           avatarUrl: (p['avatar_url'] ?? '').toString(),
-          lastMessage: display.isEmpty ? fallback : display,
+          lastMessage: '${r['sender_id'] == uid ? 'Sen: ' : ''}${display.isEmpty ? fallback : display.contains('baseball://post/') ? 'Bir gönderi paylaştı' : display.replaceAll('\n', ' ')}',
           updatedAt: updatedAt,
           unread: unread,
         ),
@@ -243,10 +242,11 @@ class MessagesRepository {
         .from('direct_messages')
         .select('id,sender_id,receiver_id,body,media_url,media_type,duration_ms,is_read,created_at')
         .or('and(sender_id.eq.$uid,receiver_id.eq.$other),and(sender_id.eq.$other,receiver_id.eq.$uid)')
-        .order('created_at', ascending: true)
-        .limit(500);
+        .order('created_at', ascending: false)
+        .limit(400);
+    rows.sort((a, b) => '${a['created_at']}'.compareTo('${b['created_at']}'));
 
-    await markThreadRead(other);
+    if (rows.any((r) => r['receiver_id'] == uid && r['is_read'] != true)) await markThreadRead(other);
     final cutoffs = await _conversationCutoffs();
     final cutoff = cutoffs[other];
     final msgs = <DirectMessage>[];
@@ -332,11 +332,7 @@ class MessagesRepository {
     String url = '';
     if (media != null) {
       final path = '$uid/${DateTime.now().millisecondsSinceEpoch}.${ext.replaceAll('.', '')}';
-      await _c.storage.from('message-media').uploadBinary(
-            path,
-            media,
-            fileOptions: const FileOptions(upsert: false),
-          );
+      await _c.storage.from('message-media').uploadBinary(path, media, fileOptions: FileOptions(upsert: false, contentType: _type(ext)));
       url = _c.storage.from('message-media').getPublicUrl(path);
     }
     final payload = replyToId.isEmpty ? v : '$_replyPrefix$replyToId::$v';
@@ -349,6 +345,18 @@ class MessagesRepository {
       'duration_ms': durationMs > 0 ? durationMs : null,
     });
   }
+
+  static String _type(String ext) => switch (ext.replaceAll('.', '').toLowerCase()) {
+        'mp4' || 'm4v' => 'video/mp4',
+        'mov' => 'video/quicktime',
+        'webm' => 'video/webm',
+        'wav' => 'audio/wav',
+        'm4a' || 'aac' => 'audio/mp4',
+        'png' => 'image/png',
+        'webp' => 'image/webp',
+        'gif' => 'image/gif',
+        _ => 'image/jpeg',
+      };
 
   Future<void> editMessage(String id, String newBody, {String replyToId = ''}) async {
     final v = newBody.trim();
@@ -372,7 +380,7 @@ class MessagesRepository {
       });
       if (ok == true || ok?.toString() == 'true') return;
     } catch (_) {}
-    throw StateError('Mesaj düzenlenemedi. FINAL V24.5 backend SQL dosyasını uygula ve tekrar dene.');
+    throw StateError('Mesaj düzenlenemedi.');
   }
 
   Future<void> react(String other, String messageId, String emoji) async {
@@ -400,7 +408,7 @@ class MessagesRepository {
       final result = await _c.rpc('delete_own_direct_message', params: {'p_message_id': id});
       if (result == true || result?.toString() == 'true') return;
     } catch (_) {}
-    throw StateError('Mesaj silinemedi. FINAL V24.5 backend SQL dosyasını uygula ve tekrar dene.');
+    throw StateError('Mesaj silinemedi.');
   }
 
   Future<int> cleanupQaMessages() async {
@@ -466,29 +474,52 @@ class MessagesRepository {
   Future<void> unhideConversation(String other) => setArchived(other, false);
 }
 
-final unreadMessagesProvider = StreamProvider<int>((ref) async* {
+/// Mesajlarda bir değişiklik olunca artar. Tüm ekranlar tek canlı bağlantıyı kullanır.
+final dmChangesProvider = StreamProvider<int>((ref) {
   ref.watch(authScopeProvider);
   final c = Supabase.instance.client;
   final uid = c.auth.currentUser?.id;
+  final out = StreamController<int>();
+  var n = 0;
+  void bump() {
+    if (!out.isClosed) out.add(++n);
+  }
+
+  bump();
   if (uid == null) {
-    yield 0;
-    return;
+    ref.onDispose(out.close);
+    return out.stream;
   }
+  final channel = c.channel('dm_changes_$uid');
+  for (final column in ['receiver_id', 'sender_id']) {
+    channel.onPostgresChanges(
+      event: PostgresChangeEvent.all,
+      schema: 'public',
+      table: 'direct_messages',
+      filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: column, value: uid),
+      callback: (_) => bump(),
+    );
+  }
+  var first = true;
+  channel.subscribe((status, _) {
+    // Bağlantı kopup gelince arada kaçan mesajlar da yüklensin.
+    if (status == RealtimeSubscribeStatus.subscribed) {
+      if (!first) bump();
+      first = false;
+    }
+  });
+  ref.onDispose(() {
+    c.removeChannel(channel);
+    out.close();
+  });
+  return out.stream;
+});
 
-  Future<int> count() async {
-    final r = await c
-        .from('direct_messages')
-        .select('id,body')
-        .eq('receiver_id', uid)
-        .eq('is_read', false);
-    return r.where((x) {
-      final body = (x['body'] ?? '').toString();
-      return !body.startsWith('::react::') && !MessagesRepository._isQaBody(body);
-    }).length;
-  }
-
-  yield await count();
-  await for (final _ in c.from('direct_messages').stream(primaryKey: ['id'])) {
-    yield await count();
-  }
+final unreadMessagesProvider = FutureProvider<int>((ref) async {
+  ref.watch(dmChangesProvider);
+  final c = Supabase.instance.client;
+  final uid = c.auth.currentUser?.id;
+  if (uid == null) return 0;
+  final rows = await c.from('direct_messages').select('id,body').eq('receiver_id', uid).eq('is_read', false).limit(300);
+  return rows.where((x) => !'${x['body']}'.startsWith('::react::') && !MessagesRepository._isQaBody('${x['body']}')).length;
 });

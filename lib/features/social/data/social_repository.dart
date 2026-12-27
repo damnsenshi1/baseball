@@ -80,20 +80,12 @@ class SocialRepository {
   }
 
   Future<ProfileStats> getStats(String id) async {
-    final p = await _client.from('posts').select('id').eq('user_id', id);
-    final f = await _client
-        .from('follows')
-        .select('follower_id')
-        .eq('following_id', id);
-    final g = await _client
-        .from('follows')
-        .select('following_id')
-        .eq('follower_id', id);
-    return ProfileStats(
-      posts: (p as List).length,
-      followers: (f as List).length,
-      following: (g as List).length,
-    );
+    final r = await Future.wait([
+      _client.from('posts').count(CountOption.exact).eq('user_id', id).eq('is_hidden', false),
+      _client.from('follows').count(CountOption.exact).eq('following_id', id),
+      _client.from('follows').count(CountOption.exact).eq('follower_id', id),
+    ]);
+    return ProfileStats(posts: r[0], followers: r[1], following: r[2]);
   }
 
   Future<ProfileStats> getMyStats() => getStats(_userId);
@@ -395,6 +387,8 @@ class SocialRepository {
     final rows=await _client.from('profiles').select('id,username').inFilter('username',names.toList());
     for(final p in (rows as List)){final id=p['id'].toString();if(id==_userId)continue;try{await _client.from('notifications').insert({'user_id':id,'actor_id':_userId,'type':'mention','post_id':postId.isEmpty?null:postId,'message':'senden bahsetti'});}catch(_){}}
   }
+  Future<void> unblockUser(String userId) => _client.from('blocks').delete().eq('blocker_id', _userId).eq('blocked_id', userId);
+
   Future<void> blockUser(String userId) async {
     if (userId == _userId) return;
     await _client.from('blocks').upsert({'blocker_id': _userId, 'blocked_id': userId}, onConflict: 'blocker_id,blocked_id');
@@ -411,11 +405,22 @@ final bookmarksProvider = FutureProvider<Set<String>>((ref) {
   ref.watch(authScopeProvider);
   return ref.read(socialRepositoryProvider).getMyBookmarks();
 });
-final notificationsProvider = StreamProvider<List<AppNotification>>((ref) async* {
+/// Bildirim tablosu değişince yenilenir; bağlantı koparsa liste yerinde kalır.
+final notificationsProvider = FutureProvider<List<AppNotification>>((ref) async {
   ref.watch(authScopeProvider);
-  final client=Supabase.instance.client; final uid=client.auth.currentUser?.id;
-  if(uid==null){yield const <AppNotification>[];return;}
-  final repo=ref.read(socialRepositoryProvider);
-  yield await repo.notifications();
-  await for(final _ in client.from('notifications').stream(primaryKey:['id']).eq('user_id',uid)){yield await repo.notifications();}
+  final client = Supabase.instance.client;
+  final uid = client.auth.currentUser?.id;
+  if (uid == null) return const [];
+  final channel = client
+      .channel('notifications_${uid}_${identityHashCode(ref)}')
+      .onPostgresChanges(
+        event: PostgresChangeEvent.all,
+        schema: 'public',
+        table: 'notifications',
+        filter: PostgresChangeFilter(type: PostgresChangeFilterType.eq, column: 'user_id', value: uid),
+        callback: (_) => ref.invalidateSelf(),
+      )
+      .subscribe((_, __) {});
+  ref.onDispose(() => client.removeChannel(channel));
+  return ref.read(socialRepositoryProvider).notifications();
 });

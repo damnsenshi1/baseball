@@ -1,0 +1,110 @@
+import 'sahte_sunucu.dart';
+
+const ben = '00000000-0000-4000-8000-000000000001', emre = '00000000-0000-4000-8000-000000000002', selin = '00000000-0000-4000-8000-000000000003', burak = '00000000-0000-4000-8000-000000000004';
+String post(int n) => '10000000-0000-4000-8000-${n.toString().padLeft(12, '0')}';
+String story(int n) => '20000000-0000-4000-8000-${n.toString().padLeft(12, '0')}';
+String ago(Duration d) => DateTime.now().toUtc().subtract(d).toIso8601String();
+
+Map<String, dynamic> _person(String id, String user, String name, {String sport = '', String position = '', String city = '', String bio = ''}) => {
+      'id': id, 'username': user, 'display_name': name, 'bio': bio, 'avatar_url': '', 'cover_url': '', 'avatar_frame': 'default', 'profile_theme': 'baseball', 'team_badge': '', 'featured_player_card': '',
+      'is_private': false, 'dm_policy': 'everyone', 'mention_policy': 'everyone', 'show_online': true, 'onboarding_completed': true, 'main_sport': sport, 'position': position, 'city': city, 'app_role': id == ben ? 'owner' : 'user', 'follow_approval_required': false, 'xp': 120, 'bp': 340, 'level': 3,
+    };
+
+Map<String, dynamic> _post(int n, String user, String text, Duration age, {String media = '', String type = 'none', List<String> all = const [], String place = '', String sport = 'all', Map<String, dynamic>? match, double? ratio}) => {
+      'id': post(n), 'user_id': user, 'content': text, 'sport': sport, 'topic': '', 'media_url': media, 'media_urls': all, 'media_ratio': ratio, 'match_info': match, 'created_at': ago(age), 'visibility': 'public', 'allow_comments': true,
+      'location_label': place, 'media_type': type, 'audio_url': null, 'audio_title': null, 'audio_artist': null, 'cover_url': null, 'scheduled_for': null, 'published_at': null, 'is_hidden': false,
+    };
+
+Map<String, dynamic> _event(String id, String home, String away, String hs, String as, String state, String detail, Duration start) => {
+      'id': id, 'name': '$away at $home', 'shortName': '', 'date': DateTime.now().toUtc().add(start).toIso8601String(),
+      'status': {'displayClock': detail, 'type': {'state': state, 'completed': state == 'post', 'description': state == 'pre' ? 'Scheduled' : state == 'post' ? 'Full Time' : 'Second Half', 'shortDetail': detail}},
+      'competitions': [{'venue': {'fullName': 'Villa Park'}, 'competitors': [
+        {'homeAway': 'home', 'id': '10$id', 'score': hs, 'team': {'id': '10$id', 'displayName': home, 'logo': ''}},
+        {'homeAway': 'away', 'id': '20$id', 'score': as, 'team': {'id': '20$id', 'displayName': away, 'logo': ''}},
+      ]}],
+    };
+
+Map<String, dynamic> _stats(Map<String, String> m) => {for (final e in m.entries) e.key: e.value};
+
+FakeBackend ornekSunucu(String yerel) {
+  final lineup = [for (var i = 1; i <= 16; i++) {'starter': i <= 11, 'jersey': '$i', 'athlete': {'displayName': 'Oyuncu $i'}, 'position': {'name': i == 1 ? 'Goalkeeper' : i < 6 ? 'Center Defender' : i < 10 ? 'Midfielder' : 'Forward', 'abbreviation': ''}, 'plays': i == 9 ? [{'scoringPlay': true}] : i == 4 ? [{'yellowCard': true}] : <Object>[]}];
+  return FakeBackend({
+    'profiles': [
+      _person(ben, 'senshi', 'Furkan Karakaya', sport: 'Futbol', position: 'Orta saha', city: 'Denizli'),
+      _person(emre, 'emremutlu', 'Emre Mutlu', sport: 'Futbol', position: 'Forvet', city: 'Denizli', bio: 'Halı sahanın golcüsü. #futbol'),
+      _person(selin, 'selinaksoy', 'Selin Aksoy', sport: 'Koşu ve atletizm', position: 'Uzun mesafe', city: 'İzmir'),
+      _person(burak, 'buraktan', 'Burak Tan', sport: 'Basketbol', position: 'Oyun kurucu', city: 'Ankara'),
+    ],
+    'posts': [
+      _post(1, emre, 'Bu tribünde maç izlemek başka. @selinaksoy sıradaki maça beraber gidelim #süperlig', const Duration(minutes: 20), media: '$yerel/a.jpg', all: ['$yerel/a.jpg', '$yerel/b.jpg'], type: 'image', place: 'Denizli Atatürk Stadyumu', ratio: 1.15),
+      _post(2, selin, 'İkinci yarı bambaşka bir takım çıktı sahaya. Orta sahayı erken değiştirmek maçı döndürdü.', const Duration(hours: 2), sport: 'futbol', match: {'sport': 'soccer', 'league': 'eng.1', 'id': '1', 'home': 'Aston Villa', 'away': 'Leeds United', 'homeScore': '2', 'awayScore': '1', 'live': true, 'completed': false, 'date': ago(const Duration(hours: 1)), 'detail': "64'", 'status': ''}),
+      _post(3, burak, 'Son dakika basketi. Kaleci hâlâ topu arıyor.', const Duration(hours: 5), media: '$yerel/v.mp4', type: 'video', sport: 'basketbol', ratio: .56),
+      _post(4, ben, 'Akşam antrenmanı bitti, yarın halı saha var.', const Duration(days: 1), sport: 'futbol'),
+      _post(5, burak, '', const Duration(days: 2)),
+    ],
+    'post_polls': [{'post_id': post(5), 'question': 'Yarınki maçta kaç gol olur?', 'options': ['0–1', '2–3', '4 ve üstü']}],
+    'post_poll_votes': [{'post_id': post(5), 'user_id': ben, 'option_index': 1}, {'post_id': post(5), 'user_id': emre, 'option_index': 2}, {'post_id': post(5), 'user_id': selin, 'option_index': 1}],
+    'follows': [{'follower_id': ben, 'following_id': emre}, {'follower_id': ben, 'following_id': selin}, {'follower_id': emre, 'following_id': ben}],
+    'post_likes': [{'post_id': post(1), 'user_id': ben, 'created_at': ago(Duration.zero)}, {'post_id': post(1), 'user_id': selin, 'created_at': ago(Duration.zero)}],
+    'comments': [
+      {'id': 'c1', 'post_id': post(2), 'user_id': emre, 'content': 'Katılıyorum, 10 numara girince oyun açıldı.', 'parent_id': null, 'media_url': null, 'media_type': 'text', 'created_at': ago(const Duration(minutes: 8))},
+      {'id': 'c2', 'post_id': post(2), 'user_id': selin, 'content': 'Aynen, üstelik ilk topunda.', 'parent_id': 'c1', 'media_url': null, 'media_type': 'text', 'created_at': ago(const Duration(minutes: 5))},
+      {'id': 'c3', 'post_id': post(2), 'user_id': burak, 'content': 'Savunma hâlâ açık veriyor.', 'parent_id': null, 'media_url': null, 'media_type': 'text', 'created_at': ago(const Duration(minutes: 2))},
+    ],
+    'comment_likes': [{'comment_id': 'c2', 'user_id': ben}],
+    'stories': [
+      for (final (i, u) in [(1, emre), (2, selin), (3, selin)])
+        {'id': story(i), 'user_id': u, 'media_url': '', 'caption': i == 2 ? 'Akşam koşusu bitti' : 'Maç günü', 'visibility': 'followers', 'media_type': 'text', 'media_scale': 1, 'media_x': 0, 'media_y': 0, 'created_at': ago(Duration(hours: i + 1)), 'expires_at': DateTime.now().toUtc().add(const Duration(hours: 12)).toIso8601String(),
+          'editor_overlays': [{'kind': 'background', 'color': i == 2 ? 2 : 0}, {'kind': 'text', 'text': i == 2 ? 'Akşam koşusu bitti' : 'Maç günü', 'x': .5, 'y': .35, 'scale': 1, 'rotation': 0, 'color': 0xFFFDECCD, 'filled': true}, if (i == 2) {'kind': 'workout', 'text': '8,4 km', 'data': {'value': '8,4 km', 'label': 'Akşam koşusu, 42 dakika'}, 'x': .35, 'y': .8, 'scale': 1, 'rotation': 0}]},
+    ],
+    'direct_messages': [
+      {'id': 'm1', 'sender_id': emre, 'receiver_id': ben, 'body': 'Yarın akşam halı saha var, bir kişi eksiğiz.', 'media_url': '', 'media_type': 'text', 'is_read': true, 'created_at': ago(const Duration(minutes: 30))},
+      {'id': 'm2', 'sender_id': emre, 'receiver_id': ben, 'body': 'Orta sahaya gelir misin?', 'media_url': '', 'media_type': 'text', 'is_read': true, 'created_at': ago(const Duration(minutes: 29))},
+      {'id': 'm3', 'sender_id': ben, 'receiver_id': emre, 'body': 'Gelirim. Saat kaçta?', 'media_url': '', 'media_type': 'text', 'is_read': true, 'created_at': ago(const Duration(minutes: 20))},
+      {'id': 'm4', 'sender_id': emre, 'receiver_id': ben, 'body': 'baseball://post/${post(2)}\nBunu gördün mü?', 'media_url': '', 'media_type': 'text', 'is_read': true, 'created_at': ago(const Duration(minutes: 10))},
+      {'id': 'm5', 'sender_id': ben, 'receiver_id': emre, 'body': 'Tamamdır, oradayım.', 'media_url': '', 'media_type': 'text', 'is_read': true, 'created_at': ago(const Duration(minutes: 3))},
+      {'id': 'm6', 'sender_id': selin, 'receiver_id': ben, 'body': 'Pazar koşusuna geliyor musun?', 'media_url': '', 'media_type': 'text', 'is_read': false, 'created_at': ago(const Duration(minutes: 1))},
+    ],
+    'notifications': [
+      {'id': 'n1', 'user_id': ben, 'actor_id': emre, 'type': 'like', 'post_id': post(4), 'message': 'gönderini beğendi', 'is_read': false, 'created_at': ago(const Duration(minutes: 4))},
+      {'id': 'n2', 'user_id': ben, 'actor_id': selin, 'type': 'comment', 'post_id': post(4), 'message': 'yorum yaptı: Harika gidiyorsun', 'is_read': false, 'created_at': ago(const Duration(hours: 1))},
+      {'id': 'n3', 'user_id': ben, 'actor_id': burak, 'type': 'follow', 'post_id': null, 'message': 'seni takip etmeye başladı', 'is_read': true, 'created_at': ago(const Duration(days: 1))},
+    ],
+    'user_favorite_teams': [{'user_id': ben, 'team': 'Aston Villa'}],
+  }, rpc: {
+    'feed_meta': (a) => [for (final id in a['p_ids'] as List) {'post_id': id, 'likes': id == post(1) ? 128 : id == post(2) ? 25 : 3, 'comments': id == post(2) ? 3 : id == post(1) ? 12 : 0, 'reposts': id == post(2) ? 4 : 0, 'liked': id == post(1), 'reposted': false, 'saved': id == post(2)}],
+    'username_available': (_) => true,
+    'my_founding_fan': (_) => {'founder': false},
+  }, pages: {
+    'summary?event=': {
+      'boxscore': {'teams': [
+        {'homeAway': 'home', 'team': {'id': '101'}, 'statistics': [for (final e in _stats({'Possession': '58.9', 'SHOTS': '19', 'ON GOAL': '6', 'Blocked Shots': '7', 'Corner Kicks': '5', 'Offsides': '1', 'Passes': '570', 'Accurate Passes': '499', 'Saves': '4', 'Fouls': '9', 'Yellow Cards': '3', 'Red Cards': '0'}).entries) {'name': e.key, 'label': e.key, 'displayValue': e.value}]},
+        {'homeAway': 'away', 'team': {'id': '201'}, 'statistics': [for (final e in _stats({'Possession': '41.1', 'SHOTS': '9', 'ON GOAL': '4', 'Blocked Shots': '1', 'Corner Kicks': '5', 'Offsides': '2', 'Passes': '394', 'Accurate Passes': '330', 'Saves': '5', 'Fouls': '13', 'Yellow Cards': '2', 'Red Cards': '0'}).entries) {'name': e.key, 'label': e.key, 'displayValue': e.value}]},
+      ]},
+      'header': {'competitions': [{'status': {'type': {'state': 'in', 'description': 'Second Half', 'shortDetail': "64'"}}, 'competitors': [
+        {'homeAway': 'home', 'id': '101', 'score': '2', 'team': {'id': '101', 'displayName': 'Aston Villa'}},
+        {'homeAway': 'away', 'id': '201', 'score': '1', 'team': {'id': '201', 'displayName': 'Leeds United'}},
+      ]}]},
+      'keyEvents': [
+        {'type': {'type': 'kickoff', 'text': 'Kickoff'}, 'clock': {'displayValue': ''}, 'text': ''},
+        {'type': {'type': 'goal', 'text': 'Goal'}, 'clock': {'displayValue': "12'"}, 'scoringPlay': true, 'team': {'id': '101'}, 'text': 'Goal!', 'participants': [{'athlete': {'displayName': 'Ollie Watkins'}}, {'athlete': {'displayName': 'Morgan Rogers'}}]},
+        {'type': {'type': 'yellow-card', 'text': 'Yellow Card'}, 'clock': {'displayValue': "31'"}, 'team': {'id': '201'}, 'text': 'Melvin Bard (Leeds United) is shown the yellow card for a bad foul.'},
+        {'type': {'type': 'goal', 'text': 'Goal'}, 'clock': {'displayValue': "44'"}, 'scoringPlay': true, 'team': {'id': '201'}, 'text': 'Goal!', 'participants': [{'athlete': {'displayName': 'Noah Okafor'}}]},
+        {'type': {'type': 'halftime', 'text': 'Halftime'}, 'clock': {'displayValue': "45'"}, 'text': ''},
+        {'type': {'type': 'substitution', 'text': 'Substitution'}, 'clock': {'displayValue': "58'"}, 'team': {'id': '101'}, 'text': 'Substitution, Aston Villa. Leon Bailey replaces John McGinn.'},
+        {'type': {'type': 'penalty---scored', 'text': 'Penalty - Scored'}, 'clock': {'displayValue': "61'"}, 'scoringPlay': true, 'team': {'id': '101'}, 'text': 'Goal!', 'participants': [{'athlete': {'displayName': 'Youri Tielemans'}}]},
+      ],
+      'rosters': [{'homeAway': 'home', 'formation': '4-2-3-1', 'team': {'id': '101', 'displayName': 'Aston Villa'}, 'roster': lineup}, {'homeAway': 'away', 'formation': '4-3-3', 'team': {'id': '201', 'displayName': 'Leeds United'}, 'roster': lineup}],
+    },
+    '/standings': {'children': [{'name': 'Premier League', 'standings': {'entries': [
+      for (final (i, x) in [('Arsenal'), ('Aston Villa'), ('Manchester City'), ('Chelsea'), ('Liverpool'), ('Brighton & Hove Albion'), ('Leeds United')].indexed)
+        {'team': {'displayName': x}, 'stats': [for (final (k, v) in [('rank', '${i + 1}'), ('gamesPlayed', '16'), ('wins', '${11 - i}'), ('ties', '4'), ('losses', '${1 + i}'), ('pointDifferential', '+${14 - i}'), ('points', '${37 - i * 3}')]) {'name': k, 'displayValue': v}]},
+    ]}}]},
+    'soccer/eng.1/scoreboard': {'events': [_event('1', 'Aston Villa', 'Leeds United', '2', '1', 'in', "64'", const Duration(hours: -1)), _event('2', 'Coventry City', 'Chelsea', '', '', 'pre', '', const Duration(minutes: 20)), _event('3', 'Manchester United', 'Nottingham Forest', '1', '3', 'post', 'FT', const Duration(hours: -3))]},
+    'soccer/por.1/scoreboard': {'events': [_event('4', 'Santa Clara', 'Estrela', '', '', 'pre', '', const Duration(minutes: 30))]},
+    '/scoreboard': {'events': <Object>[]},
+    'eventsday': {'events': <Object>[]},
+    'ergast': {'MRData': {'RaceTable': {'Races': [{'raceName': 'Avustralya Grand Prix', 'date': '2027-03-07', 'time': '04:00:00Z', 'Circuit': {'circuitName': 'Albert Park'}}]}}},
+    'news-proxy': {'items': <Object>[]},
+  });
+}

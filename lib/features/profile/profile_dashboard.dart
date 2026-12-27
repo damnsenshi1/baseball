@@ -1,21 +1,33 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../../core/design/bb.dart';
+import '../../core/social/rich_body.dart';
+import '../../core/social/share_sheet.dart' show appDownloadUrl;
+import '../../providers/user_provider.dart';
+import '../auth/data/account_switcher.dart';
 import '../feed/data/posts_repository.dart';
 import '../feed/models/feed_item.dart';
-import '../feed/widgets/feed_item_card.dart';
+import '../feed/widgets/post_actions.dart' show cleanPostText;
+import '../feed/widgets/post_media.dart' show showPhotoViewer;
+import '../moderation/report_dialog.dart';
+import '../moderation/report_service.dart';
+import '../news/news_share_bus.dart';
 import '../social/data/social_repository.dart';
-import '../../providers/user_provider.dart';
-import 'data/game_repository.dart';
-import 'data/store_catalog.dart';
+import '../social/providers/follow_providers.dart';
 import '../stories/stories_providers.dart';
 import '../stories/story_widgets.dart';
 import '../v23/v23_social_repository.dart';
-import '../../core/qa/qa_diagnostics.dart';
-
+import 'data/game_repository.dart';
+import 'data/profile_repository.dart';
+import 'data/store_catalog.dart';
+import 'package:share_plus/share_plus.dart';
 
 final foundingFanProvider = FutureProvider<Map<String, dynamic>>((ref) async {
+  ref.watch(authScopeProvider);
   try {
     final value = await Supabase.instance.client.rpc('my_founding_fan');
     if (value is Map) return Map<String, dynamic>.from(value);
@@ -23,679 +35,615 @@ final foundingFanProvider = FutureProvider<Map<String, dynamic>>((ref) async {
   return const {'founder': false};
 });
 
-class ProfileDashboard extends ConsumerStatefulWidget {
-  const ProfileDashboard({super.key});
+final pendingFollowRequestsProvider = FutureProvider<List<Map<String, dynamic>>>((ref) {
+  ref.watch(authScopeProvider);
+  return ref.read(socialRepositoryProvider).pendingFollowRequests();
+});
 
+typedef _Person = ({Map<String, dynamic>? profile, ProfileStats stats, Follow follow, bool asked});
+
+final _personProvider = FutureProvider.autoDispose.family<_Person, String>((ref, id) async {
+  ref.watch(authScopeProvider);
+  final social = ref.read(socialRepositoryProvider);
+  final mine = Supabase.instance.client.auth.currentUser?.id == id;
+  final r = await Future.wait<Object?>([
+    ref.read(profileRepositoryProvider).getProfileById(id),
+    social.getStats(id),
+    mine ? Future.value('none') : social.followState(id),
+    mine ? Future.value(false) : social.hasIncomingFollowRequest(id),
+  ]);
+  final follow = switch (r[2]) { 'following' => Follow.following, 'requested' => Follow.requested, _ => Follow.none };
+  if (!mine) ref.read(followsProvider.notifier).set(id, follow);
+  return (profile: r[0] as Map<String, dynamic>?, stats: r[1]! as ProfileStats, follow: follow, asked: r[3]! as bool);
+});
+
+/// Alt menüdeki kendi profilin.
+class ProfileDashboard extends ConsumerWidget {
+  const ProfileDashboard({super.key});
   @override
-  ConsumerState<ProfileDashboard> createState() => _ProfileDashboardState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final id = Supabase.instance.client.auth.currentUser?.id ?? '';
+    return id.isEmpty ? const SizedBox.shrink() : ProfileView(key: ValueKey(id), userId: id);
+  }
 }
 
-class _ProfileDashboardState extends ConsumerState<ProfileDashboard> {
-  int _tab = 0;
+class ProfileView extends ConsumerWidget {
+  const ProfileView({super.key, required this.userId});
+  final String userId;
+
+  bool get _mine => userId == Supabase.instance.client.auth.currentUser?.id;
 
   @override
-  Widget build(BuildContext context) {
-    QaDiagnostics.markArea('Profil');
-    final u = ref.watch(userProfileProvider);
-    final stats = ref.watch(profileStatsProvider);
-    final frame = GameRepository.normalizeFrame(u.avatarFrame);
-    final badge = storeItemById(u.teamBadge);
-    final founder = ref.watch(foundingFanProvider).valueOrNull ?? const <String,dynamic>{'founder': false};
+  Widget build(BuildContext context, WidgetRef ref) {
+    final person = ref.watch(_personProvider(userId));
+    final c = Theme.of(context).colorScheme;
+    final data = person.valueOrNull;
+    if (data == null || data.profile == null) {
+      return SafeArea(
+        child: Column(children: [
+          if (!_mine) const PageHeader(title: 'Profil'),
+          Expanded(
+            child: person.isLoading
+                ? const Center(child: CircularProgressIndicator())
+                : data != null
+                    ? const EmptyNote(text: 'Bu profil artık yok.')
+                    : EmptyNote(text: 'Profil yüklenemedi. Bağlantını kontrol et.', action: 'Tekrar dene', onAction: () => ref.invalidate(_personProvider(userId))),
+          ),
+        ]),
+      );
+    }
 
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 980),
-        child: RefreshIndicator(
-        onRefresh: () async {
-          await ref.read(userProfileProvider.notifier).load();
-          ref.invalidate(profileStatsProvider);
-          ref.invalidate(myPostsProvider);
-          ref.invalidate(myLikedPostsProvider);
-          ref.invalidate(myBookmarkedPostsProvider);
-          ref.invalidate(myRepostsProvider);
-          ref.invalidate(pendingFollowRequestsProvider);
-          ref.invalidate(highlightsProvider);
-          ref.invalidate(gameStatsProvider);
-          ref.invalidate(foundingFanProvider);
-        },
-        child: CustomScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          slivers: [
+    // Kendi profilinde düzenleme anında görünsün.
+    final me = _mine ? ref.watch(userProfileProvider) : null;
+    final p = data.profile!;
+    String s(String k) => (p[k] ?? '').toString().trim();
+    String pick(String? mine, String other) => me != null && me.id.isNotEmpty ? (mine ?? '') : other;
+    final username = pick(me?.username, s('username'));
+    final name = pick(me?.displayName, s('display_name')).isEmpty ? username : pick(me?.displayName, s('display_name'));
+    final bio = pick(me?.bio, s('bio')) == 'Sporun olduğu her yerde.' ? '' : pick(me?.bio, s('bio'));
+    final avatar = pick(me?.avatarUrl, s('avatar_url')), cover = pick(me?.coverUrl, s('cover_url'));
+    final card = [
+      (label: 'Spor', value: pick(me?.mainSport, s('main_sport'))),
+      (label: 'Mevki', value: pick(me?.position, s('position'))),
+      (label: 'Şehir', value: pick(me?.city, s('city'))),
+    ].where((x) => x.value.isNotEmpty).toList();
+    final badge = storeItemById(s('team_badge'));
+    final frame = GameRepository.normalizeFrame(s('avatar_frame'));
+    final follow = ref.watch(followsProvider.select((m) => m[userId])) ?? data.follow;
+    final canSee = _mine || p['is_private'] != true || follow == Follow.following;
+    final stories = _mine ? [for (final x in ref.watch(storiesProvider).valueOrNull ?? const <Story>[]) if (x.userId == userId) x] : ref.watch(userStoriesProvider(userId)).valueOrNull ?? const <Story>[];
+    final viewed = ref.watch(viewedStoryIdsProvider).valueOrNull ?? const <String>{};
+    final founder = _mine ? ref.watch(foundingFanProvider).valueOrNull : null;
+
+    void refresh() {
+      ref.invalidate(_personProvider(userId));
+      ref.invalidate(userStoriesProvider(userId));
+      ref.invalidate(userPostsProvider(userId));
+      ref.invalidate(userRepostsProvider(userId));
+      if (_mine) {
+        ref.read(userProfileProvider.notifier).load();
+        ref
+          ..invalidate(myPostsProvider)
+          ..invalidate(myBookmarkedPostsProvider)
+          ..invalidate(myRepostsProvider)
+          ..invalidate(myLikedPostsProvider)
+          ..invalidate(pendingFollowRequestsProvider)
+          ..invalidate(highlightsProvider)
+          ..invalidate(storiesProvider);
+      }
+    }
+
+    // Kendi sayaçların gönderi/takip sonrası ayrıca tazelenir.
+    final stats = (_mine ? ref.watch(profileStatsProvider).valueOrNull : null) ?? data.stats;
+    final tabs = <(String, Widget)>[
+      ('Gönderiler', _Grid(provider: _mine ? myPostsProvider : userPostsProvider(userId), mine: _mine, empty: 'Henüz gönderi yok.')),
+      ('Videolar', _Grid(provider: _mine ? myPostsProvider : userPostsProvider(userId), mine: false, videos: true, empty: 'Henüz video yok.')),
+      if (_mine) ('Kaydedilenler', _Grid(provider: myBookmarkedPostsProvider, empty: 'Kaydettiğin gönderiler burada durur, yalnızca sen görürsün.')),
+      ('Paylaştıkları', _Grid(provider: _mine ? myRepostsProvider : userRepostsProvider(userId), empty: 'Yeniden paylaşılan gönderi yok.')),
+      if (_mine) ('Beğendiklerim', _Grid(provider: myLikedPostsProvider, empty: 'Beğendiğin gönderiler burada durur, yalnızca sen görürsün.')),
+    ];
+    Widget round(IconData icon, String tip, VoidCallback tap) => Padding(
+          padding: const EdgeInsets.all(6),
+          child: Material(color: c.surface, shape: const CircleBorder(), clipBehavior: Clip.antiAlias, child: IconButton(tooltip: tip, onPressed: tap, icon: Icon(icon, size: 24))),
+        );
+
+    return DefaultTabController(
+      length: tabs.length,
+      child: RefreshIndicator(
+        notificationPredicate: (n) => n.depth == 1 || n.depth == 2,
+        onRefresh: () async => refresh(),
+        child: NestedScrollView(
+          headerSliverBuilder: (context, _) => [
             SliverToBoxAdapter(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _profileCover(context, ref, u, frame),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 48, 16, 0),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    u.displayName.isEmpty ? 'BASEBALL kullanıcısı' : u.displayName,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900),
-                                  ),
-                                  if (u.username.isNotEmpty)
-                                    Row(children:[
-                                      Flexible(child:Text('@${u.username}', style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),overflow:TextOverflow.ellipsis)),
-                                      if(badge!=null)...[
-                                        const SizedBox(width:8),
-                                        Container(
-                                          padding:const EdgeInsets.symmetric(horizontal:8,vertical:3),
-                                          decoration:BoxDecoration(gradient:LinearGradient(colors:badge.colors),borderRadius:BorderRadius.circular(999)),
-                                          child:Text(badge.label,style:const TextStyle(color:Colors.white,fontSize:11,fontWeight:FontWeight.w900)),
-                                        ),
-                                      ],
-                                    ]),
-                                ],
-                              ),
-                            ),
-                            IconButton.filledTonal(
-                              tooltip: 'BASEBALL QR',
-                              onPressed: () => context.push('/qr'),
-                              icon: const Icon(Icons.qr_code_2_rounded),
-                            ),
-                            const SizedBox(width: 7),
-                            IconButton.filledTonal(
-                              tooltip: 'Profili düzenle',
-                              onPressed: () => context.push('/profile-edit'),
-                              icon: const Icon(Icons.edit_outlined),
-                            ),
-                          ],
-                        ),
-                        if (u.bio.isNotEmpty) ...[
-                          const SizedBox(height: 9),
-                          Text(u.bio, maxLines: 3, overflow: TextOverflow.ellipsis),
-                        ],
-                        if (u.interests.isNotEmpty) ...[
-                          const SizedBox(height: 9),
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 6,
-                            children: u.interests.take(4).map((e) => Chip(
-                              visualDensity: VisualDensity.compact,
-                              label: Text(e),
-                            )).toList(),
-                          ),
-                        ],
-                        const SizedBox(height: 14),
-                        _fanIdentityStrip(context, u, founder),
-                        const SizedBox(height: 10),
-                        Card(
-                          margin: EdgeInsets.zero,
-                          child: ListTile(
-                            leading: Icon(Icons.star_rounded, color: Theme.of(context).colorScheme.primary),
-                            title: const Text('Favori Takımlarım', style: TextStyle(fontWeight: FontWeight.w900)),
-                            subtitle: Text(
-                              u.favoriteTeams.isEmpty
-                                  ? 'Takım ekle; Canlı Merkez ve maç bildirimlerini kişiselleştir.'
-                                  : '${u.favoriteTeams.length} takım seçili • yönetmek için dokun',
-                            ),
-                            trailing: const Icon(Icons.chevron_right_rounded),
-                            onTap: () => context.push('/favorites'),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        stats.when(
-                          data: (s) => Row(
-                            children: [
-                              Expanded(child: _stat('${s.posts}', 'Gönderi')),
-                              Expanded(
-                                child: InkWell(
-                                  onTap: () => context.push('/connections/${u.id}/followers'),
-                                  child: _stat('${s.followers}', 'Takipçi'),
-                                ),
-                              ),
-                              Expanded(
-                                child: InkWell(
-                                  onTap: () => context.push('/connections/${u.id}/following'),
-                                  child: _stat('${s.following}', 'Takip'),
-                                ),
-                              ),
-                            ],
-                          ),
-                          loading: () => const LinearProgressIndicator(),
-                          error: (_, __) => const Text('Profil sayaçları yüklenemedi.', style: TextStyle(color: Colors.grey)),
-                        ),
-                        const SizedBox(height: 12),
-                        Consumer(
-                          builder: (context, ref, _) {
-                            final pending = ref.watch(pendingFollowRequestsProvider);
-                            final count = pending.valueOrNull?.length ?? 0;
-                            if (count == 0) return const SizedBox.shrink();
-                            return Padding(
-                              padding: const EdgeInsets.only(bottom: 10),
-                              child: SizedBox(
-                                width: double.infinity,
-                                child: FilledButton.icon(
-                                  onPressed: () => _showFollowRequests(context, ref),
-                                  icon: Badge(label: Text('$count'), child: const Icon(Icons.person_add_alt_1_rounded)),
-                                  label: Text('$count takip isteği'),
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                        SizedBox(
-                          width: double.infinity,
-                          child: OutlinedButton.icon(
-                            onPressed: () => _showProfileTools(context),
-                            icon: const Icon(Icons.dashboard_customize_outlined),
-                            label: const Text('Profil araçları'),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        _highlights(context, ref),
-                      ],
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                SizedBox(
+                  height: 176 + MediaQuery.paddingOf(context).top * .5,
+                  child: Stack(clipBehavior: Clip.none, children: [
+                    Positioned.fill(bottom: 46, child: _Cover(url: cover, theme: s('profile_theme'))),
+                    Positioned(
+                      top: MediaQuery.paddingOf(context).top,
+                      left: 6,
+                      right: 6,
+                      child: Row(children: [
+                        if (!_mine) round(Icons.arrow_back_ios_new_rounded, 'Geri', () => context.canPop() ? context.pop() : context.go('/home')),
+                        const Spacer(),
+                        if (_mine) ...[
+                          round(Icons.qr_code_2_rounded, 'Profil kodun', () => context.push('/qr')),
+                          round(Icons.tune_rounded, 'Ayarlar ve araçlar', () => context.push('/settings')),
+                        ] else
+                          round(Icons.more_horiz_rounded, 'Seçenekler', () => _menu(context, ref, name, p)),
+                      ]),
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                  SizedBox(
-                    height: 48,
-                    child: ListView(
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      children: [
-                        _profileTab('Gönderiler', 0),
-                        _profileTab('Beğeniler', 1),
-                        _profileTab('Kaydedilenler', 2),
-                        _profileTab('RT', 3),
-                      ],
+                    Positioned(
+                      left: 16,
+                      bottom: 0,
+                      child: Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(shape: BoxShape.circle, color: c.surface),
+                        child: Container(
+                          padding: EdgeInsets.all(frame == 'classic' || stories.isNotEmpty ? 0 : 4),
+                          decoration: BoxDecoration(shape: BoxShape.circle, gradient: frame == 'classic' ? null : LinearGradient(colors: frameColors(frame))),
+                          child: Avatar(
+                            name: name,
+                            url: avatar,
+                            size: 96,
+                            ring: stories.isNotEmpty,
+                            ringSeen: stories.every((x) => viewed.contains(x.id)),
+                            onTap: () => stories.isNotEmpty ? openStories(context, ref, [stories]) : avatar.isNotEmpty ? showPhotoViewer(context, [avatar]) : _mine ? context.push('/profile-edit') : null,
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
-                ],
-              ),
-            ),
-            SliverFillRemaining(
-              hasScrollBody: true,
-              child: switch (_tab) {
-                1 => _PostList(provider: myLikedPostsProvider, empty: 'Henüz beğendiğin gönderi yok.'),
-                2 => _PostList(provider: myBookmarkedPostsProvider, empty: 'Kaydettiğin gönderiler burada görünecek.'),
-                3 => _PostList(provider: myRepostsProvider, empty: 'Yeniden paylaştığın gönderiler burada görünecek.'),
-                _ => _PostList(provider: myPostsProvider, empty: 'Henüz gönderin yok. İlk gönderini Oluştur sekmesinden paylaş.'),
-              },
-            ),
-          ],
-        ),
-      ),
-    ));
-  }
-
-  Widget _fanIdentityStrip(BuildContext context, dynamic u, Map<String, dynamic> founder) {
-    final scheme = Theme.of(context).colorScheme;
-    final accuracy = u.totalPredictions == 0 ? '—' : '%${u.accuracy.toStringAsFixed(0)}';
-    final sports = (u.interests as List<String>).take(2).join(' • ');
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            scheme.primary.withValues(alpha: .14),
-            scheme.tertiary.withValues(alpha: .09),
-          ],
-        ),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: scheme.primary.withValues(alpha: .20)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(children: [
-            Icon(Icons.badge_rounded, color: scheme.primary, size: 19),
-            const SizedBox(width: 7),
-            const Text('Fan Identity', style: TextStyle(fontWeight: FontWeight.w900)),
-            const Spacer(),
-            Text(u.level.toString(), style: TextStyle(color: scheme.primary, fontWeight: FontWeight.w900)),
-          ]),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              _identityPill(context, Icons.bolt_rounded, '${u.points} BP'),
-              _identityPill(context, Icons.gps_fixed_rounded, '$accuracy tahmin'),
-              if (sports.isNotEmpty) _identityPill(context, Icons.sports_soccer_rounded, sports),
-              if (founder['founder'] == true)
-                _identityPill(
-                  context,
-                  Icons.workspace_premium_rounded,
-                  'Founding Fan #${(founder['number'] ?? '').toString().padLeft(4, '0')}',
+                    Positioned(
+                      right: 16,
+                      bottom: 0,
+                      child: _mine
+                          ? OutlinedButton(style: OutlinedButton.styleFrom(minimumSize: const Size(0, 42)), onPressed: () => context.push('/profile-edit'), child: const Text('Profili düzenle'))
+                          : Row(children: [
+                              FollowButton(userId: userId, name: name, initial: data.follow),
+                              const SizedBox(width: 8),
+                              OutlinedButton(style: OutlinedButton.styleFrom(minimumSize: const Size(0, 38), padding: const EdgeInsets.symmetric(horizontal: 14)), onPressed: () => context.push('/messages/$userId'), child: const Text('Mesaj')),
+                            ]),
+                    ),
+                  ]),
                 ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _identityPill(BuildContext context, IconData icon, String label) {
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
-      decoration: BoxDecoration(
-        color: scheme.surface.withValues(alpha: .72),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: scheme.outlineVariant.withValues(alpha: .55)),
-      ),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Icon(icon, size: 15, color: scheme.primary),
-        const SizedBox(width: 5),
-        Text(label, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)),
-      ]),
-    );
-  }
-
-  Widget _profileTab(String label, int index) => Padding(
-        padding: const EdgeInsets.only(right: 8),
-        child: ChoiceChip(
-          label: Text(label),
-          selected: _tab == index,
-          onSelected: (_) => setState(() => _tab = index),
-        ),
-      );
-
-  Widget _profileCover(BuildContext context, WidgetRef ref, dynamic u, String frame) {
-    final activeStories=ref.watch(storiesProvider).valueOrNull?.where((story)=>story.userId==u.id).toList()??const <Story>[];
-    final hasStory=activeStories.isNotEmpty;
-    return SizedBox(
-      height: 145,
-      child: Stack(
-        fit: StackFit.expand,
-        clipBehavior: Clip.none,
-        children: [
-          if (u.coverUrl.isNotEmpty)
-            Image.network(u.coverUrl, fit: BoxFit.cover, alignment: Alignment.center, filterQuality: FilterQuality.high, errorBuilder: (_, __, ___) => _coverFallback(u.profileTheme))
-          else
-            _coverFallback(u.profileTheme),
-          Positioned(
-            left: 16,
-            bottom: -34,
-            child: GestureDetector(
-              onTap: () => _avatarAction(context, ref, u),
-              child: Container(
-                padding: EdgeInsets.all(hasStory ? 4 : (frame == 'classic' ? 3 : 5)),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: LinearGradient(colors: hasStory ? [Theme.of(context).colorScheme.primary, Theme.of(context).colorScheme.tertiary] : _frameColors(frame)),
-                  boxShadow: const [BoxShadow(blurRadius: 14, color: Colors.black38)],
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, style: display(32, color: c.onSurface)),
+                    Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 8, children: [
+                      Text('@$username', style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: c.onSurfaceVariant)),
+                      if (p['is_private'] == true) Icon(Icons.lock_outline_rounded, size: 17, color: c.onSurfaceVariant, semanticLabel: 'Gizli hesap'),
+                      if (badge != null) _Chip(badge.label.isEmpty ? badge.name : badge.label, color: badge.colors.first, on: Colors.white),
+                      if (founder?['founder'] == true) _Chip('Kurucu üye ${founder?['number'] ?? ''}', color: Palet.cream, on: Palet.navy),
+                    ]),
+                    const SizedBox(height: 8),
+                    if (bio.isNotEmpty)
+                      RichBody(bio, collapsedLines: 4)
+                    else if (_mine)
+                      GestureDetector(onTap: () => context.push('/profile-edit'), child: Text('Kendini ve spor hayatını kısaca anlat.', style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: c.onSurfaceVariant))),
+                    if (data.asked) _RequestBox(userId: userId, onDone: refresh),
+                    if (_mine) const _Requests(),
+                    const SizedBox(height: 14),
+                    if (card.isNotEmpty)
+                      Semantics(
+                        button: _mine,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(16),
+                          onTap: _mine ? () => context.push('/profile-edit') : null,
+                          child: Ink(
+                            decoration: BoxDecoration(color: Theme.of(context).brightness == Brightness.dark ? Palet.nightCard : Palet.navy, borderRadius: BorderRadius.circular(16)),
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+                            child: Row(children: [
+                              for (final x in card)
+                                Expanded(
+                                  child: Column(children: [
+                                    Text(x.label, style: const TextStyle(fontSize: 14, color: Palet.cream)),
+                                    const SizedBox(height: 2),
+                                    FittedBox(child: Text(x.value, style: display(24, color: Palet.cream))),
+                                  ]),
+                                ),
+                            ]),
+                          ),
+                        ),
+                      )
+                    else if (_mine)
+                      SizedBox(width: double.infinity, child: OutlinedButton(onPressed: () => context.push('/profile-edit'), child: const Text('Sporunu ve mevkini ekle'))),
+                    const SizedBox(height: 14),
+                    Row(children: [
+                      _Stat(stats.posts, 'Gönderi', null),
+                      _Stat(stats.followers, 'Takipçi', canSee ? () => context.push('/connections/$userId/followers') : null),
+                      _Stat(stats.following, 'Takip', canSee ? () => context.push('/connections/$userId/following') : null),
+                    ]),
+                    if (_mine) const _Highlights(),
+                    const SizedBox(height: 6),
+                  ]),
                 ),
-                child: Container(
-                  padding: EdgeInsets.all(hasStory ? 2 : 0),
-                  decoration: BoxDecoration(shape:BoxShape.circle,gradient:hasStory?LinearGradient(colors:_frameColors(frame)):null),
-                  child: CircleAvatar(
-                  radius: 39,
-                  backgroundColor: Theme.of(context).colorScheme.surface,
-                  backgroundImage: u.avatarUrl.isNotEmpty ? NetworkImage(u.avatarUrl) : null,
-                  child: u.avatarUrl.isEmpty
-                      ? Text(u.displayName.isEmpty ? '?' : u.displayName[0].toUpperCase(), style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w900))
-                      : null,
-                  ),
+              ]),
+            ),
+            if (canSee)
+              SliverOverlapAbsorber(
+                handle: NestedScrollView.sliverOverlapAbsorberHandleFor(context),
+                sliver: SliverPersistentHeader(
+                  pinned: true,
+                  delegate: _TabHeader(TabBar(isScrollable: true, tabAlignment: TabAlignment.start, tabs: [for (final t in tabs) Tab(height: 48, text: t.$1)]), c.surface, MediaQuery.paddingOf(context).top),
                 ),
               ),
-            ),
-          ),
-        ],
+          ],
+          body: canSee
+              ? TabBarView(children: [for (final t in tabs) t.$2])
+              : const EmptyNote(title: 'Bu hesap gizli', text: 'Gönderilerini görmek için takip isteği gönder.'),
+        ),
       ),
     );
   }
 
-  Future<void> _avatarAction(BuildContext context, WidgetRef ref, dynamic u) async {
-    final stories = ref.read(storiesProvider).valueOrNull?.where((story) => story.userId == u.id).toList() ?? const <Story>[];
-    final action = await showModalBottomSheet<String>(
+  Future<void> _menu(BuildContext context, WidgetRef ref, String name, Map<String, dynamic> p) async {
+    final red = Theme.of(context).colorScheme.error;
+    final v = await showModalBottomSheet<String>(
       context: context,
-      showDragHandle: true,
-      builder: (sheet) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (stories.isNotEmpty)
-              ListTile(leading: const Icon(Icons.auto_stories_rounded), title: const Text('Hikâyeyi görüntüle'), onTap: () => Navigator.pop(sheet, 'story')),
-            if (u.avatarUrl.isNotEmpty)
-              ListTile(leading: const Icon(Icons.zoom_out_map_rounded), title: const Text('Profil fotoğrafını büyüt'), onTap: () => Navigator.pop(sheet, 'photo')),
-            ListTile(leading: const Icon(Icons.edit_rounded), title: const Text('Profili düzenle'), onTap: () => Navigator.pop(sheet, 'edit')),
-          ],
-        ),
-      ),
-    );
-    if (!context.mounted || action == null) return;
-    if (action == 'story') {
-      Navigator.push(context, MaterialPageRoute(builder: (_) => StoryViewerScreen(stories: stories)));
-    } else if (action == 'photo') {
-      showDialog<void>(
-        context: context,
-        builder: (_) => Dialog(
-          backgroundColor: Colors.transparent,
-          insetPadding: const EdgeInsets.all(24),
-          child: GestureDetector(
-            onTap: () => Navigator.pop(context),
-            child: InteractiveViewer(
-              child: ClipRRect(borderRadius: BorderRadius.circular(28), child: Image.network(u.avatarUrl, fit: BoxFit.contain)),
-            ),
-          ),
-        ),
-      );
-    } else if (action == 'edit') {
-      context.push('/profile-edit');
-    }
-  }
-
-  Widget _highlights(BuildContext context, WidgetRef ref) {
-    final highlights = ref.watch(highlightsProvider).valueOrNull ?? const <Map<String, dynamic>>[];
-    if (highlights.isEmpty) {
-      return Align(
-        alignment: Alignment.centerLeft,
-        child: TextButton.icon(
-          onPressed: () => context.push('/highlights'),
-          icon: const Icon(Icons.add_circle_outline_rounded),
-          label: const Text('Öne çıkan ekle'),
-        ),
-      );
-    }
-    return SizedBox(
-      height: 86,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        itemCount: highlights.length + 1,
-        separatorBuilder: (_, __) => const SizedBox(width: 8),
-        itemBuilder: (_, i) {
-          if (i == highlights.length) {
-            return InkWell(
-              onTap: () => context.push('/highlights'),
-              borderRadius: BorderRadius.circular(18),
-              child: const SizedBox(
-                width: 64,
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [Icon(Icons.add_circle_outline_rounded), SizedBox(height:4), Text('Yeni', style:TextStyle(fontSize:10.5,fontWeight:FontWeight.w800))],
-                ),
-              ),
-            );
-          }
-          final item = highlights[i];
-          return InkWell(
-            onTap: () => _viewHighlight(context, ref, item),
-            borderRadius: BorderRadius.circular(18),
-            child: SizedBox(
-              width: 68,
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  _highlightAvatar(context, item),
-                  const SizedBox(height:3),
-                  Text(item['title'].toString(),maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(fontSize:10.5,fontWeight:FontWeight.w800)),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _highlightAvatar(BuildContext context, Map<String, dynamic> item) {
-    final url = (item['cover_url'] ?? item['preview_url'] ?? '').toString();
-    final type = (item['preview_media_type'] ?? 'image').toString();
-    return Container(
-      width: 52,
-      height: 52,
-      padding: const EdgeInsets.all(2.5),
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: LinearGradient(colors: [
-          Theme.of(context).colorScheme.primary,
-          Theme.of(context).colorScheme.tertiary,
+      builder: (s) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(leading: const Icon(Icons.ios_share_rounded), title: const Text('Profili paylaş'), onTap: () => Navigator.pop(s, 'share')),
+          ListTile(leading: const Icon(Icons.volume_off_outlined), title: const Text('Gönderilerini akışımda gösterme'), onTap: () => Navigator.pop(s, 'mute')),
+          ListTile(leading: Icon(Icons.block_rounded, color: red), title: Text('Engelle', style: TextStyle(color: red)), onTap: () => Navigator.pop(s, 'block')),
+          ListTile(leading: Icon(Icons.flag_outlined, color: red), title: Text('Şikâyet et', style: TextStyle(color: red)), onTap: () => Navigator.pop(s, 'report')),
+          const SizedBox(height: 8),
         ]),
       ),
-      child: ClipOval(
-        child: url.isEmpty
-            ? ColoredBox(
-                color: Theme.of(context).colorScheme.surfaceContainerHigh,
-                child: const Icon(Icons.auto_awesome_rounded, size: 20),
-              )
-            : type == 'video'
-                ? ColoredBox(
-                    color: Theme.of(context).colorScheme.surfaceContainerHigh,
-                    child: const Center(child: Icon(Icons.play_arrow_rounded, size: 24)),
-                  )
-                : Image.network(
-                    url,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) => ColoredBox(
-                      color: Theme.of(context).colorScheme.surfaceContainerHigh,
-                      child: const Icon(Icons.auto_awesome_rounded, size: 20),
-                    ),
-                  ),
-      ),
     );
-  }
-
-  Future<void> _viewHighlight(BuildContext context, WidgetRef ref, Map<String, dynamic> item) async {
-    final id = (item['id'] ?? '').toString();
-    if (id.isEmpty) return;
-    final rows = await ref.read(v23SocialRepositoryProvider).highlightStoryRows(id);
-    if (!context.mounted) return;
-    if (rows.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Bu Öne Çıkan içinde görüntülenecek hikâye yok.')),
-      );
-      return;
+    if (v == null || !context.mounted) return;
+    try {
+      switch (v) {
+        case 'share':
+          await Share.share('$name, BASEBALL\'da: @${p['username']}\nbaseball://user/$userId\nUygulamayı indir: $appDownloadUrl');
+        case 'mute':
+          await ref.read(v23SocialRepositoryProvider).setUserMuted(userId, true);
+          if (context.mounted) showMessage(context, '$name artık akışında görünmeyecek.');
+        case 'block':
+          final yes = await showDialog<bool>(
+            context: context,
+            builder: (d) => AlertDialog(
+              title: Text('$name engellensin mi?'),
+              content: const Text('Birbirinizin gönderilerini göremez, mesajlaşamazsınız. Takip de biter.'),
+              actions: [TextButton(onPressed: () => Navigator.pop(d), child: const Text('Vazgeç')), TextButton(style: TextButton.styleFrom(foregroundColor: red), onPressed: () => Navigator.pop(d, true), child: const Text('Engelle'))],
+            ),
+          );
+          if (yes != true) return;
+          await ref.read(socialRepositoryProvider).blockUser(userId);
+          ref.read(followsProvider.notifier).set(userId, Follow.none);
+          if (context.mounted) {
+            showMessage(context, '$name engellendi.');
+            context.canPop() ? context.pop() : context.go('/home');
+          }
+        case 'report':
+          final r = await showReportDialog(context, target: 'Profil', reasons: const ['Sahte hesap', 'Taciz ya da hakaret', 'Uygunsuz içerik', 'Başkasını taklit ediyor', 'Diğer']);
+          if (r == null) return;
+          final id = await ReportService().submit(targetType: 'user', targetId: userId, reason: r.reason, details: r.details, snapshot: p);
+          if (context.mounted) showMessage(context, id != null ? 'Şikâyetin alındı. Destek bölümünden takip edebilirsin.' : 'Şikâyet gönderilemedi. Tekrar dene.');
+      }
+    } catch (_) {
+      if (context.mounted) showMessage(context, 'İşlem tamamlanamadı. Bağlantını kontrol et.');
     }
-    final u = ref.read(userProfileProvider);
-    final stories = rows.map((row) {
-      final created = DateTime.tryParse((row['created_at'] ?? '').toString()) ?? DateTime.now();
-      return Story(
-        id: (row['id'] ?? '').toString(),
-        userId: (row['user_id'] ?? u.id).toString(),
-        authorName: u.displayName.isEmpty ? (u.username.isEmpty ? 'BASEBALL kullanıcısı' : u.username) : u.displayName,
-        createdAt: created,
-        imageUrl: (row['media_url'] ?? '').toString(),
-        text: (row['caption'] ?? '').toString(),
-        closeFriendsOnly: (row['visibility'] ?? '') == 'close_friends',
-        matchTag: (row['match_external_id'] ?? '').toString(),
-        locationLabel: (row['location_label'] ?? '').toString(),
-        musicLabel: (row['music_label'] ?? '').toString(),
-        mediaType: (row['media_type'] ?? 'image').toString(),
-        audioUrl: (row['audio_url'] ?? '').toString(),
-        audioTitle: (row['audio_title'] ?? '').toString(),
-        authorAvatarUrl: u.avatarUrl,
-        avatarFrame: u.avatarFrame,
-      );
-    }).toList();
-    await Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => StoryViewerScreen(stories: stories)),
-    );
   }
+}
 
-  static List<Color> _frameColors(String frame) => switch (frame) {
-    'streak_frame' => [Colors.cyanAccent, Colors.purpleAccent],
-    'champ_frame' => [Colors.amber, Colors.orange],
-    'fire_frame' => [Colors.deepOrange, Colors.yellow],
-    'fb_frame' => [const Color(0xff071a52), const Color(0xffffd500)],
-    'gs_frame' => [const Color(0xffa90432), const Color(0xffffb511)],
-    'bjk_frame' => [Colors.black, Colors.white70],
-    'basket_frame' => [const Color(0xff1c1917), const Color(0xfff97316)],
-    _ => [Colors.white70, Colors.white24],
-  };
+List<Color> frameColors(String frame) => switch (frame) {
+      'streak_frame' => const [Color(0xFF16A3B8), Palet.navy],
+      'champ_frame' => const [Color(0xFFF2B705), Color(0xFFB7791F)],
+      'fire_frame' => const [Color(0xFFE4572E), Color(0xFFF2B705)],
+      'fb_frame' => const [Color(0xff071a52), Color(0xffffd500)],
+      'gs_frame' => const [Color(0xffa90432), Color(0xffffb511)],
+      'bjk_frame' => const [Colors.black, Color(0xFFBDBDBD)],
+      'basket_frame' => const [Color(0xff1c1917), Color(0xfff97316)],
+      _ => const [Palet.outline, Palet.line],
+    };
 
-  static Widget _coverFallback(String rawTheme) {
-    final theme = GameRepository.normalizeTheme(rawTheme);
-    final colors = switch (theme) {
-      'stadium_lights' => const [Color(0xff052e2b), Color(0xff10b981)],
+class _Cover extends StatelessWidget {
+  const _Cover({required this.url, required this.theme});
+  final String url, theme;
+  @override
+  Widget build(BuildContext context) {
+    final colors = switch (GameRepository.normalizeTheme(theme)) {
+      'stadium_lights' => const [Color(0xff052e2b), Color(0xff1F7A3D)],
       'fb_theme' => const [Color(0xff071a52), Color(0xffffd500)],
       'gs_theme' => const [Color(0xffa90432), Color(0xffffb511)],
       'bjk_theme' => const [Colors.black, Color(0xff777777)],
-      'pulse_bg' => const [Color(0xff172554), Color(0xff8b5cf6)],
-      _ => const [Color(0xFF13294B), Color(0xFF315FAF), Color(0xFF167D78)],
+      _ => null,
     };
-    return Container(
-      decoration: BoxDecoration(gradient: LinearGradient(colors: colors)),
-      alignment: Alignment.center,
-      child: const Text('BASEBALL ID', style: TextStyle(color:Colors.white,fontSize:18,fontWeight:FontWeight.w900,letterSpacing:1.7)),
+    final fallback = DecoratedBox(
+      decoration: BoxDecoration(color: Palet.cream, gradient: colors == null ? null : LinearGradient(colors: colors)),
+      child: const ClipRect(child: CustomPaint(size: Size.infinite, painter: StitchPainter(corner: true))),
     );
-  }
-
-  static Widget _stat(String n, String label) => Column(
-    children: [
-      Text(n, style: const TextStyle(fontSize:17,fontWeight:FontWeight.w900)),
-      Text(label, style: const TextStyle(color:Colors.grey,fontSize:11)),
-    ],
-  );
-
-  void _showProfileTools(BuildContext context) {
-    final tools = <({String route, String label, IconData icon})>[
-      (route:'/fan-identity',label:'Fan Identity',icon:Icons.badge_outlined),
-      (route:'/qr',label:'BASEBALL QR',icon:Icons.qr_code_2_rounded),
-      (route:'/referral',label:'Arkadaşını Davet Et',icon:Icons.group_add_outlined),
-      (route:'/achievements',label:'Başarımlar',icon:Icons.emoji_events_outlined),
-      (route:'/store',label:'Mağaza',icon:Icons.shopping_bag_outlined),
-      (route:'/profile-customize',label:'Stüdyo',icon:Icons.palette_outlined),
-      (route:'/highlights',label:'Öne Çıkanlar',icon:Icons.auto_awesome_rounded),
-      (route:'/story-archive',label:'Story Arşivi',icon:Icons.archive_outlined),
-      (route:'/collections',label:'Koleksiyonlar',icon:Icons.bookmarks_rounded),
-      (route:'/close-friends',label:'Yakın Arkadaşlar',icon:Icons.star_rounded),
-      (route:'/collaborations',label:'Ortak Gönderiler',icon:Icons.group_work_outlined),
-      (route:'/drafts',label:'Taslaklar',icon:Icons.drafts_outlined),
-      (route:'/sports-calendar',label:'Spor Takvimi',icon:Icons.event_available_rounded),
-    ];
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      useSafeArea: true,
-      builder: (sheet) {
-        final size = MediaQuery.sizeOf(sheet);
-        final maxHeight = (size.height * .82).clamp(320.0, 720.0);
-        return ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: maxHeight),
-          child: LayoutBuilder(
-            builder: (context, box) {
-              final columns = box.maxWidth >= 720 ? 3 : 2;
-              return CustomScrollView(
-                shrinkWrap: true,
-                slivers: [
-                  const SliverPadding(
-                    padding: EdgeInsets.fromLTRB(16, 0, 16, 10),
-                    sliver: SliverToBoxAdapter(
-                      child: Text('Profil araçları', style: TextStyle(fontSize:20,fontWeight:FontWeight.w900)),
-                    ),
-                  ),
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-                    sliver: SliverGrid(
-                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: columns,
-                        mainAxisExtent: 84,
-                        crossAxisSpacing: 8,
-                        mainAxisSpacing: 8,
-                      ),
-                      delegate: SliverChildBuilderDelegate((_, i) {
-                        final t = tools[i];
-                        return Material(
-                          color: Theme.of(sheet).colorScheme.surfaceContainerHigh,
-                          borderRadius: BorderRadius.circular(16),
-                          clipBehavior: Clip.antiAlias,
-                          child: InkWell(
-                            onTap: () {
-                              Navigator.pop(sheet);
-                              context.push(t.route);
-                            },
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(horizontal:12),
-                              child: Row(children:[Icon(t.icon,size:20),const SizedBox(width:8),Expanded(child:Text(t.label,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(fontWeight:FontWeight.w800)))]),
-                            ),
-                          ),
-                        );
-                      }, childCount: tools.length),
-                    ),
-                  ),
-                ],
-              );
-            },
-          ),
-        );
-      },
-    );
+    return url.isEmpty ? fallback : CachedNetworkImage(imageUrl: url, width: double.infinity, fit: BoxFit.cover, placeholder: (_, __) => const ColoredBox(color: Palet.cream), errorWidget: (_, __, ___) => fallback);
   }
 }
 
-class _PostList extends ConsumerWidget {
-  final FutureProvider<List<FeedItem>> provider;
+class _Chip extends StatelessWidget {
+  const _Chip(this.text, {required this.color, required this.on});
+  final String text;
+  final Color color, on;
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+        decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(8)),
+        child: Text(text, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: on)),
+      );
+}
+
+class _Stat extends StatelessWidget {
+  const _Stat(this.value, this.label, this.onTap);
+  final int value;
+  final String label;
+  final VoidCallback? onTap;
+  @override
+  Widget build(BuildContext context) => Expanded(
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 5),
+            child: Column(children: [
+              Text(compactCount(value), style: display(27, color: Theme.of(context).colorScheme.onSurface, height: 1.05)),
+              Text(label, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+            ]),
+          ),
+        ),
+      );
+}
+
+class _TabHeader extends SliverPersistentHeaderDelegate {
+  const _TabHeader(this.bar, this.color, this.inset);
+  final TabBar bar;
+  final Color color;
+
+  /// Yukarı yapışınca saat ve pil simgelerinin altında kalmasın.
+  final double inset;
+  @override
+  double get minExtent => 49 + inset;
+  @override
+  double get maxExtent => 49 + inset;
+  @override
+  Widget build(BuildContext context, double shrink, bool overlaps) => Material(color: color, child: Align(alignment: Alignment.bottomCenter, child: SizedBox(height: 49, child: bar)));
+  @override
+  bool shouldRebuild(_TabHeader old) => true;
+}
+
+/// Gönderiler üçlü ızgarada; yazılı olanlar kendi karesinde okunur.
+class _Grid extends ConsumerWidget {
+  const _Grid({required this.provider, required this.empty, this.videos = false, this.mine = false});
+  final ProviderListenable<AsyncValue<List<FeedItem>>> provider;
   final String empty;
-  const _PostList({required this.provider, required this.empty});
+  final bool videos, mine;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final value = ref.watch(provider);
-    return value.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (_, __) => const Center(child: Text('Gönderiler yüklenemedi.')),
-      data: (items) {
-        final ordered=[...items]..sort((a,b){if(a.isPinned==b.isPinned)return 0;return a.isPinned?-1:1;});
-        return ordered.isEmpty
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Text(
-                  empty,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.grey),
+    final c = Theme.of(context).colorScheme;
+    return Builder(
+      builder: (context) => CustomScrollView(slivers: [
+        SliverOverlapInjector(handle: NestedScrollView.sliverOverlapAbsorberHandleFor(context)),
+        ...value.when(
+          skipLoadingOnRefresh: true,
+          loading: () => const [SliverToBoxAdapter(child: Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator())))],
+          error: (_, __) => const [SliverToBoxAdapter(child: Padding(padding: EdgeInsets.all(36), child: Text('Yüklenemedi. Yenilemek için aşağı çek.', textAlign: TextAlign.center)))],
+          data: (all) {
+            final items = [for (final x in all) if (!videos || x.isVideo) x]..sort((a, b) => a.isPinned == b.isPinned ? 0 : (a.isPinned ? -1 : 1));
+            if (items.isEmpty) {
+              return [
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(32, 40, 32, 32),
+                    child: Column(children: [
+                      Text(mine ? 'İlk antrenmanını ya da maçını paylaş, profilin burada dolsun.' : empty, textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyLarge),
+                      if (mine) ...[const SizedBox(height: 16), FilledButton(onPressed: () => context.push('/create'), child: const Text('İlk gönderini paylaş'))],
+                    ]),
+                  ),
+                ),
+              ];
+            }
+            return [
+              SliverPadding(
+                padding: const EdgeInsets.only(top: 2, bottom: 24),
+                sliver: SliverGrid.builder(
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, mainAxisSpacing: 2, crossAxisSpacing: 2, childAspectRatio: videos ? .62 : .85),
+                  itemCount: items.length,
+                  itemBuilder: (_, i) => _Cell(item: items[i], color: c.surfaceContainerLow, onTap: () => context.push(videos ? '/reels?post=${items[i].id}' : '/post/${items[i].id}')),
                 ),
               ),
-            )
-          : ListView.builder(
-              padding: const EdgeInsets.only(top: 6, bottom: 100),
-              itemCount: ordered.length,
-              itemBuilder: (_, i) => RepaintBoundary(child: FeedItemCard(item: ordered[i])),
-            );
-      },
+            ];
+          },
+        ),
+      ]),
     );
   }
 }
 
-
-final pendingFollowRequestsProvider = FutureProvider<List<Map<String,dynamic>>>((ref) => ref.read(socialRepositoryProvider).pendingFollowRequests());
-
-Future<void> _showFollowRequests(BuildContext context, WidgetRef ref) async {
-  await showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    showDragHandle: true,
-    builder: (sheetContext) => Consumer(builder: (context, sheetRef, _) {
-      final requests = sheetRef.watch(pendingFollowRequestsProvider);
-      return SafeArea(child: SizedBox(
-        height: MediaQuery.sizeOf(context).height * .62,
-        child: requests.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (e, _) => Center(child: Text('İstekler yüklenemedi: $e')),
-          data: (items) => items.isEmpty ? const Center(child: Text('Bekleyen takip isteği yok.')) : ListView.separated(
-            padding: const EdgeInsets.all(12),
-            itemCount: items.length,
-            separatorBuilder: (_, __) => const Divider(height: 1),
-            itemBuilder: (_, i) {
-              final r=items[i]; final avatar=(r['avatar_url']??'').toString(); final name=(r['display_name']??r['username']??'Kullanıcı').toString();
-              return ListTile(
-                leading: CircleAvatar(backgroundImage: avatar.isEmpty?null:NetworkImage(avatar),child:avatar.isEmpty?Text(name.isEmpty?'?':name[0].toUpperCase()):null),
-                title: Text(name,style:const TextStyle(fontWeight:FontWeight.w800)),
-                subtitle: Text('@${r['username']??''}'),
-                trailing: Wrap(spacing:6,children:[
-                  IconButton.filledTonal(tooltip:'Reddet',onPressed:() async {await sheetRef.read(socialRepositoryProvider).resolveFollowRequestFrom(r['requester_id'].toString(),false);sheetRef.invalidate(pendingFollowRequestsProvider);sheetRef.invalidate(profileStatsProvider);},icon:const Icon(Icons.close_rounded)),
-                  FilledButton(onPressed:() async {await sheetRef.read(socialRepositoryProvider).resolveFollowRequestFrom(r['requester_id'].toString(),true);sheetRef.invalidate(pendingFollowRequestsProvider);sheetRef.invalidate(profileStatsProvider);},child:const Text('Kabul')),
-                ]),
-              );
-            },
+class _Cell extends StatelessWidget {
+  const _Cell({required this.item, required this.color, required this.onTap});
+  final FeedItem item;
+  final Color color;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    final news = NewsShareDraft.decode(item.body);
+    final image = item.isVideo ? item.coverUrl : item.mediaUrls.isNotEmpty ? item.mediaUrls.first : news?.imageUrl ?? '';
+    final text = cleanPostText(item.body).isNotEmpty ? cleanPostText(item.body) : news?.title ?? item.pollQuestion;
+    const shadow = [Shadow(color: Colors.black54, blurRadius: 6)];
+    return Semantics(
+      button: true,
+      label: '${item.isVideo ? 'Video' : 'Gönderi'}: ${text.isEmpty ? item.timeLabel : text}',
+      excludeSemantics: true,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Stack(fit: StackFit.expand, children: [
+          if (image.isNotEmpty)
+            CachedNetworkImage(imageUrl: image, fit: BoxFit.cover, memCacheWidth: 420, placeholder: (_, __) => ColoredBox(color: color), errorWidget: (_, __, ___) => ColoredBox(color: color))
+          else if (item.isVideo)
+            const ColoredBox(color: Palet.navy)
+          else
+            Container(color: color, padding: const EdgeInsets.all(10), child: Text(text.isEmpty && item.match != null ? '${item.match!['home']} – ${item.match!['away']}' : text, maxLines: 6, overflow: TextOverflow.fade, style: const TextStyle(fontSize: 14, height: 1.3, fontWeight: FontWeight.w600))),
+          Positioned(
+            right: 6,
+            top: 6,
+            child: Row(children: [
+              if (item.isPinned) const Icon(Icons.push_pin_rounded, color: Colors.white, size: 17, shadows: shadow),
+              if (item.isVideo) const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 22, shadows: shadow),
+              if (item.mediaUrls.length > 1) const Icon(Icons.filter_none_rounded, color: Colors.white, size: 17, shadows: shadow),
+            ]),
           ),
-        ),
-      ));
-    }),
-  );
+        ]),
+      ),
+    );
+  }
 }
+
+class _Highlights extends ConsumerWidget {
+  const _Highlights();
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final list = ref.watch(highlightsProvider).valueOrNull ?? const <Map<String, dynamic>>[];
+    if (list.isEmpty) return const SizedBox.shrink();
+    final me = ref.watch(userProfileProvider);
+    final c = Theme.of(context).colorScheme;
+    Future<void> open(Map<String, dynamic> h) async {
+      try {
+        final rows = await ref.read(v23SocialRepositoryProvider).highlightStoryRows('${h['id']}');
+        if (!context.mounted) return;
+        if (rows.isEmpty) return showMessage(context, 'Bu albümde hikâye yok.');
+        await openStories(context, ref, [
+          [for (final r in rows) Story.fromRow(r, {'display_name': me.displayName, 'username': me.username, 'avatar_url': me.avatarUrl})],
+        ]);
+      } catch (_) {
+        if (context.mounted) showMessage(context, 'Albüm açılamadı. Tekrar dene.');
+      }
+    }
+
+    Widget item(String label, Widget child, VoidCallback tap) => GestureDetector(
+          onTap: tap,
+          child: SizedBox(
+            width: 76,
+            child: Column(children: [
+              Container(width: 62, height: 62, clipBehavior: Clip.antiAlias, decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: c.outlineVariant, width: 2)), child: child),
+              const SizedBox(height: 5),
+              Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.labelMedium),
+            ]),
+          ),
+        );
+    return SizedBox(
+      height: 104,
+      child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.only(top: 12), children: [
+        for (final h in list)
+          item(
+            '${h['title']}',
+            '${h['cover_url'] ?? h['preview_url'] ?? ''}'.isEmpty || h['preview_media_type'] == 'video' && '${h['cover_url'] ?? ''}'.isEmpty
+                ? ColoredBox(color: c.surfaceContainerLow, child: const Icon(Icons.auto_awesome_outlined))
+                : CachedNetworkImage(imageUrl: '${h['cover_url'] ?? h['preview_url']}', fit: BoxFit.cover, memCacheWidth: 200, errorWidget: (_, __, ___) => const Icon(Icons.auto_awesome_outlined)),
+            () => open(h),
+          ),
+        item('Yeni', const Icon(Icons.add_rounded, size: 28), () => context.push('/highlights')),
+      ]),
+    );
+  }
+}
+
+/// Profiline girdiğin kişi sana istek göndermişse.
+class _RequestBox extends ConsumerWidget {
+  const _RequestBox({required this.userId, required this.onDone});
+  final String userId;
+  final VoidCallback onDone;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    Future<void> answer(bool yes) async {
+      try {
+        await ref.read(socialRepositoryProvider).resolveFollowRequestFrom(userId, yes);
+        ref.invalidate(pendingFollowRequestsProvider);
+        ref.invalidate(profileStatsProvider);
+        onDone();
+        if (context.mounted) showMessage(context, yes ? 'Artık seni takip ediyor.' : 'İstek reddedildi.');
+      } catch (_) {
+        if (context.mounted) showMessage(context, 'İşlem tamamlanamadı. Tekrar dene.');
+      }
+    }
+
+    return Container(
+      margin: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: Theme.of(context).colorScheme.tertiaryContainer, borderRadius: BorderRadius.circular(16)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text('Seni takip etmek istiyor', style: Theme.of(context).textTheme.titleMedium?.copyWith(color: Theme.of(context).colorScheme.onTertiaryContainer)),
+        const SizedBox(height: 10),
+        Row(children: [
+          Expanded(child: OutlinedButton(onPressed: () => answer(false), child: const Text('Reddet'))),
+          const SizedBox(width: 10),
+          Expanded(child: FilledButton(onPressed: () => answer(true), child: const Text('Kabul et'))),
+        ]),
+      ]),
+    );
+  }
+}
+
+class _Requests extends ConsumerWidget {
+  const _Requests();
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final n = ref.watch(pendingFollowRequestsProvider).valueOrNull?.length ?? 0;
+    if (n == 0) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: SizedBox(width: double.infinity, child: FilledButton(onPressed: () => showFollowRequests(context), child: Text(n == 1 ? '1 takip isteği' : '$n takip isteği'))),
+    );
+  }
+}
+
+Future<void> showFollowRequests(BuildContext context) => showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.sizeOf(context).height * .62,
+          child: Consumer(builder: (context, ref, _) {
+            Future<void> answer(String id, bool yes) async {
+              try {
+                await ref.read(socialRepositoryProvider).resolveFollowRequestFrom(id, yes);
+                ref.invalidate(profileStatsProvider);
+              } catch (_) {
+                if (context.mounted) showMessage(context, 'İşlem tamamlanamadı. Tekrar dene.');
+              }
+              ref.invalidate(pendingFollowRequestsProvider);
+            }
+
+            return Column(children: [
+              Text('Takip istekleri', style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: 8),
+              Expanded(
+                child: ref.watch(pendingFollowRequestsProvider).when(
+                      loading: () => const Center(child: CircularProgressIndicator()),
+                      error: (_, __) => EmptyNote(text: 'İstekler yüklenemedi.', action: 'Tekrar dene', onAction: () => ref.invalidate(pendingFollowRequestsProvider)),
+                      data: (items) => items.isEmpty
+                          ? const EmptyNote(text: 'Bekleyen istek yok.')
+                          : ListView.builder(
+                              itemCount: items.length,
+                              itemBuilder: (_, i) {
+                                final r = items[i];
+                                final id = '${r['requester_id']}', user = '${r['username'] ?? ''}';
+                                final name = '${r['display_name'] ?? ''}'.isEmpty ? user : '${r['display_name']}';
+                                return Padding(
+                                  padding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
+                                  child: Row(children: [
+                                    Avatar(name: name, url: '${r['avatar_url'] ?? ''}', size: 46, onTap: () => context.push('/user/$id')),
+                                    const SizedBox(width: 12),
+                                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleSmall), Text('@$user', maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall)])),
+                                    IconButton(tooltip: 'Reddet', onPressed: () => answer(id, false), icon: const Icon(Icons.close_rounded)),
+                                    FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(0, 40)), onPressed: () => answer(id, true), child: const Text('Kabul et')),
+                                  ]),
+                                );
+                              },
+                            ),
+                    ),
+              ),
+            ]);
+          }),
+        ),
+      ),
+    );

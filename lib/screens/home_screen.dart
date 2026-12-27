@@ -184,13 +184,13 @@ class _FeedPageState extends ConsumerState<FeedPage> {
                         child: InkWell(
                           onTap: () => ref.read(selectedFeedTabProvider.notifier).state = t,
                           child: Center(
-                            child: Container(
+                            widthFactor: 1,
+                            child: UnconstrainedBox(child: Container(
                               height: 48,
-                              padding: const EdgeInsets.symmetric(horizontal: 6),
-                              alignment: Alignment.center,
+                              padding: const EdgeInsets.fromLTRB(6, 12, 6, 0),
                               decoration: BoxDecoration(border: Border(bottom: BorderSide(color: t == tab ? c.primary : Colors.transparent, width: 3))),
                               child: Text(label, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: t == tab ? c.primary : c.onSurfaceVariant)),
-                            ),
+                            )),
                           ),
                         ),
                       ),

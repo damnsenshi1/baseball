@@ -163,7 +163,7 @@ class _Header extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
                     decoration: BoxDecoration(color: e.live ? Palet.red : fg.withValues(alpha: .1), borderRadius: BorderRadius.circular(8)),
-                    child: Text(started ? matchClock(e, long: true) : fullDate(e.date).replaceAll(' ${clockLabel(e.date)}', ''), textAlign: TextAlign.center, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: e.live ? Colors.white : fg)),
+                    child: Text(started ? matchClock(e, long: true) : dayLabel(e.date), textAlign: TextAlign.center, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: e.live ? Colors.white : fg)),
                   ),
                 ]),
               ),
