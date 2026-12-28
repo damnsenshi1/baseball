@@ -14,8 +14,8 @@ import '../../core/design/bb.dart';
 import '../../core/social/share_sheet.dart' show appDownloadUrl;
 import '../../providers/user_provider.dart';
 import '../profile/data/game_repository.dart';
-import '../profile/data/store_catalog.dart';
-import '../profile/profile_dashboard.dart' show frameColors;
+import '../shop/shop.dart';
+import '../shop/shop_art.dart';
 import '../social/data/social_repository.dart';
 
 /// Ekrandaki parçayı resim olarak paylaşır.
@@ -42,9 +42,11 @@ class AthleteCardScreen extends ConsumerWidget {
     final g = ref.watch(gameStatsProvider).valueOrNull ?? const GameStats();
     final n = ref.watch(profileStatsProvider).valueOrNull ?? const ProfileStats();
     final name = me.displayName.isEmpty ? me.username : me.displayName;
-    final badge = storeItemById(g.teamBadge), card = storeItemById(g.featuredCard);
-    final facts = [('Spor', me.mainSport), ('Mevki', me.position), ('Şehir', me.city), ('Takım', me.favoriteTeams.take(2).join(', '))].where((x) => x.$2.isNotEmpty);
-    Widget number(int v, String l) => Expanded(child: Column(children: [Text(compactCount(v), style: display(30, color: Palet.navy)), Text(l, style: const TextStyle(fontSize: 14, color: Palet.navy))]));
+    final items = ref.watch(shopProvider).valueOrNull?.items ?? const <ShopItem>[];
+    String? named(String code) => items.where((i) => i.code == code).firstOrNull?.name;
+    final skin = CardArt.has(g.featuredCard), ink = skin ? CardArt.ink(g.featuredCard) : Palet.navy;
+    final facts = [('Spor', me.mainSport), ('Şehir', me.city), ('Takım', me.favoriteTeams.take(2).join(', '))].where((x) => x.$2.isNotEmpty);
+    Widget number(int v, String l) => Expanded(child: Column(children: [Text(compactCount(v), style: display(30, color: ink)), Text(l, style: TextStyle(fontSize: 14, color: ink))]));
     return Scaffold(
       appBar: const PageHeader(title: 'BASEBALL kartım'),
       body: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 28), children: [
@@ -57,30 +59,26 @@ class AthleteCardScreen extends ConsumerWidget {
               child: ColoredBox(
                 color: Palet.cream,
                 child: Stack(children: [
-                  const Positioned(left: 0, right: 0, top: 0, height: 210, child: CustomPaint(painter: StitchPainter(corner: true))),
+                  if (skin) Positioned.fill(child: CardArt(g.featuredCard)) else const Positioned(left: 0, right: 0, top: 0, height: 210, child: CustomPaint(painter: StitchPainter(corner: true))),
                   Padding(
                     padding: const EdgeInsets.all(22),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Row(children: [
-                        Text('BASEBALL', style: display(24, color: Palet.navy)),
+                        Text('BASEBALL', style: display(24, color: ink)),
                         const Spacer(),
-                        if (badge != null) Container(width: 46, height: 46, alignment: Alignment.center, decoration: BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(colors: badge.colors)), child: Text(badge.label, style: display(18, color: Colors.white))),
+                        if (BadgeArt.has(g.teamBadge)) BadgeArt(g.teamBadge, size: 46),
                       ]),
                       const SizedBox(height: 26),
-                      Container(
-                        padding: const EdgeInsets.all(6),
-                        decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white, gradient: g.frame == 'classic' ? null : LinearGradient(colors: frameColors(g.frame))),
-                        child: Avatar(name: name, url: me.avatarUrl, size: 124),
-                      ),
+                      FramedAvatar(frame: g.frame, size: 116, animate: false, child: Avatar(name: name, url: me.avatarUrl, size: 116)),
                       const SizedBox(height: 16),
-                      Text(name, style: display(44, color: Palet.navy, height: 1)),
+                      Text(name, style: display(44, color: ink, height: 1)),
                       const SizedBox(height: 4),
-                      Text('@${me.username}, seviye ${g.level}', style: const TextStyle(fontSize: 16, color: Palet.navy)),
+                      Text('@${me.username}, seviye ${g.level}', style: TextStyle(fontSize: 16, color: ink)),
                       if (facts.isNotEmpty) const SizedBox(height: 18),
                       for (final f in facts)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 5),
-                          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [SizedBox(width: 72, child: Text(f.$1, style: const TextStyle(fontSize: 16, color: Palet.navy))), Expanded(child: Text(f.$2, style: const TextStyle(fontSize: 16, color: Palet.navy, fontWeight: FontWeight.w700)))]),
+                          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [SizedBox(width: 72, child: Text(f.$1, style: TextStyle(fontSize: 16, color: ink))), Expanded(child: Text(f.$2, style: TextStyle(fontSize: 16, color: ink, fontWeight: FontWeight.w700)))]),
                         ),
                       const SizedBox(height: 18),
                       Row(children: [number(n.posts, 'gönderi'), number(n.followers, 'takipçi'), number(g.streak, 'gün seri')]),
@@ -94,8 +92,8 @@ class AthleteCardScreen extends ConsumerWidget {
         const SizedBox(height: 18),
         FilledButton(onPressed: () => _shareImage(context, _key, 'BASEBALL kartım: @${me.username}\n$appDownloadUrl'), child: const Text('Kartımı paylaş')),
         const SizedBox(height: 10),
-        SettingRow('Rozet', value: badge?.name ?? 'Seç', onTap: () => context.push('/store')),
-        SettingRow('Koleksiyon kartı', value: card?.name ?? 'Seç', onTap: () => context.push('/store')),
+        SettingRow('Rozet', value: named(g.teamBadge) ?? 'Seç', onTap: () => context.push('/profile-customize')),
+        SettingRow('Kart tasarımı', value: named(g.featuredCard) ?? 'Seç', onTap: () => context.push('/profile-customize')),
         SettingRow('Profil görünümü', onTap: () => context.push('/profile-customize')),
       ]),
     );

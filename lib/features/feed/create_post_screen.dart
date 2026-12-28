@@ -23,11 +23,22 @@ import '../shared/models/sport_category.dart';
 import '../social/data/social_repository.dart';
 import '../v23/v23_social_repository.dart';
 import 'data/posts_repository.dart';
+import 'edit_post_screen.dart' show PhotoEditStrip;
 import 'providers/feed_providers.dart';
 import 'widgets/feed_item_card.dart' show NewsCard;
 import 'widgets/post_actions.dart' show visibilityIcons, visibilityLabels;
 
-typedef _Photo = ({Uint8List bytes, String extension});
+/// Fotoğrafın akışta görüneceği oran.
+Future<double> photoRatio(Uint8List bytes) async {
+  try {
+    final img = (await (await ui.instantiateImageCodec(bytes)).getNextFrame()).image;
+    final r = (img.width / img.height).clamp(.8, 1.91).toDouble();
+    img.dispose();
+    return r;
+  } catch (_) {
+    return 1;
+  }
+}
 
 /// Gönderi, kısa video ve hikâye arasında geçiş.
 class CreateModeBar extends StatelessWidget {
@@ -80,7 +91,7 @@ class CreatePostScreen extends ConsumerStatefulWidget {
 class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
   final _text = TextEditingController(), _question = TextEditingController();
   final _options = [TextEditingController(), TextEditingController()];
-  final _photos = <_Photo>[];
+  final _photos = <PostPhoto>[];
   final _partners = <Map<String, dynamic>>[];
   NewsShareDraft? _news;
   Map<String, dynamic>? _match;
@@ -89,7 +100,7 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
   SportCategory _sport = SportCategory.all;
   String _topic = '', _place = '', _visibility = 'public', _draftMedia = '';
   double? _ratio;
-  bool _poll = false, _comments = true, _busy = false, _done = false;
+  bool _poll = false, _comments = true, _hideLikes = false, _busy = false, _done = false;
 
   static const _topics = ['Tartışma', 'Maç günü', 'Antrenman', 'Transfer', 'Tahmin', 'İstatistik', 'Soru', 'Mizah'];
 
@@ -107,6 +118,7 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
       _place = s('location');
       _visibility = visibilityLabels.containsKey(s('visibility')) ? s('visibility') : 'public';
       _comments = p['allow_comments'] != false;
+      _hideLikes = p['hide_likes'] == true;
       _draftMedia = s('media_url');
       _ratio = (p['media_ratio'] as num?)?.toDouble();
       _match = p['match'] is Map ? Map<String, dynamic>.from(p['match'] as Map) : null;
@@ -147,17 +159,7 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
         ? [if (await picker.pickImage(source: ImageSource.gallery, imageQuality: 86, maxWidth: 1600, maxHeight: 2000) case final f?) f]
         : await picker.pickMultiImage(imageQuality: 86, maxWidth: 1600, maxHeight: 2000, limit: left);
     if (files.isEmpty) return;
-    final add = <_Photo>[for (final f in files.take(left)) (bytes: await f.readAsBytes(), extension: f.name.contains('.') ? f.name.split('.').last : 'jpg')];
-    if (_photos.isEmpty) {
-      try {
-        final codec = await ui.instantiateImageCodec(add.first.bytes);
-        final img = (await codec.getNextFrame()).image;
-        _ratio = (img.width / img.height).clamp(.8, 1.91);
-        img.dispose();
-      } catch (_) {
-        _ratio = 1;
-      }
-    }
+    final add = [for (final f in files.take(left)) PostPhoto.picked(await f.readAsBytes(), f.name.contains('.') ? f.name.split('.').last : 'jpg')];
     if (mounted) {
       setState(() {
         _draftMedia = '';
@@ -178,15 +180,16 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
       await ref.read(postsRepositoryProvider).createPost(
             content: _news?.encode(comment: comment) ?? comment,
             sport: _sport,
-            photos: _photos,
+            photos: [for (final p in _photos) (bytes: p.bytes!, extension: p.extension)],
             existingMediaUrl: _draftMedia,
-            mediaRatio: _photos.isEmpty && _draftMedia.isEmpty ? null : _ratio ?? 1,
+            mediaRatio: _photos.isNotEmpty ? await photoRatio(_photos.first.bytes!) : _draftMedia.isEmpty ? null : _ratio ?? 1,
             match: _match,
             pollQuestion: _poll ? _question.text.trim() : '',
             pollOptions: _poll ? options : const [],
             topic: _topic,
             visibility: _visibility,
             allowComments: _comments,
+            hideLikes: _hideLikes,
             locationLabel: _place,
             mediaType: _photos.isEmpty && _draftMedia.isEmpty ? 'none' : 'image',
             audioUrl: _music?.audioUrl ?? '',
@@ -223,15 +226,15 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
     final repo = ref.read(v23SocialRepositoryProvider);
     setState(() => _busy = true);
     try {
-      final media = _photos.isEmpty ? _draftMedia : await repo.uploadDraftMedia(_photos.first.bytes, _photos.first.extension);
+      final media = _photos.isEmpty ? _draftMedia : await repo.uploadDraftMedia(_photos.first.bytes!, _photos.first.extension);
       await repo.saveDraft(
         id: widget.draft?['id']?.toString(),
         kind: 'post',
         payload: {
-          'content': _text.text.trim(), 'sport': _sport.dbValue, 'topic': _topic, 'visibility': _visibility, 'location': _place, 'allow_comments': _comments,
+          'content': _text.text.trim(), 'sport': _sport.dbValue, 'topic': _topic, 'visibility': _visibility, 'location': _place, 'allow_comments': _comments, 'hide_likes': _hideLikes,
           'music_title': _music?.title ?? '', 'music_artist': _music?.artist ?? '', 'music_url': _music?.audioUrl ?? '',
           'collaborators': [for (final e in _partners) {'id': e['id'], 'username': e['username'], 'display_name': e['display_name']}],
-          'media_url': media, 'media_type': media.isEmpty ? 'none' : 'image', 'media_ratio': _ratio, 'match': _match,
+          'media_url': media, 'media_type': media.isEmpty ? 'none' : 'image', 'media_ratio': _photos.isEmpty ? _ratio : await photoRatio(_photos.first.bytes!), 'match': _match,
           'poll_enabled': _poll, 'poll_question': _question.text.trim(), 'poll_options': [for (final o in _options) if (o.text.trim().isNotEmpty) o.text.trim()],
           if (_news != null) 'news_payload': _news!.encode(comment: ''),
         },
@@ -362,6 +365,7 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
                   onTap: () => _pickTime(sheet),
                 ),
                 SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Yorumlara izin ver'), value: _comments, onChanged: (v) => both(() => _comments = v)),
+                SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Beğeni sayısını gizle'), value: _hideLikes, onChanged: (v) => both(() => _hideLikes = v)),
                 const SizedBox(height: 8),
                 SizedBox(width: double.infinity, child: FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Tamam'))),
               ]),
@@ -377,7 +381,7 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
     final me = ref.watch(userProfileProvider);
     final name = me.displayName.isNotEmpty ? me.displayName : me.username;
     final suggested = _sport == SportCategory.all ? suggestSportFromText(_text.text) : null;
-    final settings = [if (_sport != SportCategory.all) _sport.title, if (_topic.isNotEmpty) _topic, if (_when != null) fullDate(_when!.toUtc()), if (_partners.isNotEmpty) '${_partners.length} ortak', if (_music != null) 'Müzik', if (!_comments) 'Yorumlar kapalı'];
+    final settings = [if (_sport != SportCategory.all) _sport.title, if (_topic.isNotEmpty) _topic, if (_when != null) fullDate(_when!.toUtc()), if (_partners.isNotEmpty) '${_partners.length} ortak', if (_music != null) 'Müzik', if (!_comments) 'Yorumlar kapalı', if (_hideLikes) 'Beğeni sayısı gizli'];
 
     return PopScope(
       canPop: !_dirty && !_busy,
@@ -445,7 +449,7 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
                   Expanded(child: Text(_place, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.labelMedium)),
                   IconButton(tooltip: 'Konumu kaldır', onPressed: () => setState(() => _place = ''), icon: const Icon(Icons.close_rounded, size: 20)),
                 ]),
-              if (_photos.isNotEmpty || _draftMedia.isNotEmpty) _photoStrip(c),
+              if (_photos.isNotEmpty || _draftMedia.isNotEmpty) _photoStrip(),
               if (_match != null) Padding(padding: const EdgeInsets.only(top: 10), child: MatchCard(match: _match!, onRemove: () => setState(() => _match = null))),
               if (_news != null) Padding(padding: const EdgeInsets.only(top: 10), child: NewsCard(news: _news!, onRemove: () => setState(() => _news = null))),
               if (_poll) _pollEditor(t),
@@ -502,44 +506,25 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
     );
   }
 
-  Widget _photoStrip(ColorScheme c) => SizedBox(
-        height: 190,
-        child: ListView(scrollDirection: Axis.horizontal, children: [
-          for (final (i, w) in [
-            if (_draftMedia.isNotEmpty) (-1, Image.network(_draftMedia, fit: BoxFit.cover)),
-            for (var i = 0; i < _photos.length; i++) (i, Image.memory(_photos[i].bytes, fit: BoxFit.cover, cacheHeight: 570)),
-          ])
-            Padding(
-              padding: const EdgeInsets.only(right: 10, top: 8),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(14),
-                child: SizedBox(
-                  width: 182 * (_ratio ?? 1),
-                  child: Stack(fit: StackFit.expand, children: [
-                    w,
-                    Positioned(
-                      right: 2,
-                      top: 2,
-                      child: IconButton(
-                        tooltip: 'Fotoğrafı kaldır',
-                        onPressed: _busy ? null : () => setState(() => i < 0 ? _draftMedia = '' : _photos.removeAt(i)),
-                        icon: CircleAvatar(radius: 15, backgroundColor: Colors.black.withValues(alpha: .65), child: const Icon(Icons.close_rounded, size: 19, color: Colors.white)),
-                      ),
+  Widget _photoStrip() => Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: _draftMedia.isEmpty
+            ? PhotoEditStrip(photos: _photos, height: 190, onAdd: _busy ? () {} : _addPhotos, onChanged: () => setState(() {}))
+            : Align(
+                alignment: Alignment.centerLeft,
+                child: Stack(children: [
+                  ClipRRect(borderRadius: BorderRadius.circular(14), child: Image.network(_draftMedia, fit: BoxFit.cover, height: 190, width: 190 * (_ratio ?? 1))),
+                  Positioned(
+                    right: 0,
+                    top: 0,
+                    child: IconButton(
+                      tooltip: 'Fotoğrafı kaldır',
+                      onPressed: _busy ? null : () => setState(() => _draftMedia = ''),
+                      icon: CircleAvatar(radius: 15, backgroundColor: Colors.black.withValues(alpha: .65), child: const Icon(Icons.close_rounded, size: 19, color: Colors.white)),
                     ),
-                  ]),
-                ),
+                  ),
+                ]),
               ),
-            ),
-          if (_photos.isNotEmpty && _photos.length < 10)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(14),
-                onTap: _busy ? null : _addPhotos,
-                child: Container(width: 110, decoration: BoxDecoration(color: c.surfaceContainerLow, borderRadius: BorderRadius.circular(14)), child: const Icon(Icons.add_rounded, size: 32, semanticLabel: 'Fotoğraf ekle')),
-              ),
-            ),
-        ]),
       );
 
   Widget _pollEditor(TextTheme t) => Padding(

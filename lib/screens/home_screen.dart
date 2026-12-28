@@ -26,6 +26,7 @@ import '../features/stories/stories_providers.dart';
 import '../features/stories/story_widgets.dart';
 import '../providers/app_settings_provider.dart';
 import '../services/free_sports_api.dart' show EspnEvent, FreeSportsApi;
+import '../features/monetization/monetization.dart';
 import 'global_search_screen.dart';
 
 /// 0 ana sayfa, 1 canlı, 2 video, 3 profil.
@@ -215,7 +216,9 @@ class _FeedPageState extends ConsumerState<FeedPage> {
               skipError: feed.hasValue,
               loading: () => [SliverList.list(children: const [PostSkeleton(), PostSkeleton()])],
               error: (_, __) => [SliverFillRemaining(hasScrollBody: false, child: EmptyNote(text: 'Akış yüklenemedi. Bağlantını kontrol et.', action: 'Tekrar dene', onAction: () => ref.invalidate(provider)))],
-              data: (items) => items.isEmpty
+              data: (posts) {
+                final items = withSponsors(posts, watchSponsors(ref, 'akis'), ref.watch(monetizationProvider).valueOrNull?.every ?? 8);
+                return items.isEmpty
                   ? [
                       SliverFillRemaining(
                         hasScrollBody: false,
@@ -227,7 +230,11 @@ class _FeedPageState extends ConsumerState<FeedPage> {
                       ),
                     ]
                   : [
-                      SliverList.builder(itemCount: items.length, itemBuilder: (_, i) => RepaintBoundary(key: ValueKey(items[i].id), child: FeedItemCard(item: items[i]))),
+                      SliverList.builder(itemCount: items.length, itemBuilder: (_, i) => switch (items[i]) {
+                        final Sponsor s => SponsorCard(s, key: ValueKey('reklam-${s.id}')),
+                        final FeedItem x => RepaintBoundary(key: ValueKey(x.id), child: FeedItemCard(item: x)),
+                        _ => const SizedBox.shrink(),
+                      }),
                       SliverToBoxAdapter(
                         child: Padding(
                           padding: const EdgeInsets.symmetric(vertical: 28),
@@ -236,7 +243,8 @@ class _FeedPageState extends ConsumerState<FeedPage> {
                           ),
                         ),
                       ),
-                    ],
+                    ];
+              },
             ),
           ],
         ),

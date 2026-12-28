@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:photo_manager/photo_manager.dart';
 
 import '../design/bb.dart';
 
@@ -18,6 +19,9 @@ class _PermissionsScreenState extends State<PermissionsScreen> with WidgetsBindi
     (Permission.locationWhenInUse, Icons.location_on_outlined, 'Konum', 'Yakınındaki sporseverleri görmek için'),
   ];
   final _status = <Permission, PermissionStatus>{};
+
+  /// Galeri izninin adı Android sürümüne göre değişir; bunu galeriyi açan eklenti bilir.
+  static PermissionStatus _photos(PermissionState s) => switch (s) { PermissionState.authorized => PermissionStatus.granted, PermissionState.limited => PermissionStatus.limited, _ => PermissionStatus.denied };
 
   @override
   void initState() {
@@ -41,7 +45,7 @@ class _PermissionsScreenState extends State<PermissionsScreen> with WidgetsBindi
   Future<void> _refresh() async {
     for (final i in _items) {
       try {
-        final s = await i.$1.status;
+        final s = i.$1 == Permission.photos ? _photos(await PhotoManager.getPermissionState(requestOption: const PermissionRequestOption())) : await i.$1.status;
         if (mounted) setState(() => _status[i.$1] = s);
       } catch (_) {
         // Bu telefonda karşılığı olmayan izin "İzin ver" olarak kalır.
@@ -54,10 +58,25 @@ class _PermissionsScreenState extends State<PermissionsScreen> with WidgetsBindi
       await openAppSettings();
       return;
     }
-    final s = await p.request();
+    final PermissionStatus s;
+    var closed = false;
+    if (p == Permission.photos) {
+      if (_status[p] == PermissionStatus.limited) {
+        // Seçili fotoğraflar açık: hepsine izin yalnızca telefon ayarından verilir.
+        if (await askConfirm(context, title: 'Seçtiğin fotoğraflar açık', text: 'Bütün galerini görmek için telefon ayarında "Tümüne izin ver" seçeneğini işaretle.', yes: 'Ayarları aç')) await openAppSettings();
+        return;
+      }
+      final clock = Stopwatch()..start();
+      s = _photos(await PhotoManager.requestPermissionExtend());
+      // Telefon soruyu hiç göstermeden reddettiyse izin kalıcı kapatılmıştır.
+      closed = !s.isGranted && !s.isLimited && clock.elapsedMilliseconds < 600;
+    } else {
+      s = await p.request();
+      closed = s.isPermanentlyDenied;
+    }
     if (!mounted) return;
     setState(() => _status[p] = s);
-    if (s.isPermanentlyDenied && await askConfirm(context, title: 'Bu izin kapatılmış', text: 'Telefonun ayarlarından açabilirsin.', yes: 'Ayarları aç')) await openAppSettings();
+    if (closed && await askConfirm(context, title: 'Bu izin kapatılmış', text: 'Telefonun ayarlarından açabilirsin.', yes: 'Ayarları aç')) await openAppSettings();
   }
 
   @override
@@ -69,8 +88,8 @@ class _PermissionsScreenState extends State<PermissionsScreen> with WidgetsBindi
               i.$3,
               note: i.$4,
               icon: i.$2,
-              trailing: _status[i.$1]?.isGranted == true
-                  ? const Text('Açık', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700))
+              trailing: _status[i.$1]?.isGranted == true || _status[i.$1]?.isLimited == true
+                  ? Text(_status[i.$1]!.isLimited ? 'Seçilenler' : 'Açık', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700))
                   : OutlinedButton(style: OutlinedButton.styleFrom(minimumSize: const Size(0, 40)), onPressed: () => _tap(i.$1), child: const Text('İzin ver')),
               onTap: () => _tap(i.$1),
             ),

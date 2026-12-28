@@ -7,6 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/session/user_prefs.dart';
 import '../auth/data/account_switcher.dart';
 import '../profile/data/game_repository.dart';
+import '../shop/shop.dart' show shopProvider;
 import 'models.dart';
 
 /// Kullanıcının metrik sayaçları (başarım + günlük görev ilerlemesi).
@@ -156,7 +157,7 @@ final achievementCountersProvider = FutureProvider<Map<String, int>>((ref) async
   }
 
   final game = await ref.read(gameRepositoryProvider).get();
-  final inventory = await ref.read(gameRepositoryProvider).inventory();
+  final inventory = await ref.read(shopProvider.future).then((x) => [for (final i in x.items) if (i.owned && i.full > 0) i.code]);
   final result = <String, int>{...local};
 
   void put(String key, int value) {

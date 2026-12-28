@@ -27,6 +27,7 @@ class GameStats {
   double get progress => levelXp / 500;
 }
 
+typedef Mission = ({String id, String title, bool weekly, int now, int goal, int reward, bool taken});
 typedef GameReward = ({int bp, int xp, int best, bool record});
 typedef QuizQuestion = ({String text, List<String> options, bool fresh, bool today});
 
@@ -57,25 +58,6 @@ class GameRepository {
     _ => raw.trim().isEmpty ? 'classic' : raw.trim(),
   };
 
-  static String themeLabel(String raw) => switch (normalizeTheme(raw)) {
-    'stadium_lights' => 'Saha Işıkları',
-    'fb_theme' => 'Fenerbahçe maç günü',
-    'gs_theme' => 'Galatasaray maç günü',
-    'bjk_theme' => 'Beşiktaş maç günü',
-    'pulse_bg' => 'Enerji Dalgası',
-    _ => 'Gece Tribünü',
-  };
-
-  static String frameLabel(String raw) => switch (normalizeFrame(raw)) {
-    'streak_frame' => 'Seri',
-    'champ_frame' => 'Şampiyon',
-    'fire_frame' => 'Ateş Serisi',
-    'fb_frame' => 'Lacivert-Sarı',
-    'gs_frame' => 'Kırmızı-Sarı',
-    'bjk_frame' => 'Siyah-Beyaz',
-    'basket_frame' => 'Potanın Ateşi',
-    _ => 'Klasik',
-  };
   Future<GameStats> get() async {
     final r = await _c
         .from('user_game_stats')
@@ -128,113 +110,18 @@ class GameRepository {
   Future<Map<String, dynamic>> quizAnswer(String round, int index, String choice) async =>
       Map<String, dynamic>.from(await _c.rpc('quiz_answer', params: {'p_round': round, 'p_index': index, 'p_choice': choice}) as Map);
 
-  Future<Set<String>> claimedMissions() async {try{final today=DateTime.now().toIso8601String().substring(0,10);final rows=await _c.from('mission_claims').select('mission_id').eq('user_id',uid).eq('claim_day',today);return (rows as List).map((e)=>e['mission_id'].toString()).toSet();}catch(_){return <String>{};}}
+  Future<List<Mission>> missions() async => [
+        for (final r in (await _c.rpc('my_missions') as List? ?? const []))
+          (id: '${r['id']}', title: '${r['title']}', weekly: r['weekly'] == true, now: (r['now'] as num).toInt(), goal: (r['goal'] as num).toInt(), reward: (r['reward'] as num).toInt(), taken: r['taken'] == true),
+      ];
 
-  Future<Map<String,int>> missionProgress() async {
-    final since=DateTime.now().toUtc().subtract(const Duration(days:7)).toIso8601String();
-    Future<int> count(String table,String userCol) async {try{final rows=await _c.from(table).select(userCol).eq(userCol,uid).gte('created_at',since);return (rows as List).length;}catch(_){return 0;}}
-    return {
-      'posts':await count('posts','user_id'),
-      'comments':await count('comments','user_id'),
-      'likes':await count('post_likes','user_id'),
-      'follows':await count('follows','follower_id'),
-      'poll_votes':await count('post_poll_votes','user_id'),
-      'fan_match':await count('fan_match_actions','user_id'),
-    };
-  }
-
-  Future<void> claimMission(String missionId) async {
-    try { await _c.rpc('claim_mission_reward', params: {'mission_id': missionId}); }
-    on PostgrestException catch (e) { if (e.code != '23505') rethrow; }
-  }
-  Future<void> claimMissions(Iterable<String> ids) async { for (final id in ids) { await claimMission(id); } }
-
-  static final RegExp _uuidPattern = RegExp(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$');
-
-  Future<void> purchaseStoreItem(String itemId) async {
-    final code = itemId.trim();
-    if (code.isEmpty) throw Exception('Mağaza öğesi bulunamadı.');
-    try {
-      await _c.rpc('purchase_store_item_code', params: {'p_item_code': code});
-      return;
-    } on PostgrestException catch (e) {
-      final missingNewRpc = e.code == 'PGRST202' ||
-          e.message.toLowerCase().contains('purchase_store_item_code') &&
-              (e.message.toLowerCase().contains('not found') || e.message.toLowerCase().contains('schema cache'));
-      if (!missingNewRpc) rethrow;
-    }
-
-    // Compatibility fallback for older installations that kept UUID store rows.
-    String? resolvedId;
-    if (_uuidPattern.hasMatch(code)) {
-      resolvedId = code;
-    } else {
-      for (final column in const ['code', 'slug', 'item_key']) {
-        try {
-          final row = await _c.from('store_items').select('id').eq(column, code).maybeSingle();
-          final id = (row?['id'] ?? '').toString();
-          if (_uuidPattern.hasMatch(id)) { resolvedId = id; break; }
-        } catch (_) {}
-      }
-    }
-    if (resolvedId != null) {
-      await _c.rpc('purchase_store_item', params: {'item_id': resolvedId});
-      return;
-    }
-    throw Exception('Mağaza şu an kapalı.');
-  }
-
-  Future<List<String>> inventory() async {
-    // V24.2 uses stable text item codes and therefore does not depend on the
-    // legacy user_inventory.item_id column type (UUID on some deployments).
-    try {
-      final rows = await _c.rpc('list_store_inventory_codes');
-      return (rows as List)
-          .map((e) => e is Map ? (e['item_code'] ?? '').toString() : e.toString())
-          .where((x) => x.isNotEmpty)
-          .toSet()
-          .toList();
-    } on PostgrestException catch (e) {
-      final missingRpc = e.code == 'PGRST202' ||
-          (e.message.toLowerCase().contains('list_store_inventory_codes') &&
-              (e.message.toLowerCase().contains('not found') || e.message.toLowerCase().contains('schema cache')));
-      if (!missingRpc) rethrow;
-    }
-
-    // Read-only legacy fallback so existing installs still open before the
-    // final SQL migration is run. Purchasing text-code items is handled by the
-    // compatibility logic in purchaseStoreItem().
-    try {
-      final rows = await _c.from('user_inventory').select('item_id').eq('user_id', uid);
-      return (rows as List).map((e) => e['item_id'].toString()).toList();
-    } catch (_) {
-      return const <String>[];
-    }
-  }
-
-  Future<void> saveStyle(String theme,String frame,{String? teamBadge,String? featuredCard}) async {
-    final normalizedTheme=normalizeTheme(theme), normalizedFrame=normalizeFrame(frame);
-    final game=<String,dynamic>{'user_id':uid,'profile_theme':normalizedTheme,'avatar_frame':normalizedFrame};
-    final profile=<String,dynamic>{'profile_theme':normalizedTheme,'avatar_frame':normalizedFrame};
-    if(teamBadge!=null){game['team_badge']=teamBadge;profile['team_badge']=teamBadge;}
-    if(featuredCard!=null){game['featured_player_card']=featuredCard;profile['featured_player_card']=featuredCard;}
-    await _c.from('user_game_stats').upsert(game,onConflict:'user_id');
-    await _c.from('profiles').update(profile).eq('id',uid);
-  }
-
-  Future<void> equipTeamBadge(String itemCode) async {
-    final stats=await get();
-    await saveStyle(stats.theme,stats.frame,teamBadge:itemCode.trim());
-  }
-
-  Future<void> equipFeaturedCard(String itemCode) async {
-    final stats=await get();
-    await saveStyle(stats.theme,stats.frame,featuredCard:itemCode.trim());
-  }
+  /// Alınan toplam puan.
+  Future<int> claimMissions(List<String> ids) async => ((await _c.rpc('claim_missions', params: {'p_ids': ids})) as num?)?.toInt() ?? 0;
 }
 
 final gameStatsProvider=FutureProvider<GameStats>((ref){ref.watch(authScopeProvider);return ref.read(gameRepositoryProvider).get();});
 
-final inventoryProvider=FutureProvider<List<String>>((ref){ref.watch(authScopeProvider);return ref.read(gameRepositoryProvider).inventory();});
-
-final claimedMissionsProvider=FutureProvider<Set<String>>((ref){ref.watch(authScopeProvider);return ref.read(gameRepositoryProvider).claimedMissions();});
+final missionsProvider = FutureProvider.autoDispose<List<Mission>>((ref) {
+  ref.watch(authScopeProvider);
+  return ref.read(gameRepositoryProvider).missions();
+});

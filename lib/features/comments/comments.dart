@@ -267,7 +267,7 @@ class _CommentsViewState extends ConsumerState<CommentsView> {
                 SliverToBoxAdapter(
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(32, 36, 32, 36),
-                    child: Text(widget.item.allowComments ? 'Henüz yorum yok. İlk yorumu sen yaz.' : 'Bu gönderide yorumlar kapalı.', textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                    child: Text(widget.item.commentsLocked ? 'Yorumlar yönetim tarafından kapatıldı.' : widget.item.allowComments ? 'Henüz yorum yok. İlk yorumu sen yaz.' : 'Bu gönderide yorumlar kapalı.', textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
                   ),
                 ),
               ];
@@ -317,7 +317,7 @@ class _CommentsViewState extends ConsumerState<CommentsView> {
     );
     return Column(children: [
       Expanded(child: widget.onRefresh == null ? list : RefreshIndicator(onRefresh: widget.onRefresh!, child: list)),
-      if (widget.item.allowComments || widget.item.userId == Supabase.instance.client.auth.currentUser?.id) _composer(context),
+      if (!widget.item.commentsLocked && (widget.item.allowComments || widget.item.userId == Supabase.instance.client.auth.currentUser?.id)) _composer(context) else if (comments.valueOrNull?.isNotEmpty ?? false) SafeArea(top: false, child: Padding(padding: const EdgeInsets.all(14), child: Text('Bu gönderi yeni yorumlara kapalı.', style: Theme.of(context).textTheme.bodyMedium))),
     ]);
   }
 

@@ -30,6 +30,7 @@ class FeedItem {
   final String authorUsername;
   final bool isLikedByMe;
   final String authorAvatarUrl;
+  final String authorFrame;
   final String pollQuestion;
   final List<String> pollOptions;
   final List<int> pollVotes;
@@ -76,6 +77,7 @@ class FeedItem {
     this.authorUsername = '',
     this.isLikedByMe = false,
     this.authorAvatarUrl = '',
+    this.authorFrame = '',
     this.pollQuestion = '',
     this.pollOptions = const [],
     this.pollVotes = const [],
@@ -98,8 +100,67 @@ class FeedItem {
     this.isReposted = false,
     this.isSaved = false,
     this.likesHidden = false,
+    this.hideLikes = false,
+    this.commentsLocked = false,
+    this.edited = false,
   });
 
-  /// Sahibi beğeni sayısını gizlemiş.
+  /// Sayı bu kişiye gösterilmiyor.
   final bool likesHidden;
+
+  /// Sahibi bu gönderinin beğeni sayısını gizlemiş.
+  final bool hideLikes;
+
+  /// Yorumları yönetim kapatmış.
+  final bool commentsLocked;
+  final bool edited;
+
+  bool get commentsOpen => allowComments && !commentsLocked;
+
+  FeedItem copyWith({bool? allowComments, bool? hideLikes, bool? isPinned}) => FeedItem(
+        id: id,
+        type: type,
+        sport: sport,
+        title: title,
+        subtitle: subtitle,
+        author: author,
+        timeLabel: timeLabel,
+        body: body,
+        imageUrl: imageUrl,
+        likeCount: likeCount,
+        commentCount: commentCount,
+        isTrending: isTrending,
+        isFollowing: isFollowing,
+        tags: tags,
+        userId: userId,
+        authorUsername: authorUsername,
+        isLikedByMe: isLikedByMe,
+        authorAvatarUrl: authorAvatarUrl,
+        authorFrame: authorFrame,
+        pollQuestion: pollQuestion,
+        pollOptions: pollOptions,
+        pollVotes: pollVotes,
+        pollMyChoice: pollMyChoice,
+        visibility: visibility,
+        allowComments: allowComments ?? this.allowComments,
+        locationLabel: locationLabel,
+        mediaType: mediaType,
+        audioUrl: audioUrl,
+        audioTitle: audioTitle,
+        audioArtist: audioArtist,
+        isPinned: isPinned ?? this.isPinned,
+        collaboratorNames: collaboratorNames,
+        createdAt: createdAt,
+        mediaUrls: mediaUrls,
+        mediaRatio: mediaRatio,
+        coverUrl: coverUrl,
+        match: match,
+        repostCount: repostCount,
+        isReposted: isReposted,
+        isSaved: isSaved,
+        likesHidden: likesHidden,
+        hideLikes: hideLikes ?? this.hideLikes,
+        commentsLocked: commentsLocked,
+        edited: edited,
+      );
 }

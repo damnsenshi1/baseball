@@ -1,4 +1,8 @@
+import 'dart:io';
+
 import 'sahte_sunucu.dart';
+
+const magazaVitrini = {'fire_frame', 'konfeti_theme', 'kupa_badge', 'altin_card'};
 
 const ben = '00000000-0000-4000-8000-000000000001', emre = '00000000-0000-4000-8000-000000000002', selin = '00000000-0000-4000-8000-000000000003', burak = '00000000-0000-4000-8000-000000000004';
 String post(int n) => '10000000-0000-4000-8000-${n.toString().padLeft(12, '0')}';
@@ -94,6 +98,8 @@ FakeBackend ornekSunucu(String yerel) {
     'support_tickets': [{'id': 'd1', 'user_id': ben, 'category': 'Hata bildirimi', 'subject': 'Video yüklenmiyor', 'body': 'Uzun videolarda ilerleme çubuğu duruyor.', 'status': 'waiting_user', 'report_id': null, 'created_at': ago(const Duration(days: 1)), 'last_message_at': ago(const Duration(hours: 1))}],
     'story_highlights': [{'id': 'o1', 'user_id': ben, 'title': 'Maç günleri', 'cover_url': null, 'created_at': ago(const Duration(days: 4))}],
     'user_game_stats': [{'user_id': ben, 'xp': 1240, 'bp': 385, 'streak': 4, 'best_reaction_ms': 241, 'quiz_best': 4, 'games_played': 12, 'profile_theme': 'night_stand', 'avatar_frame': 'classic', 'team_badge': 'fb_badge', 'featured_player_card': ''}],
+    'monetization': [{'id': true, 'sponsors_on': false, 'sponsor_every': 8, 'plus_on': false}],
+    'sponsors': [{'id': 'sp1', 'advertiser': 'Deneme Halı Saha', 'body': 'Akşam maçına yer ayır.', 'image_url': '', 'button': 'Ara', 'target': 'tel:02580000000', 'places': ['akis', 'video'], 'starts_on': DateTime.now().subtract(const Duration(days: 3)).toIso8601String().substring(0, 10), 'ends_on': DateTime.now().add(const Duration(days: 20)).toIso8601String().substring(0, 10), 'active': true, 'note': 'Deneme anlaşması'}],
     'extra_matches': [
       {'id': 'em1', 'competition': 'Süper Kupa', 'round': 'Yarı final', 'home': 'Trabzonspor', 'away': 'Fenerbahçe', 'venue': 'Gürsel Aksel Stadı, İzmir', 'starts_at': DateTime.now().toUtc().add(const Duration(days: 9)).toIso8601String(), 'phase': 'pre', 'phase_at': DateTime.now().toUtc().toIso8601String(), 'home_score': 0, 'away_score': 0},
       {'id': 'em2', 'competition': 'Süper Kupa', 'round': 'Final', 'home': 'Galatasaray / Konyaspor', 'away': 'Trabzonspor / Fenerbahçe', 'venue': 'Antalya Stadı, Antalya', 'starts_at': DateTime.now().toUtc().add(const Duration(days: 13)).toIso8601String(), 'phase': 'pre', 'phase_at': DateTime.now().toUtc().toIso8601String(), 'home_score': 0, 'away_score': 0},
@@ -111,7 +117,45 @@ FakeBackend ornekSunucu(String yerel) {
     'game_finish': (_) => {'bp': 3, 'xp': 18, 'best': 12, 'record': false},
     'my_game_bests': (_) => [{'game': 'penalti', 'best': 12, 'plays': 5}],
     'game_board': (_) => [{'place': 1, 'user_id': emre, 'name': 'Emre Mutlu', 'avatar': '', 'score': 17, 'is_me': false}, {'place': 2, 'user_id': ben, 'name': 'Furkan Karakaya', 'avatar': '', 'score': 12, 'is_me': true}],
+    'shop': (_) => {
+          'bp': 385,
+          'ends_at': DateTime.now().toUtc().add(const Duration(days: 4, hours: 3)).toIso8601String(),
+          'items': [
+            for (final m in RegExp(r"^  (?:values )?\('(\w+)','(\w+)','([^']+)','([^']+)','(\w+)',(\d+),(\w+),", multiLine: true).allMatches(File('supabase/migrations/20261228110000_ekonomi_magaza.sql').readAsStringSync()))
+              if (m[7] == 'false')
+                {'code': m[1], 'slot': m[2], 'name': m[3], 'desc': m[4], 'rarity': m[5], 'price': magazaVitrini.contains(m[1]) ? int.parse(m[6]!) * 3 ~/ 4 : int.parse(m[6]!), 'full': int.parse(m[6]!), 'deal': magazaVitrini.contains(m[1]), 'plus': false, 'owned': m[6] == '0' || const {'fb_badge', 'dikis_frame', 'mac_gecesi_theme'}.contains(m[1])},
+          ],
+        },
+    'shop_buy': (_) => {'ok': true, 'already': false, 'bp': 285},
+    'shop_wear': (_) => null,
+    'claim_missions': (_) => 5,
+    'my_missions': (_) => [
+          {'id': 'daily_login', 'title': 'Bugün uygulamaya gir', 'weekly': false, 'now': 1, 'goal': 1, 'reward': 5, 'taken': false},
+          {'id': 'daily_quiz', 'title': 'Bir soru turunda 3 doğru yap', 'weekly': false, 'now': 2, 'goal': 3, 'reward': 10, 'taken': false},
+          {'id': 'weekly_games', 'title': '10 oyun oyna', 'weekly': true, 'now': 10, 'goal': 10, 'reward': 40, 'taken': true},
+          {'id': 'social_post', 'title': '3 gönderi paylaş', 'weekly': true, 'now': 1, 'goal': 3, 'reward': 30, 'taken': false},
+        ],
+    'staff_posts': (a) => [
+          {'id': post(3), 'created_at': ago(const Duration(hours: 5)), 'text': 'Son dakika basketi. Kaleci hâlâ topu arıyor.', 'media_type': 'video', 'image': '', 'photos': 0, 'allow_comments': true, 'comments_locked': false, 'likes_hidden': false, 'edited_at': null, 'username': 'buraktan', 'display_name': 'Burak Tan', 'comments': 4, 'likes': 12, 'last_edit': null},
+          {'id': post(1), 'created_at': ago(const Duration(hours: 7)), 'text': 'Bu tribünde maç izlemek başka.', 'media_type': 'image', 'image': '$yerel/a.jpg', 'photos': 2, 'allow_comments': false, 'comments_locked': false, 'likes_hidden': true, 'edited_at': ago(const Duration(hours: 1)), 'username': 'emremutlu', 'display_name': 'Emre Mutlu', 'comments': 2, 'likes': 31, 'last_edit': ['fotograf_kaldirildi', 'yorum_kapandi']},
+        ],
+    'staff_lock_comments': (_) => null,
+    'staff_shop': (_) => {
+          'points': 4120,
+          'items': [for (final (c, s, n, p, w) in const [('streak_frame', 'cerceve', 'Seri Halkası', 150, 150), ('fire_frame', 'cerceve', 'Ateş Serisi', 950, 710), ('konfeti_theme', 'kapak', 'Kupa Konfetisi', 2200, 1650), ('kupa_badge', 'rozet', 'Kupa', 600, 450), ('altin_card', 'kart', 'Altın Kart', 1600, 1200)]) {'code': c, 'slot': s, 'name': n, 'price': p, 'now': w, 'rarity': 'nadir', 'active': c != 'streak_frame', 'plus': false, 'sold': 3}],
+          'prizes': [{'week': '2026-12-21', 'game': 'penalti', 'place': 1, 'bp': 100, 'name': 'Emre Mutlu'}],
+        },
+    'staff_shop_set': (_) => null,
+    'staff_points': (a) => 385 + (a['p_amount'] as int),
+    'staff_quiz': (_) => {'total': 214, 'rows': [{'id': 'q1', 'question': '100 metreyi 9,58 saniyede koşan atlet kim?', 'answer': 'Usain Bolt', 'wrong': ['Tyson Gay', 'Yohan Blake', 'Carl Lewis'], 'expires_at': null, 'created_at': ago(const Duration(days: 1))}]},
+    'staff_quiz_save': (_) => 'q2',
+    'staff_scores': (_) => [{'id': 's1', 'score': 24, 'bp': 10, 'finished_at': ago(const Duration(hours: 3)), 'seconds': 71, 'name': 'Emre Mutlu', 'user_id': emre}],
+    'staff_score_delete': (_) => null,
     'mfa_ok': (_) => true,
+    'my_monetization': (_) => {'plus': false, 'plus_until': null, 'plus_on': false, 'every': 8, 'sponsors': <Object>[]},
+    'is_plus': (_) => false,
+    'sponsor_event': (_) => null,
+    'sponsor_report': (_) => [{'sponsor_id': 'sp1', 'views': 1240, 'people': 610, 'clicks': 37, 'hides': 4}],
     'my_dm_requests': (_) => <Object>[],
     'my_sessions': (_) => [
       {'id': 's1', 'created_at': ago(const Duration(days: 3)), 'last_seen': ago(const Duration(minutes: 1)), 'agent': 'Dart/3.9', 'is_current': true},

@@ -8,6 +8,7 @@ import '../core/design/bb.dart';
 import '../features/auth/data/account_switcher.dart';
 import '../features/auth/data/auth_repository.dart';
 import '../features/moderation/moderation_access.dart';
+import '../features/monetization/monetization.dart';
 import '../features/v23/v23_social_repository.dart';
 import '../providers/app_settings_provider.dart';
 import '../providers/user_provider.dart';
@@ -59,6 +60,7 @@ class SettingsScreen extends ConsumerWidget {
         SettingRow('Güvenlik ve oturumlar', onTap: () => go('/settings/security')),
         SettingRow('Sporlarım ve takımlarım', value: '${follows + me.favoriteTeams.length}', onTap: () => go('/sports-following')),
         SettingRow('Telefon izinleri', onTap: () => go('/settings/permissions')),
+        if (ref.watch(monetizationProvider).valueOrNull case final m? when m.plusOn || m.plus) SettingRow('BASEBALL Plus', value: m.plus ? 'Açık' : '', onTap: () => go('/plus')),
         SettingRow('Yardım ve destek', onTap: () => go('/support-center')),
         const _Version(),
         if (ref.watch(moderationAccessProvider).valueOrNull == true) SettingRow('Yönetim', onTap: () => go('/moderation')),

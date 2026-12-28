@@ -18,7 +18,15 @@ final postsRepositoryProvider = Provider<PostsRepository>(
 );
 
 const _postColumns =
-    'id,user_id,content,sport,topic,media_url,media_urls,media_ratio,match_info,created_at,visibility,allow_comments,location_label,media_type,audio_url,audio_title,audio_artist,cover_url,scheduled_for,published_at,is_hidden';
+    'id,user_id,content,sport,topic,media_url,media_urls,media_ratio,match_info,created_at,visibility,allow_comments,location_label,media_type,audio_url,audio_title,audio_artist,cover_url,scheduled_for,published_at,is_hidden,likes_hidden,comments_locked,edited_at';
+
+/// Kayıtlı ([url]) ya da yeni seçilmiş ([bytes]) fotoğraf.
+class PostPhoto {
+  const PostPhoto.saved(this.url) : bytes = null, extension = '';
+  const PostPhoto.picked(Uint8List this.bytes, this.extension) : url = '';
+  final String url, extension;
+  final Uint8List? bytes;
+}
 
 class PostsRepository {
   final SupabaseClient _client = Supabase.instance.client;
@@ -198,7 +206,7 @@ class PostsRepository {
     final ids = [for (final p in posts) p['id'].toString()];
     final authors = {for (final p in posts) p['user_id'].toString()}.toList();
     final r = await Future.wait<List<Map<String, dynamic>>>([
-      _client.from('profiles').select('id,username,display_name,avatar_url').inFilter('id', authors),
+      _client.from('profiles').select('id,username,display_name,avatar_url,avatar_frame').inFilter('id', authors),
       _client.rpc('feed_meta', params: {'p_ids': ids}).then((v) => List<Map<String, dynamic>>.from(v as List)),
       _client.from('follows').select('following_id').eq('follower_id', user.id).inFilter('following_id', authors),
       _client.from('post_polls').select('post_id,question,options').inFilter('post_id', ids),
@@ -292,6 +300,7 @@ class PostsRepository {
       userId: s(post['user_id']),
       authorUsername: username,
       authorAvatarUrl: s(profile['avatar_url']),
+      authorFrame: s(profile['avatar_frame']),
       tags: [if (s(post['topic']).isNotEmpty) s(post['topic'])],
       pollQuestion: s(poll?['question']),
       pollOptions: [for (final o in (poll?['options'] as List?) ?? const []) o.toString()],
@@ -299,6 +308,9 @@ class PostsRepository {
       pollMyChoice: myVote,
       visibility: s(post['visibility']).isEmpty ? 'public' : s(post['visibility']),
       allowComments: post['allow_comments'] != false,
+      hideLikes: post['likes_hidden'] == true,
+      commentsLocked: post['comments_locked'] == true,
+      edited: post['edited_at'] != null,
       locationLabel: s(post['location_label']),
       mediaType: s(post['media_type']).isEmpty ? 'auto' : s(post['media_type']),
       audioUrl: s(post['audio_url']),
@@ -332,6 +344,7 @@ class PostsRepository {
     String topic = 'Tartışma',
     String visibility = 'public',
     bool allowComments = true,
+    bool hideLikes = false,
     String locationLabel = '',
     String mediaType = 'auto',
     String audioUrl = '',
@@ -378,6 +391,7 @@ class PostsRepository {
           'media_ratio': mediaRatio?.clamp(0.2, 5),
           'visibility': visibility,
           'allow_comments': allowComments,
+          'likes_hidden': hideLikes,
           'location_label': locationLabel.trim().isEmpty ? null : locationLabel.trim(),
           'media_type': mediaType == 'auto' ? _mediaTypeFromExtension(mediaExtension, hasMedia: mediaUrl.isNotEmpty) : mediaType,
           'audio_url': audioUrl.trim().isEmpty ? null : audioUrl.trim(),
@@ -450,26 +464,86 @@ class PostsRepository {
     try{await _client.rpc('award_activity',params:{'activity':'poll_vote','event_key':'poll:$postId:${user.id}'});}catch(_){}
   }
 
+  /// Gönderiyi düzenler. [photos] verilirse fotoğraflar bu sırayla kaydedilir:
+  /// adresi olan durur, baytı olan yüklenir, listede kalmayan silinir.
   Future<void> updatePost(
-    String postId,
+    FeedItem item,
     String content, {
-    SportCategory? sport,
-    String? visibility,
-    String? locationLabel,
-    bool? allowComments,
+    required SportCategory sport,
+    required String visibility,
+    required String locationLabel,
+    required bool allowComments,
+    required bool hideLikes,
+    List<PostPhoto>? photos,
+    double? mediaRatio,
+    PostPhoto? cover,
   }) async {
     final user = _client.auth.currentUser;
     if (user == null) throw const AuthException('Oturum yok');
     await SanctionGuard(_client).ensureCanWrite();
-    final v = content.trim();
-    if (v.isEmpty) throw ArgumentError('Gönderi boş olamaz.');
+    final v = content.trim(), bucket = _client.storage.from('post-media');
     if (v.length > 2000) throw ArgumentError('Gönderi 2000 karakterden uzun olamaz.');
-    final data=<String,dynamic>{'content':v,'updated_at':DateTime.now().toUtc().toIso8601String()};
-    if(sport!=null)data['sport']=sport.dbValue;
-    if(visibility!=null)data['visibility']=visibility;
-    if(locationLabel!=null)data['location_label']=locationLabel.trim().isEmpty?null:locationLabel.trim();
-    if(allowComments!=null)data['allow_comments']=allowComments;
-    await _client.from('posts').update(data).eq('id', postId).eq('user_id', user.id);
+    final fresh = <String>[], stamp = mediaName();
+    Future<String> put(PostPhoto p, int i) async {
+      if (p.bytes == null) return p.url;
+      final ext = p.extension.replaceAll('.', '').toLowerCase(), path = '${user.id}/$stamp-$i.$ext';
+      await bucket.uploadBinary(path, p.bytes!, fileOptions: FileOptions(upsert: false, contentType: _contentType(ext), cacheControl: '31536000'));
+      fresh.add(path);
+      return bucket.getPublicUrl(path);
+    }
+
+    try {
+      final urls = photos == null ? null : await Future.wait([for (var i = 0; i < photos.length; i++) put(photos[i], i)]);
+      final coverUrl = cover == null ? null : await put(cover, 90);
+      final done = await _client.from('posts').update({
+        'content': v,
+        'sport': sport.dbValue,
+        'visibility': visibility,
+        'location_label': locationLabel.trim().isEmpty ? null : locationLabel.trim(),
+        'allow_comments': allowComments,
+        'likes_hidden': hideLikes,
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+        if (urls != null) ...{
+          'media_urls': urls,
+          'media_url': urls.isEmpty ? '' : urls.first,
+          'media_type': urls.isEmpty ? 'none' : 'image',
+          'media_ratio': urls.isEmpty ? null : (mediaRatio ?? 1).clamp(0.2, 5),
+        },
+        if (coverUrl != null) 'cover_url': coverUrl,
+      }).eq('id', item.id).eq('user_id', user.id).select('id');
+      if (done.isEmpty) throw StateError('Gönderi bulunamadı');
+      final gone = [
+        if (urls != null) for (final u in item.mediaUrls) if (!urls.contains(u)) u,
+        if (coverUrl != null && item.coverUrl.isNotEmpty) item.coverUrl,
+      ];
+      unawaited(_removeFiles(gone, user.id));
+    } catch (_) {
+      if (fresh.isNotEmpty) unawaited(bucket.remove(fresh).then((_) {}, onError: (_) {}));
+      rethrow;
+    }
+  }
+
+  /// Yalnızca kişinin kendi klasöründeki dosyalar silinir.
+  Future<void> _removeFiles(List<String> urls, String uid) async {
+    const mark = '/post-media/';
+    final paths = [for (final u in urls) if (u.contains('$mark$uid/')) Uri.decodeFull(u.substring(u.indexOf(mark) + mark.length).split('?').first)];
+    if (paths.isEmpty) return;
+    try {
+      await _client.storage.from('post-media').remove(paths);
+    } catch (e) {
+      QaDiagnostics.record(e, kind: 'eski_medya', context: 'Gönderi düzenleme');
+    }
+  }
+
+  /// Tek ayarı değiştirir: yorumlar ya da beğeni sayısı.
+  Future<void> setPostOption(String postId, {bool? allowComments, bool? hideLikes}) async {
+    final user = _client.auth.currentUser;
+    if (user == null) throw const AuthException('Oturum yok');
+    final done = await _client.from('posts').update({
+      if (allowComments != null) 'allow_comments': allowComments,
+      if (hideLikes != null) 'likes_hidden': hideLikes,
+    }).eq('id', postId).eq('user_id', user.id).select('id');
+    if (done.isEmpty) throw StateError('Gönderi bulunamadı');
   }
 
   Future<void> hidePost(String postId) async {

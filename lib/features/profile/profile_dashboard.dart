@@ -24,7 +24,7 @@ import '../stories/story_widgets.dart';
 import '../v23/v23_social_repository.dart';
 import 'data/game_repository.dart';
 import 'data/profile_repository.dart';
-import 'data/store_catalog.dart';
+import '../shop/shop_art.dart';
 import 'package:share_plus/share_plus.dart';
 
 final foundingFanProvider = FutureProvider<Map<String, dynamic>>((ref) async {
@@ -109,12 +109,13 @@ class ProfileView extends ConsumerWidget {
       (label: 'Takım', value: pick(me?.favoriteTeams.firstOrNull, data.team)),
       (label: 'Şehir', value: pick(me?.city, s('city'))),
     ].where((x) => x.value.isNotEmpty).toList();
-    final badge = storeItemById(s('team_badge'));
+    final badge = s('team_badge');
     final frame = GameRepository.normalizeFrame(s('avatar_frame'));
     final follow = ref.watch(followsProvider.select((m) => m[userId])) ?? data.follow;
     final canSee = _mine || p['is_private'] != true || follow == Follow.following;
     final stories = _mine ? [for (final x in ref.watch(storiesProvider).valueOrNull ?? const <Story>[]) if (x.userId == userId) x] : ref.watch(userStoriesProvider(userId)).valueOrNull ?? const <Story>[];
     final viewed = ref.watch(viewedStoryIdsProvider).valueOrNull ?? const <String>{};
+    final plus = ref.watch(_plusProvider(userId)).valueOrNull == true;
     final founder = _mine ? ref.watch(foundingFanProvider).valueOrNull : null;
 
     void refresh() {
@@ -177,25 +178,21 @@ class ProfileView extends ConsumerWidget {
                       ]),
                     ),
                     Positioned(
-                      left: 16,
-                      bottom: 0,
+                      left: FramedAvatar.has(frame) ? 4 : 16,
+                      bottom: FramedAvatar.has(frame) ? -10 : 0,
                       child: Stack(children: [
-                        Container(
-                        padding: const EdgeInsets.all(4),
-                        decoration: BoxDecoration(shape: BoxShape.circle, color: c.surface),
-                        child: Container(
-                          padding: EdgeInsets.all(frame == 'classic' || stories.isNotEmpty ? 0 : 4),
-                          decoration: BoxDecoration(shape: BoxShape.circle, gradient: frame == 'classic' ? null : LinearGradient(colors: frameColors(frame))),
-                          child: Avatar(
+                        Builder(builder: (_) {
+                          final framed = FramedAvatar.has(frame);
+                          final face = Avatar(
                             name: name,
                             url: avatar,
                             size: 96,
                             ring: stories.isNotEmpty,
                             ringSeen: stories.every((x) => viewed.contains(x.id)),
                             onTap: () => stories.isNotEmpty ? openStories(context, ref, [stories]) : avatar.isNotEmpty ? showPhotoViewer(context, [avatar]) : _mine ? context.push('/profile-edit') : null,
-                          ),
-                        ),
-                      ),
+                          );
+                          return framed ? FramedAvatar(frame: frame, size: 96, child: face) : Container(padding: const EdgeInsets.all(4), decoration: BoxDecoration(shape: BoxShape.circle, color: c.surface), child: face);
+                        }),
                         if (_mine)
                           Positioned(
                             right: 0,
@@ -230,7 +227,8 @@ class ProfileView extends ConsumerWidget {
                     Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 8, children: [
                       Text('@$username', style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: c.onSurfaceVariant)),
                       if (p['is_private'] == true) Icon(Icons.lock_outline_rounded, size: 17, color: c.onSurfaceVariant, semanticLabel: 'Gizli hesap'),
-                      if (badge != null) _Chip(badge.label.isEmpty ? badge.name : badge.label, color: badge.colors.first, on: Colors.white),
+                      if (BadgeArt.has(badge)) BadgeArt(badge, size: 26),
+                      if (plus) _Chip('Plus', color: Palet.navy, on: Palet.cream),
                       if (founder?['founder'] == true) _Chip('Kurucu', color: Palet.cream, on: Palet.navy),
                     ]),
                     const SizedBox(height: 8),
@@ -357,34 +355,14 @@ class ProfileView extends ConsumerWidget {
   }
 }
 
-List<Color> frameColors(String frame) => switch (frame) {
-      'streak_frame' => const [Color(0xFF16A3B8), Palet.navy],
-      'champ_frame' => const [Color(0xFFF2B705), Color(0xFFB7791F)],
-      'fire_frame' => const [Color(0xFFE4572E), Color(0xFFF2B705)],
-      'fb_frame' => const [Color(0xff071a52), Color(0xffffd500)],
-      'gs_frame' => const [Color(0xffa90432), Color(0xffffb511)],
-      'bjk_frame' => const [Colors.black, Color(0xFFBDBDBD)],
-      'basket_frame' => const [Color(0xff1c1917), Color(0xfff97316)],
-      _ => const [Palet.outline, Palet.line],
-    };
-
 /// Profil kapağı: fotoğraf ya da seçilen renk.
 class ProfileCover extends StatelessWidget {
   const ProfileCover({super.key, this.url = '', required this.theme});
   final String url, theme;
   @override
   Widget build(BuildContext context) {
-    final colors = switch (GameRepository.normalizeTheme(theme)) {
-      'stadium_lights' => const [Color(0xff052e2b), Color(0xff1F7A3D)],
-      'fb_theme' => const [Color(0xff071a52), Color(0xffffd500)],
-      'gs_theme' => const [Color(0xffa90432), Color(0xffffb511)],
-      'bjk_theme' => const [Colors.black, Color(0xff777777)],
-      _ => null,
-    };
-    final fallback = DecoratedBox(
-      decoration: BoxDecoration(color: Palet.cream, gradient: colors == null ? null : LinearGradient(colors: colors)),
-      child: const ClipRect(child: CustomPaint(size: Size.infinite, painter: StitchPainter(corner: true))),
-    );
+    final code = GameRepository.normalizeTheme(theme);
+    final fallback = CoverArt.has(code) ? CoverArt(code) : const ColoredBox(color: Palet.cream, child: ClipRect(child: CustomPaint(size: Size.infinite, painter: StitchPainter(corner: true))));
     return url.isEmpty ? fallback : CachedNetworkImage(imageUrl: url, width: double.infinity, fit: BoxFit.cover, placeholder: (_, __) => const ColoredBox(color: Palet.cream), errorWidget: (_, __, ___) => fallback);
   }
 }
@@ -527,6 +505,8 @@ class PostCell extends StatelessWidget {
     );
   }
 }
+
+final _plusProvider = FutureProvider.autoDispose.family<bool, String>((ref, id) async => await Supabase.instance.client.rpc('is_plus', params: {'p_user': id}) == true);
 
 /// "Ayşe, Barış ve 3 kişi daha takip ediyor".
 class _Mutual extends StatelessWidget {

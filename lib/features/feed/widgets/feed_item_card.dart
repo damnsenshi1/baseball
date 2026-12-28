@@ -11,6 +11,7 @@ import '../../live_scores/match_card.dart';
 import '../../news/news_share_bus.dart';
 import '../../shared/models/sport_category.dart';
 import '../../social/providers/follow_providers.dart';
+import '../../shop/shop_art.dart';
 import '../models/feed_item.dart';
 import '../providers/feed_providers.dart';
 import 'post_actions.dart';
@@ -40,6 +41,7 @@ class FeedItemCard extends ConsumerWidget {
       if (item.locationLabel.isNotEmpty) item.locationLabel,
       if (item.locationLabel.isEmpty && item.sport != SportCategory.all) item.sport.title,
       item.timeLabel,
+      if (item.edited) 'düzenlendi',
     ].where((x) => x.isNotEmpty).join(', ');
 
     return Container(
@@ -48,7 +50,7 @@ class FeedItemCard extends ConsumerWidget {
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 4, 10),
           child: Row(children: [
-            Avatar(name: item.author, url: item.authorAvatarUrl, size: 44, onTap: a.openAuthor),
+            if (FramedAvatar.has(item.authorFrame)) FramedAvatar(frame: item.authorFrame, size: 38, animate: false, child: Avatar(name: item.author, url: item.authorAvatarUrl, size: 38, onTap: a.openAuthor)) else Avatar(name: item.author, url: item.authorAvatarUrl, size: 44, onTap: a.openAuthor),
             const SizedBox(width: 10),
             Expanded(
               child: GestureDetector(
@@ -78,7 +80,7 @@ class FeedItemCard extends ConsumerWidget {
           ),
         if (news != null) Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 10), child: NewsCard(news: news)),
         if (item.match != null) Padding(padding: EdgeInsets.fromLTRB(16, 0, 16, hasMedia ? 12 : 8), child: MatchCard(match: item.match!)),
-        if (hasMedia) PostMedia(item: item, onLike: () => a.like(only: true), onOpenVideo: () => context.push('/reels?post=${item.id}')),
+        if (hasMedia) PostMedia(item: item, detail: detail, onLike: () => a.like(only: true), onOpenVideo: () => context.push('/reels?post=${item.id}')),
         if (item.audioTitle.isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
@@ -93,7 +95,7 @@ class FeedItemCard extends ConsumerWidget {
           padding: const EdgeInsets.fromLTRB(6, 4, 6, 0),
           child: Row(children: [
             _Act(icon: s.liked ? Icons.favorite_rounded : Icons.favorite_border_rounded, color: s.liked ? c.tertiary : null, count: hasMedia || item.likesHidden ? 0 : s.likes, label: s.liked ? 'Beğeniyi kaldır' : 'Beğen', onTap: a.like),
-            _Act(icon: Icons.mode_comment_outlined, count: s.comments, label: 'Yorumlar', onTap: comment),
+            _Act(icon: item.commentsOpen ? Icons.mode_comment_outlined : Icons.comments_disabled_outlined, count: s.comments, label: item.commentsOpen ? 'Yorumlar' : 'Yorumlar kapalı', onTap: comment),
             _Act(icon: Icons.repeat_rounded, color: s.reposted ? const Color(0xFF1F7A3D) : null, count: s.reposts, label: s.reposted ? 'Yeniden paylaşımı kaldır' : 'Yeniden paylaş', onTap: a.repost),
             _Act(icon: Icons.send_outlined, count: 0, label: 'Gönder', onTap: a.share),
             const Spacer(),
