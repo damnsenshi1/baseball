@@ -94,6 +94,8 @@ FakeBackend ornekSunucu(String yerel) {
     'support_tickets': [{'id': 'd1', 'user_id': ben, 'category': 'Hata bildirimi', 'subject': 'Video yüklenmiyor', 'body': 'Uzun videolarda ilerleme çubuğu duruyor.', 'status': 'waiting_user', 'report_id': null, 'created_at': ago(const Duration(days: 1)), 'last_message_at': ago(const Duration(hours: 1))}],
     'story_highlights': [{'id': 'o1', 'user_id': ben, 'title': 'Maç günleri', 'cover_url': null, 'created_at': ago(const Duration(days: 4))}],
     'user_game_stats': [{'user_id': ben, 'xp': 1240, 'bp': 385, 'streak': 4, 'best_reaction_ms': 241, 'quiz_best': 4, 'games_played': 12, 'profile_theme': 'night_stand', 'avatar_frame': 'classic', 'team_badge': 'fb_badge', 'featured_player_card': ''}],
+    'monetization': [{'id': true, 'sponsors_on': false, 'sponsor_every': 8, 'plus_on': false}],
+    'sponsors': [{'id': 'sp1', 'advertiser': 'Deneme Halı Saha', 'body': 'Akşam maçına yer ayır.', 'image_url': '', 'button': 'Ara', 'target': 'tel:02580000000', 'places': ['akis', 'video'], 'starts_on': DateTime.now().subtract(const Duration(days: 3)).toIso8601String().substring(0, 10), 'ends_on': DateTime.now().add(const Duration(days: 20)).toIso8601String().substring(0, 10), 'active': true, 'note': 'Deneme anlaşması'}],
     'extra_matches': [
       {'id': 'em1', 'competition': 'Süper Kupa', 'round': 'Yarı final', 'home': 'Trabzonspor', 'away': 'Fenerbahçe', 'venue': 'Gürsel Aksel Stadı, İzmir', 'starts_at': DateTime.now().toUtc().add(const Duration(days: 9)).toIso8601String(), 'phase': 'pre', 'phase_at': DateTime.now().toUtc().toIso8601String(), 'home_score': 0, 'away_score': 0},
       {'id': 'em2', 'competition': 'Süper Kupa', 'round': 'Final', 'home': 'Galatasaray / Konyaspor', 'away': 'Trabzonspor / Fenerbahçe', 'venue': 'Antalya Stadı, Antalya', 'starts_at': DateTime.now().toUtc().add(const Duration(days: 13)).toIso8601String(), 'phase': 'pre', 'phase_at': DateTime.now().toUtc().toIso8601String(), 'home_score': 0, 'away_score': 0},
@@ -112,6 +114,10 @@ FakeBackend ornekSunucu(String yerel) {
     'my_game_bests': (_) => [{'game': 'penalti', 'best': 12, 'plays': 5}],
     'game_board': (_) => [{'place': 1, 'user_id': emre, 'name': 'Emre Mutlu', 'avatar': '', 'score': 17, 'is_me': false}, {'place': 2, 'user_id': ben, 'name': 'Furkan Karakaya', 'avatar': '', 'score': 12, 'is_me': true}],
     'mfa_ok': (_) => true,
+    'my_monetization': (_) => {'plus': false, 'plus_until': null, 'plus_on': false, 'every': 8, 'sponsors': <Object>[]},
+    'is_plus': (_) => false,
+    'sponsor_event': (_) => null,
+    'sponsor_report': (_) => [{'sponsor_id': 'sp1', 'views': 1240, 'people': 610, 'clicks': 37, 'hides': 4}],
     'my_dm_requests': (_) => <Object>[],
     'my_sessions': (_) => [
       {'id': 's1', 'created_at': ago(const Duration(days: 3)), 'last_seen': ago(const Duration(minutes: 1)), 'agent': 'Dart/3.9', 'is_current': true},

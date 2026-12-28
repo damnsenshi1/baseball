@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:sport_hub/features/monetization/monetization.dart';
 import 'package:sport_hub/core/media/upload_queue.dart';
 import 'package:sport_hub/features/live_scores/goal_celebration.dart';
 
@@ -8,7 +9,15 @@ import 'destek/ornek_veri.dart';
 import 'destek/uygulama.dart';
 
 /// Ekranların içinde dolaşan denemeler: pencere açılır, işlem yapılır, hata çıkmaz.
+// Yerleşim kuralı ayrıca denenir.
 void main() {
+  test('reklam yalnızca aralıkta ve bir kez çıkar', () {
+    const a = Sponsor(id: 'a', advertiser: 'A', body: 'a'), b = Sponsor(id: 'b', advertiser: 'B', body: 'b');
+    final x = withSponsors([for (var i = 0; i < 30; i++) 'g$i'], const [a, b], 8);
+    expect([for (final (i, e) in x.indexed) if (e is Sponsor) i], [8, 17]);
+    expect(withSponsors(['g'], const [a], 8), ['g']);
+  });
+
   LiveTestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(uygulamayiKur);
 
@@ -97,6 +106,44 @@ void main() {
     expect(sunucu.tables['dm_accepted']!.last['peer_id'], emre);
     expect(find.text('Mesaj yaz'), findsOneWidget);
     sunucu.rpc['my_dm_requests'] = eski;
+  });
+  deneme('gelir yönetimi: anahtar, rapor ve yeni reklam', '/moderation', (t) async {
+    await t.drag(find.byType(TabBar), const Offset(-400, 0));
+    await bekle(t, 8);
+    await dokun(t, find.text('Gelir'), kez: 20);
+    await resim(t, 'pencere-gelir');
+    await dokun(t, find.text('Reklamları göster'), kez: 10);
+    expect(sunucu.tables['monetization']!.single['sponsors_on'], isTrue);
+    sunucu.tables['monetization']!.single['sponsors_on'] = false;
+    await dokun(t, find.text('Reklam ekle'), kez: 20);
+    await t.enterText(find.byType(TextField).at(0), 'Yeni Spor');
+    await t.enterText(find.byType(TextField).at(1), 'Kramponda indirim');
+    await t.enterText(find.byType(TextField).at(3), 'java script');
+    await t.scrollUntilVisible(find.text('Kaydet'), 300, scrollable: find.byType(Scrollable).first);
+    await resim(t, 'pencere-reklam-form');
+    await dokun(t, find.text('Kaydet'));
+    expect(find.text('Geçerli bir bağlantı ya da telefon yaz.'), findsOneWidget);
+    await t.scrollUntilVisible(find.text('Bağlantı ya da telefon'), -300, scrollable: find.byType(Scrollable).first);
+    await t.enterText(find.widgetWithText(TextField, 'Bağlantı ya da telefon'), 'ornek.com');
+    await t.scrollUntilVisible(find.text('Kaydet'), 300, scrollable: find.byType(Scrollable).first);
+    await dokun(t, find.text('Kaydet'), kez: 20);
+    expect(sunucu.tables['sponsors']!.last['target'], 'https://ornek.com');
+  }, yazi: 1);
+  testWidgets('reklam akışta çıkar, gizlenir', (t) async {
+    final eski = sunucu.rpc['my_monetization']!;
+    sunucu.rpc['my_monetization'] = (_) => {'plus': false, 'plus_on': true, 'every': 1, 'sponsors': [{'id': 'sp1', 'advertiser': 'Deneme Halı Saha', 'body': 'Akşam maçına yer ayır.', 'image': '', 'button': 'Ara', 'target': 'tel:02580000000', 'places': ['akis', 'video', 'oyun']}]};
+    await ekranAc(t, '/home');
+    await t.scrollUntilVisible(find.byType(SponsorCard), 300, scrollable: find.byType(Scrollable).first);
+    await bekle(t, 4);
+    expect(find.text('Reklam'), findsOneWidget);
+    await resim(t, 'pencere-reklam-akis');
+    await dokun(t, find.byTooltip('Reklam seçenekleri'));
+    await dokun(t, find.text('Bu reklamı gösterme'));
+    expect(find.byType(SponsorCard), findsNothing);
+    await ekranAc(t, '/game');
+    await resim(t, 'pencere-reklam-oyun');
+    sunucu.rpc['my_monetization'] = eski;
+    expect(t.takeException(), isNull);
   });
   deneme('gizli kelime eklenir', '/settings/privacy', (t) async {
     await dokun(t, find.text('Gizli kelimeler'), kez: 20);

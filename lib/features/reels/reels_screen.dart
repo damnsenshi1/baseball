@@ -17,6 +17,7 @@ import '../feed/models/feed_item.dart';
 import '../feed/providers/feed_providers.dart';
 import '../feed/widgets/post_actions.dart';
 import '../feed/widgets/post_media.dart' show HeartBurst;
+import '../monetization/monetization.dart';
 import '../social/providers/follow_providers.dart';
 
 export 'reel_composer.dart';
@@ -59,16 +60,20 @@ class _ReelsScreenState extends ConsumerState<ReelsScreen> {
           ? EmptyNote(text: 'Videolar yüklenemedi. Bağlantını kontrol et.', action: 'Tekrar dene', onAction: () => ref.invalidate(videoFeedProvider))
           : EmptyNote(title: 'Henüz video yok', text: 'Golünü, antrenmanını ya da en iyi hareketini paylaş.', action: 'Video paylaş', onAction: () => context.push('/reels/create'));
     } else {
+      final pages = withSponsors(items, watchSponsors(ref, 'video'), ref.watch(monetizationProvider).valueOrNull?.every ?? 8);
       body = PageView.builder(
         controller: _pages,
         scrollDirection: Axis.vertical,
         allowImplicitScrolling: true, // Sıradaki video önceden hazırlanır.
-        itemCount: items.length,
+        itemCount: pages.length,
         onPageChanged: (i) {
           setState(() => _i = i);
-          if (i > items.length - 4) ref.read(videoFeedProvider.notifier).loadMore();
+          if (i > pages.length - 4) ref.read(videoFeedProvider.notifier).loadMore();
         },
-        itemBuilder: (_, i) => _ReelPage(key: ValueKey(items[i].id), item: items[i], active: i == _i, near: (i - _i).abs() <= 1),
+        itemBuilder: (_, i) => switch (pages[i]) {
+          final Sponsor s => SponsorReel(s, key: ValueKey('reklam-${s.id}')),
+          final x => _ReelPage(key: ValueKey((x as FeedItem).id), item: x, active: i == _i, near: (i - _i).abs() <= 1),
+        },
       );
     }
     final view = Theme(

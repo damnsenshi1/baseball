@@ -25,6 +25,7 @@ void main() {
     'mesajlar': '/messages',
     'sohbet': '/messages/$emre',
     'gizlilik': '/settings/privacy',
+    'plus': '/plus',
     'guvenlik': '/settings/security',
     'eposta': '/settings/email',
     'ikinci-adim': '/mfa',

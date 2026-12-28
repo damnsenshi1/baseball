@@ -115,6 +115,7 @@ class ProfileView extends ConsumerWidget {
     final canSee = _mine || p['is_private'] != true || follow == Follow.following;
     final stories = _mine ? [for (final x in ref.watch(storiesProvider).valueOrNull ?? const <Story>[]) if (x.userId == userId) x] : ref.watch(userStoriesProvider(userId)).valueOrNull ?? const <Story>[];
     final viewed = ref.watch(viewedStoryIdsProvider).valueOrNull ?? const <String>{};
+    final plus = ref.watch(_plusProvider(userId)).valueOrNull == true;
     final founder = _mine ? ref.watch(foundingFanProvider).valueOrNull : null;
 
     void refresh() {
@@ -231,6 +232,7 @@ class ProfileView extends ConsumerWidget {
                       Text('@$username', style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: c.onSurfaceVariant)),
                       if (p['is_private'] == true) Icon(Icons.lock_outline_rounded, size: 17, color: c.onSurfaceVariant, semanticLabel: 'Gizli hesap'),
                       if (badge != null) _Chip(badge.label.isEmpty ? badge.name : badge.label, color: badge.colors.first, on: Colors.white),
+                      if (plus) _Chip('Plus', color: Palet.navy, on: Palet.cream),
                       if (founder?['founder'] == true) _Chip('Kurucu', color: Palet.cream, on: Palet.navy),
                     ]),
                     const SizedBox(height: 8),
@@ -527,6 +529,8 @@ class PostCell extends StatelessWidget {
     );
   }
 }
+
+final _plusProvider = FutureProvider.autoDispose.family<bool, String>((ref, id) async => await Supabase.instance.client.rpc('is_plus', params: {'p_user': id}) == true);
 
 /// "Ayşe, Barış ve 3 kişi daha takip ediyor".
 class _Mutual extends StatelessWidget {

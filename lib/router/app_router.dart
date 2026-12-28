@@ -20,6 +20,7 @@ import '../screens/global_search_screen.dart';
 import '../screens/messages_screens.dart';
 import '../features/appearance/appearance_screen.dart';
 import '../features/reels/reels_screen.dart';
+import '../features/monetization/monetization.dart' show PlusScreen;
 import '../features/privacy/privacy_settings.dart';
 import '../features/privacy/security_screen.dart';
 import '../features/match_rooms/match_room_screen.dart';
@@ -97,6 +98,7 @@ final routerProvider = Provider<GoRouter>(
         path: '/settings/privacy',
         builder: (_, __) => const PrivacySettingsScreen(),
       ),
+      GoRoute(path: '/plus', builder: (_, __) => const PlusScreen()),
       GoRoute(path: '/settings/security', builder: (_, __) => const SecurityScreen()),
       GoRoute(path: '/settings/email', builder: (_, __) => const EmailChangeScreen()),
       GoRoute(path: '/mfa', builder: (_, __) => const MfaScreen()),

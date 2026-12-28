@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/design/bb.dart';
 import '../gamification/gamification_providers.dart';
 import '../gamification/models.dart';
+import '../monetization/monetization.dart' show SponsorStrip;
 import '../profile/data/game_repository.dart';
 import 'arena/arena_game.dart' show Arena;
 import 'arena/arena_screen.dart';
@@ -62,6 +63,7 @@ class GameCenterScreen extends ConsumerWidget {
             ),
           ),
           SettingRow('Haftanın sıralaması', icon: Icons.leaderboard_outlined, note: 'Pazartesi sıfırlanır.', onTap: () => open(const GameBoardScreen())),
+          const SponsorStrip(),
           const SectionTitle('Bil bakalım'),
           SettingRow('Günün maçları', note: 'Son oynanan maçlardan sorular. Her gün yenilenir.', icon: Icons.today_rounded, onTap: () => open(const QuizScreen(title: 'Günün maçları', kind: 'gundem'))),
           SettingRow('Spor bilgisi', note: s.quizBest == 0 ? 'Yeni sorularda 3 doğruyla puan kazanırsın.' : 'En iyi sonucun ${s.quizBest} doğru', icon: Icons.quiz_outlined, onTap: () => open(const QuizScreen(title: 'Spor bilgisi', kind: 'bilgi'))),
