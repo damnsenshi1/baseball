@@ -11,14 +11,17 @@ import '../../../core/media/post_media_view.dart';
 import '../../../core/qa/qa_diagnostics.dart';
 import '../../../providers/app_settings_provider.dart';
 import '../models/feed_item.dart';
+import 'video_parts.dart';
 
-/// Akıştaki videoların ortak ses tercihi: birinde açılınca hepsinde açık kalır.
-final feedSoundProvider = StateProvider<bool>((ref) => false);
+export 'video_parts.dart' show feedSoundProvider;
 
 /// Gönderinin medyası: kaydırılabilir fotoğraflar ya da kendiliğinden oynayan video.
 class PostMedia extends StatefulWidget {
-  const PostMedia({super.key, required this.item, this.onLike, this.onOpenVideo});
+  const PostMedia({super.key, required this.item, this.onLike, this.onOpenVideo, this.detail = false});
   final FeedItem item;
+
+  /// Gönderi sayfası: video kırpılmaz, dokununca durur, süresi ve tam ekranı görünür.
+  final bool detail;
   final VoidCallback? onLike, onOpenVideo;
 
   @override
@@ -27,6 +30,7 @@ class PostMedia extends StatefulWidget {
 
 class _PostMediaState extends State<PostMedia> {
   int _page = 0, _hearts = 0;
+  double? _cover;
 
   void _like() {
     widget.onLike?.call();
@@ -40,9 +44,15 @@ class _PostMediaState extends State<PostMedia> {
     if (urls.isEmpty) return const SizedBox.shrink();
     final c = Theme.of(context).colorScheme;
     final video = item.isVideo || looksLikeVideoUrl(urls.first);
-    final ratio = (item.mediaRatio ?? (video ? .8 : 1.0)).clamp(.8, 1.91).toDouble();
+    var ratio = ((video ? _cover : null) ?? item.mediaRatio ?? (video ? .8 : 1.0)).clamp(.8, 1.91).toDouble();
+    if (widget.detail && video) {
+      // Dikey video ekranın üçte ikisini geçmez; altta yazı ve yorumlar kalır.
+      final size = MediaQuery.sizeOf(context);
+      ratio = ((_cover ?? item.mediaRatio ?? .56).clamp(.5, 1.91)).toDouble();
+      if (size.width / ratio > size.height * .62) ratio = size.width / (size.height * .62);
+    }
     final body = video
-        ? FeedVideo(url: urls.first, cover: item.coverUrl, onOpen: widget.onOpenVideo, onDoubleTap: _like)
+        ? FeedVideo(url: urls.first, cover: item.coverUrl, onOpen: widget.onOpenVideo, onDoubleTap: _like, detail: widget.detail, onRatio: (r) => (r - (_cover ?? 0)).abs() < .02 ? null : setState(() => _cover = r))
         : PageView.builder(
             itemCount: urls.length,
             onPageChanged: (i) => setState(() => _page = i),
@@ -143,8 +153,10 @@ class _HeartBurstState extends State<HeartBurst> with SingleTickerProviderStateM
 
 /// Ekrana gelince sessiz oynar, çıkınca durur, uzaklaşınca bellekten atılır.
 class FeedVideo extends ConsumerStatefulWidget {
-  const FeedVideo({super.key, required this.url, this.cover = '', this.onOpen, this.onDoubleTap});
+  const FeedVideo({super.key, required this.url, this.cover = '', this.onOpen, this.onDoubleTap, this.detail = false, this.onRatio});
   final String url, cover;
+  final bool detail;
+  final ValueChanged<double>? onRatio;
   final VoidCallback? onOpen, onDoubleTap;
   @override
   ConsumerState<FeedVideo> createState() => _FeedVideoState();
@@ -152,7 +164,8 @@ class FeedVideo extends ConsumerStatefulWidget {
 
 class _FeedVideoState extends ConsumerState<FeedVideo> with WidgetsBindingObserver {
   VideoPlayerController? _c;
-  bool _loading = false, _failed = false, _wanted = false, _allowed = false;
+  bool _loading = false, _failed = false, _wanted = false, _allowed = false, _stopped = false;
+  int _taps = 0;
 
   @override
   void initState() {
@@ -164,7 +177,7 @@ class _FeedVideoState extends ConsumerState<FeedVideo> with WidgetsBindingObserv
   void didChangeAppLifecycleState(AppLifecycleState s) {
     if (s != AppLifecycleState.resumed) {
       _c?.pause();
-    } else if (_wanted) {
+    } else if (_wanted && !_stopped) {
       _c?.play();
     }
   }
@@ -174,7 +187,11 @@ class _FeedVideoState extends ConsumerState<FeedVideo> with WidgetsBindingObserv
     final saver = ref.read(appSettingsProvider).dataSaver && !_allowed;
     _wanted = v.visibleFraction > .55 && !saver;
     if (_wanted) {
-      _c == null ? _load() : _c!.play();
+      if (_c == null) {
+        _load();
+      } else if (!_stopped) {
+        _c!.play();
+      }
     } else {
       _c?.pause();
     }
@@ -191,7 +208,8 @@ class _FeedVideoState extends ConsumerState<FeedVideo> with WidgetsBindingObserv
       await c.setVolume(ref.read(feedSoundProvider) ? 1 : 0);
       if (!mounted) return unawaited(c.dispose());
       setState(() => _c = c);
-      if (_wanted) await c.play();
+      if (widget.cover.isEmpty) widget.onRatio?.call(c.value.aspectRatio);
+      if (_wanted && !_stopped) await c.play();
     } catch (e, st) {
       unawaited(c.dispose());
       QaDiagnostics.record(e, stack: st, kind: 'post_video_init', context: widget.url);
@@ -208,54 +226,87 @@ class _FeedVideoState extends ConsumerState<FeedVideo> with WidgetsBindingObserv
     super.dispose();
   }
 
+  void _tap(bool saver) {
+    if (_failed) {
+      setState(() => _failed = false);
+      _allowed = _wanted = true;
+      _load();
+    } else if (_c == null && saver && !_allowed) {
+      setState(() => _allowed = _wanted = true);
+      _load();
+    } else if (widget.detail && _c != null) {
+      setState(() {
+        _stopped = !_stopped;
+        _taps++;
+      });
+      _stopped ? _c!.pause() : _c!.play();
+    } else {
+      _open();
+    }
+  }
+
+  void _open() {
+    _c?.pause();
+    widget.onOpen?.call();
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.listen(feedSoundProvider, (_, on) => _c?.setVolume(on ? 1 : 0));
     final sound = ref.watch(feedSoundProvider);
     final saver = ref.watch(appSettingsProvider.select((s) => s.dataSaver));
-    final c = _c;
+    final c = _c, waiting = saver && !_allowed, fit = widget.detail ? BoxFit.contain : BoxFit.cover;
+    final mute = VideoButton(icon: sound ? Icons.volume_up_rounded : Icons.volume_off_rounded, label: sound ? 'Sesi kapat' : 'Sesi aç', onTap: ref.read(feedSoundProvider.notifier).toggle);
     return VisibilityDetector(
       key: ValueKey('video-${widget.url}'),
       onVisibilityChanged: _seen,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () {
-          if (_failed) {
-            setState(() => _failed = false);
-            _allowed = _wanted = true;
-            _load();
-          } else if (c == null && saver && !_allowed) {
-            _allowed = _wanted = true;
-            _load();
-            setState(() {});
-          } else {
-            widget.onOpen?.call();
-          }
-        },
-        onDoubleTap: widget.onDoubleTap,
-        child: Stack(fit: StackFit.expand, children: [
-          const ColoredBox(color: Palet.nightDeep),
-          if (widget.cover.isNotEmpty) CachedNetworkImage(imageUrl: widget.cover, fit: BoxFit.cover, errorWidget: (_, __, ___) => const SizedBox.shrink()),
-          if (c != null)
-            FittedBox(fit: BoxFit.cover, clipBehavior: Clip.hardEdge, child: SizedBox(width: c.value.size.width, height: c.value.size.height, child: VideoPlayer(c))),
-          if (_failed)
-            const Center(child: Text('Video açılamadı. Tekrar denemek için dokun.', textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontSize: 15)))
-          else if (c == null && saver && !_allowed)
-            const Center(child: Icon(Icons.play_circle_fill_rounded, color: Colors.white, size: 64))
-          else if (c == null)
-            const Center(child: SizedBox(width: 28, height: 28, child: CircularProgressIndicator(color: Colors.white70, strokeWidth: 2.5))),
-          if (c != null)
-            Positioned(
-              right: 6,
-              bottom: 6,
-              child: IconButton(
-                tooltip: sound ? 'Sesi kapat' : 'Sesi aç',
-                onPressed: () => ref.read(feedSoundProvider.notifier).state = !sound,
-                icon: CircleAvatar(radius: 16, backgroundColor: Colors.black.withValues(alpha: .6), child: Icon(sound ? Icons.volume_up_rounded : Icons.volume_off_rounded, color: Colors.white, size: 18)),
-              ),
+      child: Stack(fit: StackFit.expand, children: [
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => _tap(saver),
+          onDoubleTap: widget.onDoubleTap,
+          child: Stack(fit: StackFit.expand, children: [
+            const ColoredBox(color: Palet.nightDeep),
+            VideoCover(url: widget.cover, fit: fit, onRatio: widget.onRatio),
+            if (c != null) FittedBox(fit: fit, clipBehavior: Clip.hardEdge, child: SizedBox(width: c.value.size.width, height: c.value.size.height, child: VideoPlayer(c))),
+            if (_failed)
+              const ColoredBox(color: Colors.black54, child: Center(child: Text('Video açılamadı.\nTekrar denemek için dokun.', textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontSize: 16))))
+            else if ((c == null && waiting) || _stopped)
+              const Center(child: Icon(Icons.play_circle_fill_rounded, color: Colors.white, size: 68, shadows: [Shadow(color: Colors.black45, blurRadius: 14)])),
+            if (_taps > 0 && !_stopped) VideoFlash(Icons.play_arrow_rounded, key: ValueKey(_taps)),
+          ]),
+        ),
+        if (!_failed && !(c == null && waiting))
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: DecoratedBox(
+              decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Colors.black54])),
+              child: widget.detail
+                  ? Column(mainAxisSize: MainAxisSize.min, children: [
+                      Row(children: [
+                        const SizedBox(width: 14),
+                        Expanded(child: c == null ? const SizedBox.shrink() : ValueListenableBuilder(valueListenable: c, builder: (_, v, __) => Text('${clock(v.position)} / ${clock(v.duration)}', style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600, fontFeatures: [FontFeature.tabularFigures()])))),
+                        mute, VideoButton(icon: Icons.fullscreen_rounded, label: 'Tam ekran', onTap: _open), const SizedBox(width: 4)]),
+                      Padding(padding: const EdgeInsets.only(bottom: 4), child: VideoSeekBar(c, inset: 14)),
+                    ])
+                  : Row(children: [
+                      const SizedBox(width: 14),
+                      if (c != null)
+                        Expanded(
+                          child: ValueListenableBuilder(
+                            valueListenable: c,
+                            builder: (_, v, __) => Text(clock(v.duration - v.position), style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600, fontFeatures: [FontFeature.tabularFigures()])),
+                          ),
+                        )
+                      else
+                        const Expanded(child: LinearProgressIndicator(minHeight: 3, color: Colors.white, backgroundColor: Colors.white24, semanticsLabel: 'Video yükleniyor')),
+                      mute,
+                    ]),
             ),
-        ]),
-      ),
+          ),
+      ]),
     );
   }
 }

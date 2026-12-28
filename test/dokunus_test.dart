@@ -3,9 +3,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sport_hub/features/monetization/monetization.dart';
 import 'package:sport_hub/core/media/upload_queue.dart';
+import 'package:sport_hub/features/feed/providers/feed_providers.dart';
+import 'package:sport_hub/features/feed/widgets/post_media.dart';
+import 'package:sport_hub/features/feed/widgets/video_parts.dart';
 import 'package:sport_hub/features/live_scores/goal_celebration.dart';
 
 import 'destek/ornek_veri.dart';
+import 'destek/sahte_video.dart';
 import 'destek/uygulama.dart';
 
 /// Ekranların içinde dolaşan denemeler: pencere açılır, işlem yapılır, hata çıkmaz.
@@ -35,6 +39,72 @@ void main() {
         expect(t.takeException(), isNull);
       });
 
+  deneme('kısa video: ses, sürükleme, durdurma, hız', '/reels', (t) async {
+    await bekle(t, 20);
+    await resim(t, 'pencere-video');
+    expect(SahteVideo.ses, 1);
+    await dokun(t, find.byTooltip('Sesi kapat'));
+    expect(SahteVideo.ses, 0);
+    await dokun(t, find.byTooltip('Sesi aç'));
+    expect(SahteVideo.ses, 1);
+    final serit = t.getRect(find.byType(VideoSeekBar).first);
+    final g = await t.startGesture(Offset(serit.left + 40, serit.bottom - 11));
+    await g.moveBy(const Offset(40, 0));
+    await g.moveBy(const Offset(110, 0));
+    await bekle(t, 4);
+    await resim(t, 'pencere-video-sar');
+    await g.up();
+    await bekle(t, 6);
+    expect(SahteVideo.konum.inSeconds, greaterThan(20));
+    expect(SahteVideo.oynuyor, isTrue);
+    await t.tapAt(const Offset(150, 300));
+    await bekle(t, 12);
+    expect(SahteVideo.oynuyor, isFalse);
+    await resim(t, 'pencere-video-durdu');
+    await t.tapAt(const Offset(150, 300));
+    await bekle(t, 12);
+    final h = await t.startGesture(const Offset(150, 300));
+    await bekle(t, 14);
+    expect(SahteVideo.hiz, 2);
+    await resim(t, 'pencere-video-hizli');
+    await h.up();
+    await bekle(t, 6);
+    expect(SahteVideo.hiz, 1);
+    await dokun(t, find.text('Takip'), kez: 20);
+    await resim(t, 'pencere-video-takip');
+  });
+  deneme('gönderide video: kırpılmaz, durur, sesi açılır', '/post/${post(3)}', (t) async {
+    await bekle(t, 24);
+    await resim(t, 'pencere-gonderi-video');
+    expect(SahteVideo.ses, 0);
+    await dokun(t, find.byTooltip('Sesi aç'));
+    expect(SahteVideo.ses, 1);
+    await t.tap(find.byType(FeedVideo));
+    await bekle(t, 12);
+    expect(SahteVideo.oynuyor, isFalse);
+    expect(find.byTooltip('Tam ekran'), findsOneWidget);
+    await dokun(t, find.byTooltip('Sesi kapat'));
+  });
+  deneme('kendi gönderinde yorumlar kapanır, yazı ve fotoğraf düzenlenir', '/post/${post(4)}', (t) async {
+    final satir = sunucu.tables['posts']!.firstWhere((x) => x['id'] == post(4));
+    await dokun(t, find.byTooltip('Gönderi seçenekleri'), kez: 14);
+    await resim(t, 'pencere-gonderi-menu');
+    await dokun(t, find.text('Yorumları kapat'), kez: 24);
+    expect(satir['allow_comments'], isFalse);
+    satir.addAll({'media_urls': [sunucu.tables['posts']!.first['media_urls'][0], sunucu.tables['posts']!.first['media_urls'][1]], 'media_url': sunucu.tables['posts']!.first['media_url'], 'media_type': 'image', 'media_ratio': 1.15});
+    ProviderScope.containerOf(t.element(find.byType(Scaffold).first)).invalidate(postByIdProvider(post(4)));
+    await bekle(t, 20);
+    await dokun(t, find.byTooltip('Gönderi seçenekleri'), kez: 14);
+    await dokun(t, find.text('Yazıyı ve fotoğrafları düzenle'), kez: 20);
+    await resim(t, 'pencere-duzenle');
+    await dokun(t, find.byTooltip('Fotoğrafı kaldır').last);
+    await dokun(t, find.text('Beğeni sayısını gizle'));
+    await dokun(t, find.text('Kaydet'), kez: 30);
+    expect((satir['media_urls'] as List).length, 1);
+    expect(satir['likes_hidden'], isTrue);
+    await resim(t, 'pencere-duzenlendi');
+    satir.addAll({'media_urls': <String>[], 'media_url': null, 'media_type': 'none', 'media_ratio': null, 'allow_comments': true, 'likes_hidden': false});
+  });
   deneme('topluluk mesajı gönderilir', '/communities/k1', (t) async {
     await t.enterText(find.byType(TextField).last, 'Ben gelirim');
     await t.pump();

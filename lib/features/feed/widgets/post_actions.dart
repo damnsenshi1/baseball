@@ -9,11 +9,11 @@ import '../../../core/social/collection_picker.dart';
 import '../../../core/social/share_sheet.dart';
 import '../../moderation/report_dialog.dart';
 import '../../news/news_share_bus.dart';
-import '../../shared/models/sport_category.dart';
 import '../../social/data/social_repository.dart';
 import '../../social/providers/follow_providers.dart';
 import '../../v23/v23_social_repository.dart';
 import '../data/posts_repository.dart';
+import '../edit_post_screen.dart';
 import '../models/feed_item.dart';
 import '../providers/feed_providers.dart';
 
@@ -90,7 +90,7 @@ class PostActions {
   }
 
   void _dropFromFeeds() {
-    for (final p in [feedItemsProvider, sportFeedProvider, followingFeedProvider, videoFeedProvider]) {
+    for (final p in feedProviders) {
       if (ref.exists(p)) ref.read(p.notifier).remove(item.id);
     }
     ref.invalidate(myPostsProvider);
@@ -118,7 +118,9 @@ class PostActions {
               row('share', Icons.send_outlined, 'Paylaş'),
               if (mine) ...[
                 row('pin', item.isPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined, item.isPinned ? 'Sabitlemeyi kaldır' : 'Profile sabitle'),
-                row('edit', Icons.edit_outlined, 'Düzenle'),
+                row('edit', Icons.edit_outlined, item.isVideo ? 'Yazıyı ve kapağı düzenle' : 'Yazıyı ve fotoğrafları düzenle'),
+                if (!item.commentsLocked) row('comments', item.allowComments ? Icons.comments_disabled_outlined : Icons.mode_comment_outlined, item.allowComments ? 'Yorumları kapat' : 'Yorumları aç'),
+                row('likes', item.hideLikes ? Icons.favorite_border_rounded : Icons.heart_broken_outlined, item.hideLikes ? 'Beğeni sayısını göster' : 'Beğeni sayısını gizle'),
                 row('hide', Icons.visibility_off_outlined, 'Gizle'),
                 row('delete', Icons.delete_outline_rounded, 'Sil', danger: true),
               ] else ...[
@@ -150,6 +152,10 @@ class PostActions {
           if (context.mounted) showMessage(context, item.isPinned ? 'Sabitleme kaldırıldı.' : 'Profilinin en üstüne sabitlendi.');
         case 'edit':
           await _edit();
+        case 'comments':
+          await _option(comments: !item.allowComments);
+        case 'likes':
+          await _option(hideLikes: !item.hideLikes);
         case 'hide':
           await posts.hidePost(item.id);
           _dropFromFeeds();
@@ -188,7 +194,7 @@ class PostActions {
   }
 
   void _dropAuthor() {
-    for (final p in [feedItemsProvider, sportFeedProvider, followingFeedProvider, videoFeedProvider]) {
+    for (final p in feedProviders) {
       if (ref.exists(p)) ref.read(p.notifier).removeAuthor(item.userId);
     }
   }
@@ -208,91 +214,30 @@ class PostActions {
       false;
 
   Future<void> _edit() async {
-    final r = await showModalBottomSheet<({String text, String location, String visibility, SportCategory sport, bool comments})>(
-      context: context,
-      isScrollControlled: true,
-      builder: (_) => _EditSheet(item: item),
-    );
-    if (r == null) return;
-    final news = NewsShareDraft.decode(item.body);
-    await ref.read(postsRepositoryProvider).updatePost(
-          item.id,
-          news == null ? r.text : news.encode(comment: r.text),
-          sport: r.sport,
-          visibility: r.visibility,
-          locationLabel: r.location,
-          allowComments: r.comments,
-        );
-    ref.invalidate(feedItemsProvider);
-    ref.invalidate(sportFeedProvider);
-    ref.invalidate(followingFeedProvider);
+    if (await Navigator.of(context, rootNavigator: true).push<bool>(MaterialPageRoute(builder: (_) => EditPostScreen(item: item))) != true) return;
+    final fresh = await ref.read(postsRepositoryProvider).getPostById(item.id);
+    if (!context.mounted) return;
+    if (fresh != null) _replace(fresh);
+    showMessage(context, 'Gönderi güncellendi.');
+  }
+
+  void _replace(FeedItem x) {
+    for (final p in feedProviders) {
+      if (ref.exists(p)) ref.read(p.notifier).replace(x);
+    }
     ref.invalidate(myPostsProvider);
     ref.invalidate(postByIdProvider(item.id));
-    if (context.mounted) showMessage(context, 'Gönderi güncellendi.');
+  }
+
+  Future<void> _option({bool? comments, bool? hideLikes}) async {
+    await ref.read(postsRepositoryProvider).setPostOption(item.id, allowComments: comments, hideLikes: hideLikes);
+    if (!context.mounted) return;
+    _replace(item.copyWith(allowComments: comments, hideLikes: hideLikes));
+    showMessage(context, comments != null ? (comments ? 'Yorumlar açıldı.' : 'Yorumlar kapatıldı.') : hideLikes! ? 'Beğeni sayısını artık yalnızca sen görüyorsun.' : 'Beğeni sayısı herkese görünüyor.');
   }
 
   void openLikers() => showModalBottomSheet<void>(context: context, isScrollControlled: true, builder: (_) => LikersSheet(postId: item.id));
   void openAuthor() => context.push('/user/${item.userId}');
-}
-
-class _EditSheet extends StatefulWidget {
-  const _EditSheet({required this.item});
-  final FeedItem item;
-  @override
-  State<_EditSheet> createState() => _EditSheetState();
-}
-
-class _EditSheetState extends State<_EditSheet> {
-  late final _text = TextEditingController(text: cleanPostText(widget.item.body));
-  late final _place = TextEditingController(text: widget.item.locationLabel);
-  late var _visibility = widget.item.visibility;
-  late var _sport = widget.item.sport;
-  late var _comments = widget.item.allowComments;
-
-  @override
-  void dispose() {
-    _text.dispose();
-    _place.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => SafeArea(
-        child: SingleChildScrollView(
-          padding: EdgeInsets.fromLTRB(16, 0, 16, 16 + MediaQuery.viewInsetsOf(context).bottom),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text('Gönderiyi düzenle', style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 14),
-            TextField(controller: _text, minLines: 3, maxLines: 7, maxLength: 2000, decoration: const InputDecoration(labelText: 'Yazı', alignLabelWithHint: true)),
-            const SizedBox(height: 8),
-            TextField(controller: _place, maxLength: 120, decoration: const InputDecoration(labelText: 'Konum', counterText: '')),
-            const SizedBox(height: 14),
-            DropdownButtonFormField<SportCategory>(
-              initialValue: _sport,
-              isExpanded: true,
-              decoration: const InputDecoration(labelText: 'Spor'),
-              items: [for (final x in SportCategory.values) DropdownMenuItem(value: x, child: Text(x == SportCategory.all ? 'Seçilmedi' : x.title))],
-              onChanged: (v) => _sport = v ?? SportCategory.all,
-            ),
-            const SizedBox(height: 14),
-            DropdownButtonFormField<String>(
-              initialValue: visibilityLabels.containsKey(_visibility) ? _visibility : 'public',
-              decoration: const InputDecoration(labelText: 'Kimler görsün'),
-              items: [for (final e in visibilityLabels.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
-              onChanged: (v) => _visibility = v ?? 'public',
-            ),
-            SwitchListTile(contentPadding: EdgeInsets.zero, value: _comments, onChanged: (v) => setState(() => _comments = v), title: const Text('Yorumlara izin ver')),
-            const SizedBox(height: 8),
-            FilledButton(
-              onPressed: () {
-                if (_text.text.trim().isEmpty && widget.item.imageUrl.isEmpty) return;
-                Navigator.pop(context, (text: _text.text.trim(), location: _place.text.trim(), visibility: _visibility, sport: _sport, comments: _comments));
-              },
-              child: const Text('Kaydet'),
-            ),
-          ]),
-        ),
-      );
 }
 
 /// Beğenenler listesi.

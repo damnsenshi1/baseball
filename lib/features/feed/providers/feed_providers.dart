@@ -51,6 +51,12 @@ class FeedNotifier extends AsyncNotifier<List<FeedItem>> {
     }
   }
 
+  /// Gönderi yerinde değişir, akış baştan yüklenmez.
+  void replace(FeedItem item) {
+    final items = state.valueOrNull;
+    if (items != null) state = AsyncData([for (final i in items) i.id == item.id ? item : i]);
+  }
+
   void remove(String id) {
     final items = state.valueOrNull;
     if (items != null) state = AsyncData([for (final i in items) if (i.id != id) i]);
@@ -67,6 +73,10 @@ final followingFeedProvider = AsyncNotifierProvider<FeedNotifier, List<FeedItem>
 /// Ana sayfada seçilen spor dalının gönderileri.
 final sportFeedProvider = AsyncNotifierProvider<FeedNotifier, List<FeedItem>>(() => FeedNotifier(bySport: true));
 final videoFeedProvider = AsyncNotifierProvider<FeedNotifier, List<FeedItem>>(() => FeedNotifier(videosOnly: true));
+
+/// Takip edilenlerin videoları.
+final followingVideosProvider = AsyncNotifierProvider<FeedNotifier, List<FeedItem>>(() => FeedNotifier(followingOnly: true, videosOnly: true));
+final feedProviders = [feedItemsProvider, sportFeedProvider, followingFeedProvider, videoFeedProvider, followingVideosProvider];
 
 final postByIdProvider = FutureProvider.family<FeedItem?, String>((ref, id) async {
   ref.watch(authScopeProvider);

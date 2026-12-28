@@ -13,9 +13,12 @@ import 'package:sport_hub/core/design/app_theme.dart';
 import 'package:sport_hub/router/app_router.dart';
 import 'package:sport_hub/services/free_sports_api.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:video_player_platform_interface/video_player_platform_interface.dart';
+import 'package:visibility_detector/visibility_detector.dart';
 
 import 'ornek_veri.dart';
 import 'sahte_sunucu.dart';
+import 'sahte_video.dart';
 
 class _Storage extends LocalStorage {
   const _Storage(this.session);
@@ -63,6 +66,8 @@ Future<int> _yerelSunucu() async {
 
 Future<void> uygulamayiKur({bool girisli = true}) async {
   HttpOverrides.global = null;
+  VideoPlayerPlatform.instance = SahteVideo();
+  VisibilityDetectorController.instance.updateInterval = Duration.zero;
   final port = await _yerelSunucu();
   final gecici = Directory.systemTemp.createTempSync('ekran').path;
   SharedPreferences.setMockInitialValues({'u::$ben::oyun_sesi': false});

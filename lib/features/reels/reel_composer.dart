@@ -45,7 +45,7 @@ class _ReelComposerState extends ConsumerState<ReelComposerScreen> {
   MusicTrack? _music;
   DateTime? _when;
   double? _progress;
-  bool _comments = true, _busy = false, _done = false;
+  bool _comments = true, _hideLikes = false, _busy = false, _done = false;
 
   @override
   void initState() {
@@ -56,6 +56,7 @@ class _ReelComposerState extends ConsumerState<ReelComposerScreen> {
     _sport = SportCategoryX.fromDb(s('sport'));
     if (visibilityLabels.containsKey(s('visibility'))) _visibility = s('visibility');
     _comments = p['allow_comments'] != false;
+    _hideLikes = p['hide_likes'] == true;
     _place = s('location');
     _draftUrl = s('media_url');
     if (s('music_url').isNotEmpty) _music = MusicTrack(id: s('music_url'), title: s('music_title'), artist: s('music_artist'), audioUrl: s('music_url'));
@@ -144,7 +145,7 @@ class _ReelComposerState extends ConsumerState<ReelComposerScreen> {
     if (!_hasVideo || _busy) return;
     FocusScope.of(context).unfocus();
     final later = _when != null && _when!.isAfter(DateTime.now()) ? _when : null;
-    final file = _file, draftUrl = _draftUrl, ratio = _video?.value.aspectRatio, text = _text.text.trim(), sport = _sport, visibility = _visibility, comments = _comments, place = _place, music = _music;
+    final file = _file, draftUrl = _draftUrl, ratio = _video?.value.aspectRatio, text = _text.text.trim(), sport = _sport, visibility = _visibility, comments = _comments, hideLikes = _hideLikes, place = _place, music = _music;
     final partners = [for (final p in _partners) '${p['id']}'], draft = '${widget.initialDraft?['id'] ?? ''}';
     ref.read(uploadQueueProvider.notifier).add(UploadTask(later == null ? 'Videon paylaşıldı' : 'Videon ${fullDate(later.toUtc())} için zamanlandı', (ref, task) async {
       final m = file == null ? (url: draftUrl, cover: '', ratio: ratio) : await _upload(file, ratio, task.step, task: task);
@@ -160,6 +161,7 @@ class _ReelComposerState extends ConsumerState<ReelComposerScreen> {
             topic: '',
             visibility: visibility,
             allowComments: comments,
+            hideLikes: hideLikes,
             locationLabel: place,
             audioUrl: music?.audioUrl ?? '',
             audioTitle: music?.title ?? '',
@@ -190,7 +192,7 @@ class _ReelComposerState extends ConsumerState<ReelComposerScreen> {
             id: '${widget.initialDraft?['id'] ?? ''}',
             kind: 'reel',
             payload: {
-              'caption': _text.text.trim(), 'sport': _sport.dbValue, 'visibility': _visibility, 'allow_comments': _comments, 'location': _place,
+              'caption': _text.text.trim(), 'sport': _sport.dbValue, 'visibility': _visibility, 'allow_comments': _comments, 'hide_likes': _hideLikes, 'location': _place,
               'music_title': _music?.title ?? '', 'music_artist': _music?.artist ?? '', 'music_url': _music?.audioUrl ?? '', 'media_url': m.url, 'media_state': m.url.isEmpty ? 'none' : 'ready',
               'collaborators': [for (final e in _partners) {'id': e['id'], 'username': e['username']}],
             },
@@ -383,6 +385,7 @@ class _ReelComposerState extends ConsumerState<ReelComposerScreen> {
                     }, clear: _partners.isEmpty ? null : () => setState(_partners.clear)),
                     row(Icons.schedule_rounded, 'Zamanla', _when == null ? '' : fullDate(_when!.toUtc()), _time, clear: _when == null ? null : () => setState(() => _when = null)),
                     SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Yorumlara izin ver'), value: _comments, onChanged: _busy ? null : (x) => setState(() => _comments = x)),
+                    SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Beğeni sayısını gizle'), value: _hideLikes, onChanged: _busy ? null : (x) => setState(() => _hideLikes = x)),
                   ]),
           ),
         ]),

@@ -34,7 +34,7 @@ Future<String> uploadXFileToStorage({
   await client.storage.from(bucket).upload(
     path,
     nativeFile,
-    fileOptions: FileOptions(upsert: false, contentType: _contentType(ext)),
+    fileOptions: FileOptions(upsert: false, contentType: _contentType(ext), cacheControl: '31536000'),
   );
   return client.storage.from(bucket).getPublicUrl(path);
 }
