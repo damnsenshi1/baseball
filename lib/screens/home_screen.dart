@@ -217,7 +217,7 @@ class _FeedPageState extends ConsumerState<FeedPage> {
               loading: () => [SliverList.list(children: const [PostSkeleton(), PostSkeleton()])],
               error: (_, __) => [SliverFillRemaining(hasScrollBody: false, child: EmptyNote(text: 'Akış yüklenemedi. Bağlantını kontrol et.', action: 'Tekrar dene', onAction: () => ref.invalidate(provider)))],
               data: (posts) {
-                final items = withSponsors(posts, watchSponsors(ref, 'akis'), ref.watch(monetizationProvider).valueOrNull?.every ?? 8);
+                final ads = watchSponsors(ref, 'akis'), items = withSponsors(posts, ads, ref.watch(monetizationProvider).valueOrNull?.every ?? 8);
                 return items.isEmpty
                   ? [
                       SliverFillRemaining(
@@ -228,6 +228,7 @@ class _FeedPageState extends ConsumerState<FeedPage> {
                                 ? EmptyNote(text: '${sport.title} için henüz gönderi yok.', action: 'İlkini paylaş', onAction: () => context.push('/create'))
                                 : EmptyNote(title: 'İlk paylaşımı sen yap', text: 'Antrenmanını, maçını ya da bir fotoğrafını paylaş.', action: 'Gönderi paylaş', onAction: () => context.push('/create')),
                       ),
+                      if (ads.isNotEmpty) SliverToBoxAdapter(child: SponsorCard(ads.first, key: ValueKey('reklam-${ads.first.id}'))),
                     ]
                   : [
                       SliverList.builder(itemCount: items.length, itemBuilder: (_, i) => switch (items[i]) {

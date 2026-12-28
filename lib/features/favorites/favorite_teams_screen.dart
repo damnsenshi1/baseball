@@ -170,7 +170,7 @@ class _FavoriteTeamsState extends ConsumerState<FavoriteTeamsScreen> {
         SliverPadding(
           padding: const EdgeInsets.fromLTRB(12, 4, 12, 32),
           sliver: SliverGrid.builder(
-            gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 128, mainAxisExtent: 112 + MediaQuery.textScalerOf(context).scale(40), mainAxisSpacing: 8, crossAxisSpacing: 8),
+            gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 128, mainAxisExtent: 138 + MediaQuery.textScalerOf(context).scale(40), mainAxisSpacing: 8, crossAxisSpacing: 8),
             itemCount: list.length,
             itemBuilder: (_, i) => _tile(list[i], mine.contains(list[i].key), favorites),
           ),
@@ -179,34 +179,56 @@ class _FavoriteTeamsState extends ConsumerState<FavoriteTeamsScreen> {
     );
   }
 
+  /// Karta dokununca takımın sayfası açılır; tutmak için altındaki düğme vardır.
   Widget _tile(Team x, bool on, List<String> favorites) {
-    final c = Theme.of(context).colorScheme, t = Theme.of(context).textTheme;
-    return Semantics(
-      button: true,
-      selected: on,
-      label: '${x.name}${on ? ', tutuyorsun' : ''}',
-      onLongPressHint: 'Takımın sayfasını aç',
-      excludeSemantics: true,
-      child: Material(
-        color: on ? c.primaryContainer : c.surface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: on ? c.primary : c.outlineVariant, width: on ? 2 : 1)),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: _pending.contains(x.key) ? null : () => _toggle(x, favorites),
-          onLongPress: () => context.push(teamLocation(x.name, logo: x.logo)),
-          child: Stack(fit: StackFit.expand, children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(8, 18, 8, 8),
-              child: Column(children: [
-                Opacity(opacity: _pending.contains(x.key) ? .4 : 1, child: TeamLogo(name: x.name, url: x.logo, size: 58)),
-                const SizedBox(height: 10),
-                Expanded(child: !x.name.contains(' ') ? Align(alignment: Alignment.topCenter, child: FittedBox(child: Text(x.name, style: t.labelMedium?.copyWith(height: 1.15)))) : Text(x.name, maxLines: 2, textAlign: TextAlign.center, overflow: TextOverflow.ellipsis, style: t.labelMedium?.copyWith(height: 1.15))),
-              ]),
+    final c = Theme.of(context).colorScheme, t = Theme.of(context).textTheme, busy = _pending.contains(x.key);
+    return Material(
+      color: c.surface,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: on ? c.primary : c.outlineVariant, width: on ? 2 : 1)),
+      clipBehavior: Clip.antiAlias,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Expanded(
+          child: Semantics(
+            button: true,
+            label: '${x.name} sayfası',
+            excludeSemantics: true,
+            child: InkWell(
+              onTap: () => context.push(teamLocation(x.name, logo: x.logo)),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(8, 14, 8, 6),
+                child: Column(children: [
+                  TeamLogo(name: x.name, url: x.logo, size: 54),
+                  const SizedBox(height: 8),
+                  Expanded(child: !x.name.contains(' ') ? Align(alignment: Alignment.topCenter, child: FittedBox(child: Text(x.name, style: t.labelMedium?.copyWith(height: 1.15)))) : Text(x.name, maxLines: 2, textAlign: TextAlign.center, overflow: TextOverflow.ellipsis, style: t.labelMedium?.copyWith(height: 1.15))),
+                ]),
+              ),
             ),
-            if (on) Positioned(right: 7, top: 7, child: Icon(Icons.check_circle_rounded, size: 22, color: c.primary)),
-          ]),
+          ),
         ),
-      ),
+        Semantics(
+          button: true,
+          selected: on,
+          label: on ? '${x.name} takımını bırak' : '${x.name} takımını tut',
+          excludeSemantics: true,
+          child: Material(
+            color: on ? c.primary : c.surfaceContainerLow,
+            child: InkWell(
+              onTap: busy ? null : () => _toggle(x, favorites),
+              child: SizedBox(
+                height: 44,
+                child: Opacity(
+                  opacity: busy ? .45 : 1,
+                  child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                    Icon(on ? Icons.check_rounded : Icons.add_rounded, size: 20, color: on ? c.onPrimary : c.primary),
+                    const SizedBox(width: 4),
+                    Text(on ? 'Takımın' : 'Tut', style: t.labelLarge?.copyWith(color: on ? c.onPrimary : c.primary)),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ]),
     );
   }
 }

@@ -68,7 +68,7 @@ class _GoalCelebrationState extends State<GoalCelebration> with SingleTickerProv
       final player = _player = AudioPlayer();
       // Bildirim sesi sayılır; telefon sessizdeyse çalmaz, müziği susturmaz.
       await player.setAudioContext(AudioContext(android: const AudioContextAndroid(usageType: AndroidUsageType.notification, contentType: AndroidContentType.sonification, audioFocus: AndroidAudioFocus.gainTransientMayDuck)));
-      await player.play(AssetSource('audio/gol.wav'));
+      await player.play(AssetSource('audio/gooool.wav'));
     } catch (_) {
       // Ses çalamasa da kutlama görünür.
     }

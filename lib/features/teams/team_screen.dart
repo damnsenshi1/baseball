@@ -45,7 +45,7 @@ class _TeamState extends ConsumerState<TeamScreen> {
     final all = ref.watch(allTeamsProvider);
     final team = findTeam(all.valueOrNull ?? const [], widget.name) ?? Team(name: widget.name, logo: widget.logo);
     final following = isFavoriteTeam(ref.watch(userProfileProvider.select((p) => p.favoriteTeams)), team.name);
-    final fans = ref.watch(teamFansProvider(team.name)).valueOrNull, posts = ref.watch(teamPostsProvider(team.name));
+    final fansNow = ref.watch(teamFansProvider(team.name)), fans = fansNow.valueOrNull, posts = ref.watch(teamPostsProvider(team.name));
     final key = (sport: team.sport, league: team.league, id: team.id);
     final groups = [for (final x in ref.watch(communitiesProvider).valueOrNull ?? const <Map<String, dynamic>>[]) if (teamKey('${x['name']} ${x['team'] ?? ''}').contains(team.key)) x];
     return Scaffold(
@@ -61,9 +61,15 @@ class _TeamState extends ConsumerState<TeamScreen> {
           if (team.id.isNotEmpty)
             SliverToBoxAdapter(child: _Matches(team: team))
           else if (all.isLoading)
-            const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.all(28), child: Center(child: CircularProgressIndicator()))),
-          if (fans != null && fans.faces.isNotEmpty) ...[
-            const SliverToBoxAdapter(child: SectionTitle('Taraftarlar')),
+            const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.all(28), child: Center(child: CircularProgressIndicator())))
+          else
+            SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.fromLTRB(16, 20, 16, 0), child: Text('${team.name} için maç programı kaynağımızda yok.', style: t.bodyLarge))),
+          const SliverToBoxAdapter(child: SectionTitle('Taraftarlar')),
+          if (fansNow.hasError)
+            SliverToBoxAdapter(child: EmptyNote(text: 'Taraftarlar yüklenemedi.', action: 'Tekrar dene', onAction: () => ref.invalidate(teamFansProvider(team.name))))
+          else if (fans != null && fans.faces.isEmpty)
+            SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 4), child: Text('Burada henüz ${team.name} taraftarı yok. İlk sen ol.', style: t.bodyLarge)))
+          else if (fans != null) ...[
             SliverToBoxAdapter(
               child: SizedBox(
                 height: 104,

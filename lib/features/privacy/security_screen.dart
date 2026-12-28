@@ -17,10 +17,14 @@ import '../profile/data/profile_repository.dart';
 
 GoTrueClient get _auth => Supabase.instance.client.auth;
 
-final _factorsProvider = FutureProvider.autoDispose<List<Factor>>((ref) async {
+/// `mfa.listFactors()` her çağrıda oturumu yeniler; ekran onu dinlediği için sonsuz
+/// döngüye girip sunucuyu kilitliyordu. Kişi bilgisi oturuma dokunmadan okunur.
+Future<List<Factor>> _allFactors() async => [for (final f in (await _auth.getUser()).user?.factors ?? const <Factor>[]) if (f.factorType == FactorType.totp) f];
+Future<List<Factor>> _activeFactors() async => [for (final f in await _allFactors()) if (f.status == FactorStatus.verified) f];
+
+final _factorsProvider = FutureProvider.autoDispose<List<Factor>>((ref) {
   ref.watch(authScopeProvider);
-  final r = await _auth.mfa.listFactors();
-  return r.totp;
+  return _activeFactors();
 });
 final _sessionsProvider = FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) async {
   ref.watch(authScopeProvider);
@@ -80,8 +84,10 @@ class SecurityScreen extends ConsumerWidget {
             value: on,
             onChanged: factors.hasValue ? (_) => mfa() : null,
           ),
+          if (factors.hasError) EmptyNote(text: 'Güvenlik ayarların yüklenemedi.', action: 'Tekrar dene', onAction: () => ref.invalidate(_factorsProvider)),
           const Divider(indent: 16, endIndent: 16),
           SettingRow('Şifreyi değiştir', note: 'E-postana bir kod göndeririz.', onTap: () => context.push('/forgot-password', extra: _auth.currentUser?.email ?? '')),
+          SettingRow('E-postayı değiştir', note: _auth.currentUser?.email ?? '', onTap: () => context.push('/settings/email')),
           const SectionTitle('Açık oturumlar'),
           if (sessions.isLoading && list.isEmpty) const Padding(padding: EdgeInsets.all(28), child: Center(child: CircularProgressIndicator())),
           if (sessions.hasError) EmptyNote(text: 'Oturumlar yüklenemedi.', action: 'Tekrar dene', onAction: () => ref.invalidate(_sessionsProvider)),
@@ -150,7 +156,7 @@ class _EnrollScreenState extends State<_EnrollScreen> {
     setState(() => _failed = false);
     try {
       // Yarım kalmış eski denemeler temizlenir.
-      for (final f in (await _auth.mfa.listFactors()).all) {
+      for (final f in await _allFactors()) {
         if (f.status == FactorStatus.unverified) await _auth.mfa.unenroll(f.id);
       }
       final r = await _auth.mfa.enroll(factorType: FactorType.totp, issuer: 'BASEBALL', friendlyName: 'Telefon');
@@ -267,7 +273,7 @@ class _MfaScreenState extends ConsumerState<MfaScreen> {
       _error = null;
     });
     try {
-      final f = (await _auth.mfa.listFactors()).totp.firstOrNull;
+      final f = (await _activeFactors()).firstOrNull;
       if (f == null) throw const AuthException('factor');
       await _auth.mfa.challengeAndVerify(factorId: f.id, code: _code.text);
       await AccountSwitcher.rememberCurrent();

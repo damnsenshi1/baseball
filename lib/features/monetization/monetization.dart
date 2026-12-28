@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:visibility_detector/visibility_detector.dart';
@@ -57,6 +58,8 @@ List<Object> withSponsors<T extends Object>(List<T> items, List<Sponsor> sponsor
     out.add(x);
     if ((i + 1) % every == 0 && n < sponsors.length) out.add(sponsors[n++]);
   }
+  // Akış kısaysa reklam en sona konur; yoksa hiç görünmezdi.
+  if (n == 0 && items.isNotEmpty) out.add(sponsors.first);
   return out;
 }
 
@@ -280,6 +283,14 @@ class PlusScreen extends ConsumerWidget {
           (Icons.verified_outlined, 'Plus rozeti', 'Profilinde adının altında görünür.'),
         ])
           ListTile(contentPadding: EdgeInsets.zero, leading: Icon(icon, size: 30), title: Text(title), subtitle: Text(text)),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.auto_awesome_outlined, size: 30),
+          title: const Text('Özel çerçeve'),
+          subtitle: Text(m.plus ? 'Kuyruklu Yıldız çerçevesi Mağaza’da sana açıldı.' : 'Kuyruklu Yıldız çerçevesini yalnızca Plus üyeleri takabilir.'),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: () => context.push('/store'),
+        ),
         const SizedBox(height: 10),
         Text('Maç skorları, gol bildirimleri, mesajlar, oyunlar ve gizlilik ayarları herkese ücretsiz kalır.', style: t.bodyMedium),
         if (!m.plus) ...[

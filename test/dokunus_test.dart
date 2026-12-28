@@ -1,3 +1,6 @@
+import 'package:supabase_flutter/supabase_flutter.dart' show AuthChangeEvent, Supabase;
+import 'package:sport_hub/features/privacy/security_screen.dart';
+import 'package:sport_hub/features/auth/data/account_switcher.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -25,7 +28,8 @@ void main() {
     const a = Sponsor(id: 'a', advertiser: 'A', body: 'a'), b = Sponsor(id: 'b', advertiser: 'B', body: 'b');
     final x = withSponsors([for (var i = 0; i < 30; i++) 'g$i'], const [a, b], 8);
     expect([for (final (i, e) in x.indexed) if (e is Sponsor) i], [8, 17]);
-    expect(withSponsors(['g'], const [a], 8), ['g']);
+    expect(withSponsors(['g'], const [a], 8), ['g', a], reason: 'Kısa akışta reklam en sonda çıkar');
+    expect(withSponsors(<String>[], const [a], 8), isEmpty);
   });
 
   LiveTestWidgetsFlutterBinding.ensureInitialized();
@@ -286,13 +290,13 @@ void main() {
     await bekle(t, 10);
     await resim(t, 'pencere-takim-sec');
     expect(find.text('Beşiktaş'), findsOneWidget);
-    await t.tap(find.text('Beşiktaş'));
+    await t.tap(find.bySemanticsLabel('Beşiktaş takımını tut'));
     await bekle(t, 14);
     expect(sunucu.tables['user_favorite_teams']!.last['team'], 'Beşiktaş');
     await t.enterText(find.byType(TextField), 'chel');
     await bekle(t, 24);
     expect(find.text('Chelsea'), findsOneWidget);
-    await t.longPress(find.text('Chelsea'));
+    await t.tap(find.text('Chelsea'));
     await bekle(t, 24);
     expect(find.text('Takımım yap'), findsOneWidget);
     sunucu.tables['user_favorite_teams']!.removeWhere((x) => x['team'] == 'Beşiktaş');
@@ -457,6 +461,53 @@ void main() {
     await dokun(t, find.text('Kaydet'), kez: 20);
     expect(sunucu.tables['sponsors']!.last['target'], 'https://ornek.com');
   }, yazi: 1);
+  deneme('deneme reklamı tek dokunuşla açılır, Plus kendine verilir', '/moderation', (t) async {
+    final verilen = <Map<String, dynamic>>[];
+    sunucu.rpc['gift_plus'] = (b) {
+      verilen.add(b);
+      return '2027-01-04';
+    };
+    sunucu.rpc['staff_plus_list'] = (_) => [{'id': emre, 'name': 'Emre Mutlu', 'until': DateTime.now().add(const Duration(days: 7)).toIso8601String(), 'source': 'hediye'}];
+    await sekme(t, 'Gelir');
+    expect(find.text('Emre Mutlu'), findsOneWidget);
+    await t.scrollUntilVisible(find.text('Deneme reklamı göster'), 200, scrollable: find.byType(Scrollable).last);
+    await bekle(t, 6);
+    await resim(t, 'pencere-gelir-yeni');
+    await t.tap(find.text('Deneme reklamı göster'));
+    await bekle(t, 16);
+    expect(sunucu.tables['sponsors']!.last['trial'], isTrue);
+    expect(sunucu.tables['monetization']!.single['sponsors_on'], isTrue);
+    sunucu.tables['monetization']!.single['sponsors_on'] = false;
+    sunucu.tables['sponsors']!.removeLast();
+    await t.scrollUntilVisible(find.text('Birine Plus hediye et'), -200, scrollable: find.byType(Scrollable).last);
+    await bekle(t, 6);
+    await t.tap(find.text('Birine Plus hediye et'));
+    await bekle(t, 20);
+    await t.tap(find.text('Kendime'));
+    await bekle(t, 20);
+    await t.tap(find.text('30 gün'));
+    await bekle(t, 20);
+    expect(verilen.single, {'p_user': ben, 'p_days': 30});
+  }, yazi: 1);
+  deneme('güvenlik ekranı oturumu döngüyle yenilemez', '/settings/security', (t) async {
+    var yenileme = 0;
+    final eski = sunucu.rpc['my_sessions'];
+    addTearDown(() => sunucu.rpc['my_sessions'] = eski ?? (_) => []);
+    sunucu.rpc['my_sessions'] = (_) {
+      yenileme++;
+      return [{'id': 'o1', 'is_current': true}];
+    };
+    final kendi = Supabase.instance.client.auth;
+    final olay = <AuthChangeEvent>[];
+    final abone = kendi.onAuthStateChange.skip(1).listen((e) => olay.add(e.event));
+    ProviderScope.containerOf(t.element(find.byType(SecurityScreen))).invalidate(authScopeProvider);
+    await bekle(t, 60);
+    await abone.cancel();
+    expect(olay, isEmpty, reason: 'Ekran oturum yenilememeli');
+    expect(yenileme, lessThanOrEqualTo(3));
+    expect(find.text('E-postayı değiştir'), findsOneWidget);
+    await resim(t, 'pencere-guvenlik');
+  });
   testWidgets('reklam akışta çıkar, gizlenir', (t) async {
     final eski = sunucu.rpc['my_monetization']!;
     sunucu.rpc['my_monetization'] = (_) => {'plus': false, 'plus_on': true, 'every': 1, 'sponsors': [{'id': 'sp1', 'advertiser': 'Deneme Halı Saha', 'body': 'Akşam maçına yer ayır.', 'image': '', 'button': 'Ara', 'target': 'tel:02580000000', 'places': ['akis', 'video', 'oyun']}]};

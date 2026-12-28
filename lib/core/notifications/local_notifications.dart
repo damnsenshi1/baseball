@@ -38,8 +38,10 @@ class LocalNotifications {
     await _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()?.createNotificationChannel(
       const AndroidNotificationChannel('baseball_general', 'Bildirimler', description: 'Mesaj, etkileşim ve maç bildirimleri', importance: Importance.high),
     );
+    // Android bir kanalın sesini sonradan değiştirtmez; yeni ses yeni kanalla gelir, eskisi silinir.
+    await _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()?.deleteNotificationChannel(channelId: 'baseball_goal');
     await _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()?.createNotificationChannel(
-      AndroidNotificationChannel('baseball_goal', 'Takımımın golleri', description: 'Favori takımın gol atınca tribün sesiyle gelir', importance: Importance.max, sound: const RawResourceAndroidNotificationSound('gol'), vibrationPattern: Int64List.fromList([0, 250, 120, 250, 120, 600])),
+      AndroidNotificationChannel('baseball_goal_2', 'Takımımın golleri', description: 'Favori takımın gol atınca spikerin gol sesiyle gelir', importance: Importance.max, sound: const RawResourceAndroidNotificationSound('gooool'), vibrationPattern: Int64List.fromList([0, 250, 120, 250, 120, 600])),
     );
     _ready = true;
   }
