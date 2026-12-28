@@ -235,8 +235,11 @@ class SectionTitle extends StatelessWidget {
 
 /// Ayar satırı: ad solda, değer ve ok sağda, altında ince çizgi.
 class SettingRow extends StatelessWidget {
-  const SettingRow(this.title, {super.key, this.value = '', this.note = '', this.icon, this.onTap, this.danger = false, this.trailing});
+  const SettingRow(this.title, {super.key, this.value = '', this.note = '', this.icon, this.onTap, this.danger = false, this.trailing, this.leading});
   final String title, value, note;
+
+  /// Simge yerine küçük resim.
+  final Widget? leading;
   final IconData? icon;
   final VoidCallback? onTap;
   final bool danger;
@@ -249,7 +252,7 @@ class SettingRow extends StatelessWidget {
     return Column(mainAxisSize: MainAxisSize.min, children: [
       ListTile(
         minTileHeight: 58,
-        leading: icon == null ? null : Icon(icon, color: color),
+        leading: leading ?? (icon == null ? null : Icon(icon, color: color)),
         title: Text(title, style: color == null ? null : TextStyle(color: color)),
         subtitle: note.isEmpty ? null : Text(note),
         trailing: trailing ??

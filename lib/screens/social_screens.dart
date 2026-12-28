@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:go_router/go_router.dart';
 
+import '../features/stories/story_widgets.dart';
 import '../core/design/bb.dart';
 import '../features/social/data/social_repository.dart';
 import '../features/social/providers/follow_providers.dart';
@@ -18,7 +19,7 @@ class PersonTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ListTile(
         onTap: () => context.push('/user/${user.id}'),
-        leading: Avatar(name: user.displayName, url: user.avatarUrl, size: 48),
+        leading: StoryAvatar(userId: user.id, name: user.displayName, url: user.avatarUrl, size: 48),
         title: Text(user.displayName, maxLines: 1, overflow: TextOverflow.ellipsis),
         subtitle: Text(user.bio.isEmpty ? '@${user.username}' : user.bio, maxLines: 1, overflow: TextOverflow.ellipsis),
         trailing: trailing ?? FollowButton(userId: user.id, name: user.displayName, initial: user.following ? Follow.following : Follow.none),
@@ -111,18 +112,12 @@ class _ConnectionsState extends ConsumerState<ConnectionsScreen> {
 
   Widget _removable(SocialUser u) => Row(mainAxisSize: MainAxisSize.min, children: [
         FollowButton(userId: u.id, name: u.displayName, initial: u.following ? Follow.following : Follow.none),
-        IconButton(tooltip: 'Takipçiyi çıkar', onPressed: () => _remove(u), icon: const Icon(Icons.close_rounded)),
+        TextButton(onPressed: () => _remove(u), child: const Text('Çıkar')),
       ]);
 
   Future<void> _remove(SocialUser u) async {
     if (!await askConfirm(context, title: '${u.displayName} takipçilerinden çıkarılsın mı?', text: 'Kendisine haber verilmez.', yes: 'Çıkar', danger: true)) return;
-    try {
-      await ref.read(socialRepositoryProvider).removeFollower(u.id);
-      ref.invalidate(profileStatsProvider);
-      if (mounted) setState(() {_data[true] = _load(true);});
-    } catch (_) {
-      if (mounted) showMessage(context, 'Çıkarılamadı. Bağlantını kontrol et.');
-    }
+    if (mounted && await removeFollower(context, ref, u.id) && mounted) setState(() {_data[true] = _load(true);});
   }
 
   @override

@@ -17,6 +17,7 @@ import '../../core/media/video_prepare.dart';
 import '../../core/media/xfile_upload.dart';
 import '../../core/music/music_picker.dart';
 import '../../core/music/music_service.dart';
+import '../../core/music/song_player.dart';
 import '../../core/social/people_picker.dart';
 import '../../core/system_bars.dart';
 import '../../providers/user_provider.dart';
@@ -47,7 +48,10 @@ class StoryComposerScreen extends ConsumerStatefulWidget {
   ConsumerState<StoryComposerScreen> createState() => _StoryComposerState();
 }
 
-class _StoryComposerState extends ConsumerState<StoryComposerScreen> {
+class _StoryComposerState extends ConsumerState<StoryComposerScreen> with WidgetsBindingObserver {
+  final _song = SongPlayer();
+  String _heard = '';
+  bool _picking = false, _mute = false;
   final _pages = <_Page>[];
   int _i = 0;
   bool _finished = false;
@@ -57,6 +61,60 @@ class _StoryComposerState extends ConsumerState<StoryComposerScreen> {
   double _penWidth = .015;
 
   _Page get _page => _pages[_i];
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _song.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState s) {
+    if (s == AppLifecycleState.paused) _song.pause();
+    if (s == AppLifecycleState.resumed && _heard.isNotEmpty) _song.resume();
+  }
+
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    _tune();
+  }
+
+  /// Açık sayfanın şarkısı düzenlerken çalar.
+  Future<void> _tune() async {
+    final m = _finished || _picking || _mute || _pages.isEmpty ? null : _page.music;
+    final key = m == null ? '' : '${m.audioUrl}@${m.start}';
+    if (key == _heard) return;
+    _heard = key;
+    if (m == null) return _song.stop();
+    if (!await _song.play(m.audioUrl, start: m.start, overVideo: _page.video) && mounted && _heard == key) showMessage(context, 'Şarkı şu an çalınamadı. İnternetini kontrol et.');
+  }
+
+  /// Çıkartmaya dokununca yeniden seçilir; yeri, boyu ve açısı korunur.
+  Future<void> _redo(StoryOverlay o) async {
+    if (o.kind == 'text') return _text(o);
+    if (o.kind == 'music') return _musicPick();
+    final page = _page, before = page.overlays.toList();
+    await _add(switch (o.kind) { 'mention' => 'person', 'location' => 'place', 'hashtag' => 'tag', _ => o.kind });
+    if (!mounted) return;
+    final fresh = page.overlays.where((x) => !before.contains(x)).firstOrNull;
+    if (fresh == null) return;
+    setState(() {
+      fresh
+        ..x = o.x
+        ..y = o.y
+        ..scale = o.scale
+        ..rotation = o.rotation;
+      page.overlays.remove(o);
+    });
+  }
 
   Future<void> _addAssets(List<AssetEntity> list) async {
     final add = <_Page>[];
@@ -110,8 +168,11 @@ class _StoryComposerState extends ConsumerState<StoryComposerScreen> {
   }
 
   void _put(StoryOverlay o) => setState(() {
-        if (const {'location', 'music', 'match'}.contains(o.kind)) _page.overlays.removeWhere((x) => x.kind == o.kind);
-        _page.overlays.add(o..y = (.35 + (_page.overlays.length % 4) * .12));
+        final list = _page.overlays;
+        if (const {'location', 'music', 'match'}.contains(o.kind)) list.removeWhere((x) => x.kind == o.kind);
+        // Yeni öğe, duranların üstüne binmesin: ilk boş yere konur.
+        o.y = const [.35, .5, .65, .78, .22].firstWhere((y) => list.every((x) => (x.y - y).abs() > .1), orElse: () => .5);
+        list.add(o);
       });
 
   Future<void> _person() async {
@@ -126,10 +187,28 @@ class _StoryComposerState extends ConsumerState<StoryComposerScreen> {
   }
 
   Future<void> _musicPick() async {
-    final m = await showMusicPicker(context);
-    if (m == null || !mounted) return;
-    _page.music = m;
+    final page = _page, old = page.overlays.where((o) => o.kind == 'music').firstOrNull;
+    setState(() => _picking = true);
+    final m = await showMusicPicker(context, current: page.music);
+    if (!mounted) return;
+    if (m == null) return setState(() => _picking = false);
+    if (m.id == MusicTrack.none.id) {
+      return setState(() {
+        _picking = false;
+        page.music = null;
+        page.overlays.remove(old);
+      });
+    }
+    page.music = m;
+    _picking = false;
     _put(StoryOverlay(kind: 'music', text: m.label.length > 60 ? '${m.label.substring(0, 58)}…' : m.label));
+    if (old != null) {
+      setState(() => page.overlays.last
+        ..x = old.x
+        ..y = old.y
+        ..scale = old.scale
+        ..rotation = old.rotation);
+    }
   }
 
   Future<void> _stickers() async {
@@ -158,6 +237,10 @@ class _StoryComposerState extends ConsumerState<StoryComposerScreen> {
       ),
     );
     if (!mounted || v == null) return;
+    await _add(v);
+  }
+
+  Future<void> _add(String v) async {
     switch (v) {
       case 'person':
         await _person();
@@ -333,7 +416,7 @@ class _StoryComposerState extends ConsumerState<StoryComposerScreen> {
                           _dragging = null;
                           _overTrash = false;
                         }),
-                        onTap: o.kind == 'text' ? () => _text(o) : null,
+                        onTap: () => _redo(o),
                       ),
                     ),
                   if (_drawing) _pad(p, size),
@@ -348,7 +431,8 @@ class _StoryComposerState extends ConsumerState<StoryComposerScreen> {
                         child: Column(children: [
                           _tool(Icons.title_rounded, 'Yazı ekle', _text, label: 'Aa'),
                           _tool(Icons.emoji_emotions_outlined, 'Çıkartma ekle', _stickers),
-                          _tool(Icons.music_note_rounded, 'Şarkı ekle', _musicPick, on: p.music != null),
+                          _tool(Icons.music_note_rounded, p.music == null ? 'Şarkı ekle' : 'Şarkıyı değiştir', _musicPick, on: p.music != null),
+                          if (p.music != null || p.video) _tool(_mute ? Icons.volume_off_rounded : Icons.volume_up_rounded, _mute ? 'Sesi aç' : 'Sesi kapat', () => setState(() => _mute = !_mute)),
                           _tool(Icons.draw_outlined, 'Çiz', () => setState(() => (_drawing = true, _filters = false))),
                           if (p.file == null)
                             IconButton(
@@ -523,8 +607,8 @@ class _StoryComposerState extends ConsumerState<StoryComposerScreen> {
         size: size,
         onChanged: () => setState(() {}),
         child: Transform.translate(
-          offset: Offset(p.x * size.width, p.y * size.height),
-          child: Transform.scale(scale: p.scale, child: storyFiltered(p.filter, p.video ? _LocalVideo(file: p.file!) : Image.memory(p.bytes!, fit: BoxFit.cover, gaplessPlayback: true))),
+          offset: storyShift(p.x, p.y, p.scale, size),
+          child: Transform.scale(scale: p.scale, child: storyFiltered(p.filter, p.video ? _LocalVideo(file: p.file!, muted: _mute || p.music != null) : Image.memory(p.bytes!, fit: BoxFit.cover, gaplessPlayback: true))),
         ),
       ),
     );
@@ -554,9 +638,20 @@ class _PinchAreaState extends State<_PinchArea> {
         onScaleUpdate: (d) {
           final p = widget.page;
           p.scale = (_base * d.scale).clamp(.5, 4.0);
-          p.x = (p.x + d.focalPointDelta.dx / widget.size.width).clamp(-1, 1);
-          p.y = (p.y + d.focalPointDelta.dy / widget.size.height).clamp(-1, 1);
+          final most = (p.scale - 1).abs() / 2;
+          p.x = (p.x + d.focalPointDelta.dx / widget.size.width).clamp(-most, most);
+          p.y = (p.y + d.focalPointDelta.dy / widget.size.height).clamp(-most, most);
           widget.onChanged();
+        },
+        onScaleEnd: (_) {
+          final p = widget.page;
+          if ((p.scale - 1).abs() < .06) {
+            p
+              ..scale = 1
+              ..x = 0
+              ..y = 0;
+            widget.onChanged();
+          }
         },
         child: widget.child,
       );
@@ -602,8 +697,9 @@ class _DraggableState extends State<_Draggable> {
 }
 
 class _LocalVideo extends StatefulWidget {
-  const _LocalVideo({required this.file});
+  const _LocalVideo({required this.file, this.muted = false});
   final XFile file;
+  final bool muted;
   @override
   State<_LocalVideo> createState() => _LocalVideoState();
 }
@@ -617,12 +713,19 @@ class _LocalVideoState extends State<_LocalVideo> {
     _go();
   }
 
+  @override
+  void didUpdateWidget(_LocalVideo old) {
+    super.didUpdateWidget(old);
+    if (old.muted != widget.muted) _c?.setVolume(widget.muted ? 0 : 1);
+  }
+
   Future<void> _go() async {
     final c = localVideoController(widget.file.path);
     try {
       await c.initialize();
       await c.setLooping(true);
       if (!mounted) return c.dispose();
+      await c.setVolume(widget.muted ? 0 : 1);
       setState(() => _c = c);
       await c.play();
     } catch (_) {

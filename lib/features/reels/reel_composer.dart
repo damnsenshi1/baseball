@@ -377,8 +377,8 @@ class _ReelComposerState extends ConsumerState<ReelComposerScreen> {
                     }, clear: _place.isEmpty ? null : () => setState(() => _place = '')),
                     row(Icons.music_note_outlined, 'Şarkı', _music?.label ?? '', () async {
                       _video?.pause();
-                      final m = await showMusicPicker(context);
-                      if (m != null && mounted) setState(() => _music = m);
+                      final m = await showMusicPicker(context, current: _music);
+                      if (m != null && mounted) setState(() => _music = m.id == MusicTrack.none.id ? null : m);
                     }, clear: _music == null ? null : () => setState(() => _music = null)),
                     row(Icons.group_add_outlined, 'Birlikte paylaş', [for (final p in _partners) '@${p['username']}'].join(', '), () async {
                       final p = await showPeoplePicker(context, ref, title: 'Kiminle paylaşıyorsun?');

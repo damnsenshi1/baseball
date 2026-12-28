@@ -180,7 +180,7 @@ class _PersonStoriesState extends ConsumerState<_PersonStories> with SingleTicke
     if (mounted) setState(() {});
     unawaited(ref.read(storiesRepositoryProvider).markViewed(s.id, ownerId: s.userId));
     if (s.audioUrl.isNotEmpty && !_muted) {
-      unawaited(_audio.play(s.audioUrl, start: s.song!.start).then((ok) {
+      unawaited(_audio.play(s.audioUrl, start: s.song!.start, overVideo: s.isVideo).then((ok) {
         if (!mounted || gen != _gen) return;
         // Şarkı açılamazsa video kendi sesiyle sürer.
         if (!ok) {
@@ -417,7 +417,7 @@ class _PersonStoriesState extends ConsumerState<_PersonStories> with SingleTicke
           ColoredBox(
             color: Colors.black,
             child: Transform.translate(
-              offset: Offset(s.mediaX * box.maxWidth, s.mediaY * box.maxHeight),
+              offset: storyShift(s.mediaX, s.mediaY, s.mediaScale, box.biggest),
               child: Transform.scale(
                 scale: s.mediaScale,
                 child: storyFiltered((s.editorOverlays.where((o) => o['kind'] == 'filter').firstOrNull?['color'] as num? ?? 0).toInt(), s.isVideo

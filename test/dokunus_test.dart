@@ -10,6 +10,8 @@ import 'package:sport_hub/features/feed/providers/feed_providers.dart';
 import 'package:sport_hub/features/feed/widgets/post_media.dart';
 import 'package:sport_hub/features/feed/widgets/video_parts.dart';
 import 'package:sport_hub/features/live_scores/goal_celebration.dart';
+import 'package:sport_hub/features/shop/shop_art.dart';
+import 'package:sport_hub/features/stories/story_viewer.dart';
 
 import 'destek/ornek_veri.dart';
 import 'destek/sahte_ses.dart';
@@ -190,6 +192,86 @@ void main() {
     expect(find.text('Lisans: CC BY 4.0'), findsOneWidget);
     expect(SahteSes.caliyor, isFalse);
     await resim(t, 'pencere-sarki-bilgi');
+  });
+  deneme('hikâye düzenlerken şarkı çalar, dokununca değişir ve kalkar', '/story/create', (t) async {
+    await dokun(t, find.byTooltip('Yazı hikâyesi'));
+    await t.enterText(find.byType(TextField).first, 'Maç günü');
+    await t.pump();
+    await dokun(t, find.text('Tamam'));
+    await dokun(t, find.byTooltip('Şarkı ekle'), kez: 24);
+    await t.tap(find.text('Rock'));
+    await bekle(t, 24);
+    await t.tap(find.text('Neon Tribün'));
+    await bekle(t, 20);
+    await t.tap(find.text('Bu şarkıyı ekle'));
+    await bekle(t, 24);
+    expect(SahteSes.adres, 'https://sarki.test/1');
+    expect(SahteSes.caliyor, isTrue, reason: 'Eklenen şarkı düzenlerken çalmalı');
+    await resim(t, 'pencere-hikaye-sarkili');
+    await t.tap(find.byTooltip('Sesi kapat'));
+    await bekle(t, 8);
+    expect(SahteSes.caliyor, isFalse);
+    await t.tap(find.byTooltip('Sesi aç'));
+    await bekle(t, 12);
+    expect(SahteSes.caliyor, isTrue);
+    await t.tap(find.textContaining('Neon Tribün'));
+    await bekle(t, 24);
+    expect(find.text('Şarkıyı değiştir'), findsOneWidget);
+    await resim(t, 'pencere-hikaye-sarki-ayar');
+    await t.drag(find.byType(Slider), const Offset(60, 0));
+    await bekle(t, 6);
+    await t.tap(find.text('Kaydet'));
+    await bekle(t, 24);
+    expect(SahteSes.konum.inSeconds, greaterThan(5));
+    expect(SahteSes.caliyor, isTrue);
+    await t.tap(find.textContaining('Neon Tribün'));
+    await bekle(t, 24);
+    await t.tap(find.text('Kaldır'));
+    await bekle(t, 24);
+    expect(find.textContaining('Neon Tribün'), findsNothing);
+    expect(SahteSes.caliyor, isFalse);
+  });
+  for (final (ad, yol) in [('akış', '/post/${post(1)}'), ('profil', '/user/$emre'), ('sohbet', '/messages/$emre')]) {
+    deneme('hikâye halkası: $ad', yol, (t) async {
+      await bekle(t, 16);
+      final halka = find.byWidgetPredicate((w) => w is Semantics && w.properties.label == 'Emre Mutlu hikâyesi');
+      await resim(t, 'pencere-halka-$ad');
+      expect(halka, findsWidgets);
+      await t.tap(halka.first);
+      await bekle(t, 24);
+      expect(find.byType(StoryViewerScreen), findsOneWidget);
+    });
+  }
+  deneme('hikâye halkası çerçeveyle birlikte görünür', '/user/$emre', (t) async {
+    final kisi = sunucu.tables['profiles']!.firstWhere((x) => x['id'] == emre);
+    addTearDown(() => kisi['avatar_frame'] = 'default');
+    kisi['avatar_frame'] = 'fb_frame';
+    await t.drag(find.byType(Scrollable).first, const Offset(0, 400));
+    await bekle(t, 30);
+    await resim(t, 'pencere-halka-cerceve');
+    expect(find.byWidgetPredicate((w) => w is Semantics && w.properties.label == 'Emre Mutlu hikâyesi'), findsOneWidget);
+    expect(find.byType(FramedAvatar), findsOneWidget);
+  });
+  deneme('öne çıkan albüm kapağıyla görünür ve açılır', '/user/$ben', (t) async {
+    await bekle(t, 24);
+    await resim(t, 'pencere-one-cikan');
+    await t.tap(find.text('Maç günleri'));
+    await bekle(t, 24);
+    expect(find.byType(StoryViewerScreen), findsOneWidget);
+  });
+  deneme('beni takip eden takipçilerimden çıkarılır', '/user/$emre', (t) async {
+    final ilk = List.of(sunucu.tables['follows']!);
+    addTearDown(() => sunucu.tables['follows'] = ilk);
+    bool beni() => sunucu.tables['follows']!.any((x) => x['follower_id'] == emre && x['following_id'] == ben);
+    if (!beni()) sunucu.tables['follows']!.add({'follower_id': emre, 'following_id': ben, 'created_at': ago(Duration.zero)});
+    await bekle(t, 20);
+    await t.tap(find.text('Takiptesin'));
+    await bekle(t, 24);
+    await resim(t, 'pencere-takip-birak');
+    await t.tap(find.text('Takipten çık, o da beni bıraksın'));
+    await bekle(t, 24);
+    expect(beni(), isFalse);
+    expect(sunucu.tables['follows']!.any((x) => x['follower_id'] == ben && x['following_id'] == emre), isFalse);
   });
   deneme('yönetim: şarkılar', '/moderation', (t) async {
     await sekme(t, 'Şarkılar');
@@ -450,9 +532,9 @@ void main() {
     expect(find.text('Çerçeveler'), findsWidgets);
   });
   deneme('takipçi çıkarılır', '/connections/$ben/followers', (t) async {
-    await dokun(t, find.byTooltip('Takipçiyi çıkar'));
-    await resim(t, 'pencere-takipci');
     await dokun(t, find.text('Çıkar'));
+    await resim(t, 'pencere-takipci');
+    await dokun(t, find.text('Çıkar').last);
     expect(find.text('Henüz takipçi yok.'), findsOneWidget);
   });
   deneme('gol kutlaması', '/home', yazi: 1, (t) async {

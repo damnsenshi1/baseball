@@ -168,6 +168,8 @@ class SocialRepository {
       'p_accept': accept,
     });
   }
+  Future<bool> followsMe(String userId) async => (await _client.from('follows').select('follower_id').eq('follower_id', userId).eq('following_id', _userId)).isNotEmpty;
+
   Future<void> removeFollower(String followerId) async {
     if (followerId == _userId) return;
     await _client.from('follows').delete().eq('follower_id', followerId).eq('following_id', _userId);

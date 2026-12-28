@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../stories/story_widgets.dart';
 import '../../../core/music/music_picker.dart';
 import '../../../core/design/bb.dart';
 import '../../../core/social/rich_body.dart';
@@ -51,7 +52,7 @@ class FeedItemCard extends ConsumerWidget {
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 4, 10),
           child: Row(children: [
-            if (FramedAvatar.has(item.authorFrame)) FramedAvatar(frame: item.authorFrame, size: 38, animate: false, child: Avatar(name: item.author, url: item.authorAvatarUrl, size: 38, onTap: a.openAuthor)) else Avatar(name: item.author, url: item.authorAvatarUrl, size: 44, onTap: a.openAuthor),
+            StoryAvatar(userId: item.userId, name: item.author, url: item.authorAvatarUrl, frame: item.authorFrame, size: FramedAvatar.has(item.authorFrame) ? 38 : 48, onTap: a.openAuthor),
             const SizedBox(width: 10),
             Expanded(
               child: GestureDetector(

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:video_player/video_player.dart';
 
+import '../stories/story_widgets.dart';
 import '../../core/music/music_picker.dart';
 import '../../core/music/song_player.dart';
 import '../../core/design/bb.dart';
@@ -231,7 +232,7 @@ class _ReelPageState extends ConsumerState<_ReelPage> with WidgetsBindingObserve
     if (_music != null) return _music!.resume();
     final p = _music = SongPlayer()..volume(_sound ? 1 : 0);
     // Şarkı açılamazsa video kendi sesiyle sürer.
-    if (!await p.play(a, start: item.song!.start)) {
+    if (!await p.play(a, start: item.song!.start, overVideo: true)) {
       _c?.setVolume(_sound ? 1 : 0);
     } else if (!mounted || !_play) {
       p.pause();
@@ -357,7 +358,7 @@ class _ReelPageState extends ConsumerState<_ReelPage> with WidgetsBindingObserve
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                       Row(children: [
-                        Avatar(name: item.author, url: item.authorAvatarUrl, size: 38, onTap: profile),
+                        StoryAvatar(userId: item.userId, name: item.author, url: item.authorAvatarUrl, size: 42, onTap: profile),
                         const SizedBox(width: 10),
                         Flexible(child: GestureDetector(onTap: profile, child: Text(item.author, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700, shadows: shadow)))),
                         const SizedBox(width: 10),

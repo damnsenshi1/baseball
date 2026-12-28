@@ -10,7 +10,9 @@ import 'song_player.dart';
 
 String songClock(int s) => '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
 
-Future<MusicTrack?> showMusicPicker(BuildContext context) => showModalBottomSheet<MusicTrack>(context: context, isScrollControlled: true, useSafeArea: true, showDragHandle: true, builder: (_) => const _Picker());
+/// [current] verilirse o şarkının ayarı açılır; değiştirilebilir ya da kaldırılabilir
+/// (kaldırınca [MusicTrack.none] döner).
+Future<MusicTrack?> showMusicPicker(BuildContext context, {MusicTrack? current}) => showModalBottomSheet<MusicTrack>(context: context, isScrollControlled: true, useSafeArea: true, showDragHandle: true, builder: (_) => _Picker(current: current));
 
 /// Şarkının sanatçısı, lisansı ve kaynağı.
 Future<void> showSong(BuildContext context, MusicTrack t) => showModalBottomSheet<void>(
@@ -46,7 +48,8 @@ class _Cover extends StatelessWidget {
 }
 
 class _Picker extends StatefulWidget {
-  const _Picker();
+  const _Picker({this.current});
+  final MusicTrack? current;
   @override
   State<_Picker> createState() => _PickerState();
 }
@@ -67,6 +70,13 @@ class _PickerState extends State<_Picker> {
   void initState() {
     super.initState();
     _home();
+    final now = widget.current;
+    if (now != null) {
+      _cut = now;
+      _start = now.start;
+      _playing = now.id;
+      _player.play(now.audioUrl, start: now.start);
+    }
   }
 
   @override
@@ -133,6 +143,14 @@ class _PickerState extends State<_Picker> {
     });
     _player.stop();
     _player.play(t.audioUrl);
+  }
+
+  void _toList() {
+    _player.stop();
+    setState(() {
+      _cut = null;
+      _playing = '';
+    });
   }
 
   void _done(MusicTrack t) {
@@ -216,20 +234,14 @@ class _PickerState extends State<_Picker> {
 
   /// Şarkının neresinden başlayacağı.
   Widget _trim(MusicTrack t) {
-    final th = Theme.of(context).textTheme, total = t.durationSeconds!;
+    final th = Theme.of(context).textTheme, total = t.durationSeconds ?? 0;
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
       child: Column(children: [
         Row(children: [
           IconButton(
             tooltip: 'Listeye dön',
-            onPressed: () {
-              _player.stop();
-              setState(() {
-                _cut = null;
-                _playing = '';
-              });
-            },
+            onPressed: _toList,
             icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 21),
           ),
           Expanded(child: Text('Başlangıcı seç', textAlign: TextAlign.center, style: th.titleLarge)),
@@ -245,9 +257,10 @@ class _PickerState extends State<_Picker> {
                 Text(t.artist, textAlign: TextAlign.center, style: th.bodyLarge),
                 if (t.licenseLabel.isNotEmpty) Text(t.licenseLabel, style: th.bodySmall),
                 const SizedBox(height: 20),
+                if (total > 20) ...[
                 Text('Başlangıç ${songClock(_start)}', style: th.titleMedium),
                 Slider(
-                  value: _start.toDouble(),
+                  value: _start.toDouble().clamp(0, total - 15),
                   max: (total - 15).toDouble(),
                   label: songClock(_start),
                   semanticFormatterCallback: (v) => songClock(v.round()),
@@ -255,11 +268,20 @@ class _PickerState extends State<_Picker> {
                   onChangeEnd: (v) => _player.play(t.audioUrl, start: v.round()),
                 ),
                 Padding(padding: const EdgeInsets.symmetric(horizontal: 22), child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text('0:00', style: th.bodySmall), Text(songClock(total), style: th.bodySmall)])),
+                ],
               ]),
             ),
           ),
         ),
-        SizedBox(width: double.infinity, child: FilledButton(onPressed: () => _done(t.from(_start)), child: const Text('Bu şarkıyı ekle'))),
+        SizedBox(width: double.infinity, child: FilledButton(onPressed: () => _done(t.from(_start)), child: Text(widget.current == null ? 'Bu şarkıyı ekle' : 'Kaydet'))),
+        if (widget.current != null) ...[
+          const SizedBox(height: 8),
+          Row(children: [
+            Expanded(child: OutlinedButton(onPressed: _toList, child: const FittedBox(child: Text('Şarkıyı değiştir')))),
+            const SizedBox(width: 10),
+            Expanded(child: OutlinedButton(style: OutlinedButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error), onPressed: () => Navigator.pop(context, MusicTrack.none), child: const FittedBox(child: Text('Kaldır')))),
+          ]),
+        ],
       ]),
     );
   }

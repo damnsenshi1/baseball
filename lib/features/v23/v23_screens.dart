@@ -16,7 +16,7 @@ import '../reels/reel_composer.dart';
 import '../shared/models/sports_catalog.dart';
 import '../social/data/social_repository.dart';
 import '../stories/stories_providers.dart';
-import '../stories/story_viewer.dart';
+import '../stories/story_widgets.dart';
 import 'v23_social_repository.dart';
 
 String _s(Object? v) => (v ?? '').toString().trim();
@@ -366,8 +366,7 @@ class _StoryGrid extends StatelessWidget {
         itemCount: rows.length,
         itemBuilder: (_, i) {
           final r = rows[i], d = DateTime.tryParse(_s(r['created_at']))?.toLocal();
-          final url = _s(r['media_url']), video = _s(r['media_type']) == 'video', on = picked.contains(_s(r['id']));
-          final words = Container(color: Palet.navy, alignment: Alignment.center, padding: const EdgeInsets.all(10), child: video ? const Icon(Icons.play_arrow_rounded, color: Palet.cream, size: 34) : Text(_s(r['caption']), maxLines: 6, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: display(19, color: Palet.cream)));
+          final on = picked.contains(_s(r['id']));
           return Semantics(
             button: true,
             selected: on,
@@ -377,7 +376,7 @@ class _StoryGrid extends StatelessWidget {
               onTap: () => onTap(i),
               onLongPress: onLongPress == null ? null : () => onLongPress!(i),
               child: Stack(fit: StackFit.expand, children: [
-                url.isEmpty || video ? words : CachedNetworkImage(imageUrl: url, fit: BoxFit.cover, memCacheWidth: 420, errorWidget: (_, __, ___) => words),
+                StoryThumb(Story.fromRow(r, const {})),
                 if (d != null)
                   Positioned(
                     left: 6,
@@ -503,6 +502,7 @@ class HighlightsManagerScreen extends ConsumerWidget {
                     for (final h in items)
                       SettingRow(
                         _s(h['title']),
+                        leading: ClipRRect(borderRadius: BorderRadius.circular(10), child: SizedBox(width: 42, height: 62, child: h['preview'] is Map ? StoryThumb(Story.fromRow(Map<String, dynamic>.from(h['preview'] as Map), const {})) : const ColoredBox(color: Palet.navy))),
                         note: '${h['count'] ?? 0} hikâye',
                         trailing: PopupMenuButton<String>(
                           tooltip: 'Seçenekler',

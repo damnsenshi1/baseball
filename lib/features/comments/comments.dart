@@ -9,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../stories/story_widgets.dart';
 import '../../core/design/bb.dart';
 import '../../core/social/mention_text_field.dart';
 import '../../core/social/rich_body.dart';
@@ -330,7 +331,7 @@ class _CommentsViewState extends ConsumerState<CommentsView> {
       child: Padding(
         padding: EdgeInsets.fromLTRB(reply ? 68 : 16, 8, 6, 2),
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Avatar(name: c.author, url: c.avatarUrl, size: reply ? 32 : 40, onTap: profile),
+          StoryAvatar(userId: c.userId, name: c.author, url: c.avatarUrl, size: reply ? 32 : 40, onTap: profile),
           const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
