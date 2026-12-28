@@ -33,6 +33,15 @@ void main() {
     expect(t.takeException(), isNull);
   }
 
+  Future<void> sekme(WidgetTester t, String ad) async {
+    for (var i = 0; i < 8 && find.text(ad).hitTestable().evaluate().isEmpty; i++) {
+      await t.drag(find.byType(TabBar), const Offset(-180, 0));
+      await bekle(t, 6);
+    }
+    await t.tap(find.text(ad).hitTestable().first);
+    await bekle(t, 24);
+  }
+
   void deneme(String ad, String yol, Future<void> Function(WidgetTester t) is_, {double yazi = 1.3}) => testWidgets(ad, (t) async {
         await ekranAc(t, yol, yazi: yazi);
         await is_(t);
@@ -127,7 +136,7 @@ void main() {
     expect(sunucu.tables['support_tickets']!.last['subject'], 'Deneme konusu');
   });
   deneme('süper kupa maçı görünür ve yönetilir', '/moderation', (t) async {
-    await dokun(t, find.text('Maçlar'), kez: 20);
+    await sekme(t, 'Maçlar');
     await resim(t, 'pencere-mac-yonetimi');
     expect(find.text('Fenerbahçe'), findsWidgets);
     await dokun(t, find.text('Maçı başlat').first, kez: 20);
@@ -177,10 +186,46 @@ void main() {
     expect(find.text('Mesaj yaz'), findsOneWidget);
     sunucu.rpc['my_dm_requests'] = eski;
   });
+  deneme('yönetim: gönderiler, mağaza, oyunlar', '/moderation', (t) async {
+    await sekme(t, 'Gönderiler');
+    await resim(t, 'pencere-y-gonderi');
+    await dokun(t, find.byTooltip('Yorumları kapat').first);
+    await dokun(t, find.text('Kapat'), kez: 14);
+    expect(find.text('Yorumları yönetim kapattı'), findsOneWidget);
+    await sekme(t, 'Mağaza');
+    await resim(t, 'pencere-y-magaza');
+    await t.dragFrom(const Offset(180, 600), const Offset(0, -260));
+    await bekle(t, 10);
+    await dokun(t, find.text('Seri Halkası'), kez: 14);
+    await t.enterText(find.byType(TextField).last, '180');
+    await dokun(t, find.text('Kaydet'), kez: 20);
+    expect(find.text('Seri Halkası güncellendi.'), findsOneWidget);
+    await t.dragFrom(const Offset(180, 400), const Offset(0, 300));
+    await bekle(t, 40);
+    await dokun(t, find.text('Kendime puan ekle'), kez: 14);
+    await dokun(t, find.text('Ekle'), kez: 20);
+    await sekme(t, 'Oyunlar');
+    await resim(t, 'pencere-y-soru');
+    await dokun(t, find.textContaining('9,58'), kez: 20);
+    await resim(t, 'pencere-y-soru-duzenle');
+    await dokun(t, find.text('Kaydet'), kez: 20);
+    await t.tap(find.text('Skorlar'));
+    await bekle(t, 14);
+    await resim(t, 'pencere-y-skor');
+    await t.tap(find.byTooltip('Skoru sil'));
+    await bekle(t, 10);
+    await dokun(t, find.text('Sil'), kez: 14);
+  });
+  deneme('test merkezi: elle işaretleme listesi', '/moderation', (t) async {
+    await sekme(t, 'Test Merkezi');
+    await t.scrollUntilVisible(find.text('Telefonda dene ve işaretle'), 200, scrollable: find.byType(Scrollable).last);
+    await bekle(t, 6);
+    await dokun(t, find.text('Çalışıyor'));
+    await resim(t, 'pencere-test-merkezi');
+    expect(find.textContaining('1 tanesi çalışıyor'), findsOneWidget);
+  });
   deneme('gelir yönetimi: anahtar, rapor ve yeni reklam', '/moderation', (t) async {
-    await t.drag(find.byType(TabBar), const Offset(-400, 0));
-    await bekle(t, 8);
-    await dokun(t, find.text('Gelir'), kez: 20);
+    await sekme(t, 'Gelir');
     await resim(t, 'pencere-gelir');
     await dokun(t, find.text('Reklamları göster'), kez: 10);
     expect(sunucu.tables['monetization']!.single['sponsors_on'], isTrue);

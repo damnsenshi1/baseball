@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:permission_handler/permission_handler.dart';
+import 'package:photo_manager/photo_manager.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:video_player/video_player.dart';
 import 'package:uuid/uuid.dart';
@@ -30,6 +31,8 @@ import '../feed/data/posts_repository.dart';
 import '../communities/communities_screen.dart';
 import '../profile/data/game_repository.dart';
 import '../v23/v23_social_repository.dart';
+import '../shop/shop.dart';
+import 'hand_checks.dart';
 import 'sanction_guard.dart';
 import 'report_service.dart';
 
@@ -147,8 +150,6 @@ class QaLabService {
     QaCase('FINAL • Spor Kültürü durum round-trip',cultureStateRoundTrip),
     QaCase('FINAL • Collab kullanıcı arama',collabPickerSearch),
     QaCase('FINAL • Fitness tam payload round-trip',fitnessFullPayloadRoundTrip),
-    QaCase('FINAL • Mağaza V24.2 RPC',storeRpcV242),
-    QaCase('FINAL • Mağaza V24.4 katalog/equip',storeRpcV244),
     QaCase('FINAL • Uzaktan güncelleme kanalı',appUpdateChannelV244),
     QaCase('FINAL • V24.5 backend healthcheck',finalHealthV245),
     QaCase('FINAL • Güncelleme build eşleşmesi',updateBuildParityV245),
@@ -179,6 +180,15 @@ class QaLabService {
     QaCase('1.5 Günün soruları',dailyQuestions),
     QaCase('1.5 Oyun kaydı ve sıralama',gameBackend),
     QaCase('1.5 Gizlilik işlevleri',privacyBackend),
+    QaCase('1.6 Mağaza vitrini',shopCatalog),
+    QaCase('1.6 Mağaza koruması',shopGuards),
+    QaCase('1.6 Görev ödülleri',missionGuards),
+    QaCase('1.6 Gönderi ayarları ve düzenleme kaydı',postOptions),
+    QaCase('1.6 Yorum kilidi',commentLock),
+    QaCase('1.6 Video hızlı açılış',videoFastStart),
+    QaCase('1.6 Reklam ve Plus',revenueBackend),
+    QaCase('1.6 Yönetim araçları',staffTools),
+    QaCase('1.6 Fotoğraf izni',photoPermission),
     QaCase('Hazırlık: şarkı arşivi erişimi',songArchive),
   ];
 
@@ -1483,29 +1493,6 @@ class QaLabService {
     }
   },hint:'Fitness form modeli / JSON parse veya hesap-bazlı UserPrefs kırık olabilir.');
 
-  Future<QaResult> storeRpcV242()=>guard('FINAL • Mağaza V24.2 RPC',()async{
-    try{
-      final raw=await c.rpc('store_healthcheck_v24_2');
-      final map=raw is Map?Map<String,dynamic>.from(raw):<String,dynamic>{};
-      final ok=map['ok']==true&&map['rpc']=='purchase_store_item_code'&&map['inventory']=='store_inventory_v24_2'&&map['inventory_item_type']=='text';
-      return QaResult('FINAL • Mağaza V24.2 RPC',ok?QaStatus.pass:QaStatus.fail,'rpc=${map['rpc']} • inventory=${map['inventory']} • code_type=${map['inventory_item_type']} • ok=${map['ok']}',hint:ok?'Atomik text item-code satın alma yolu hazır.':'supabase/FINAL_V24_5_BACKEND.sql çalıştırılmalı.');
-    }on PostgrestException catch(e){
-      return QaResult('FINAL • Mağaza V24.2 RPC',QaStatus.fail,'${e.code}: ${e.message}',hint:'Projede supabase/FINAL_V24_5_BACKEND.sql var; Supabase SQL Editor’de bir kez çalıştır.');
-    }
-  });
-
-
-  Future<QaResult> storeRpcV244()=>guard('FINAL • Mağaza V24.4 katalog/equip',()async{
-    try{
-      final raw=await c.rpc('store_healthcheck_v24_4');
-      final map=raw is Map?Map<String,dynamic>.from(raw):<String,dynamic>{};
-      final ok=map['ok']==true&&map['catalog_version']=='24.4'&&map['team_badge_column']==true&&map['featured_card_column']==true;
-      return QaResult('FINAL • Mağaza V24.4 katalog/equip',ok?QaStatus.pass:QaStatus.fail,'catalog=${map['catalog_version']} • team_badge=${map['team_badge_column']} • player_card=${map['featured_card_column']}',hint:ok?'Takım rozeti, takım çerçevesi ve oyuncu kartı equip alanları hazır.':'supabase/FINAL_V24_5_BACKEND.sql çalıştırılmalı.');
-    }on PostgrestException catch(e){
-      return QaResult('FINAL • Mağaza V24.4 katalog/equip',QaStatus.fail,'${e.code}: ${e.message}',hint:'FINAL_V24_5_BACKEND.sql eksik veya schema cache yenilenmeli.');
-    }
-  });
-
   Future<QaResult> appUpdateChannelV244()=>guard('FINAL • Uzaktan güncelleme kanalı',()async{
     try{
       final raw=await c.rpc('app_update_healthcheck_v24_4');
@@ -1793,6 +1780,85 @@ class QaLabService {
     return QaResult('1.5 Gizlilik işlevleri',sessions.isNotEmpty&&mfa==true?QaStatus.pass:QaStatus.fail,'Açık oturum=${sessions.length}, bekleyen mesaj isteği=${requests?.length??0}, takipçi=${stats['followers']}');
   });
 
+  Future<QaResult> shopCatalog()=>guard('1.6 Mağaza vitrini',()async{
+    final m=Map<String,dynamic>.from(await c.rpc('shop') as Map); final raw=(m['items'] as List?)??const [];
+    final items=[for(final x in raw)ShopItem.from(x as Map)]; final missing=items.where((i)=>!i.drawable).map((i)=>i.code).toList();
+    final deals=items.where((i)=>i.deal).length;
+    return QaResult('1.6 Mağaza vitrini',items.isNotEmpty&&missing.isEmpty&&deals>0?QaStatus.pass:QaStatus.fail,'Ürün=${items.length}, sende=${items.where((i)=>i.owned).length}, haftanın indirimi=$deals, puanın=${m['bp']}, çizimi olmayan=${missing.isEmpty?'yok':missing.join(', ')}');
+  });
+
+  /// Satın alma yapmaz; yalnızca sunucunun yanlış istekleri geri çevirdiğine bakar.
+  Future<QaResult> shopGuards()=>guard('1.6 Mağaza koruması',()async{
+    final m=Map<String,dynamic>.from(await c.rpc('shop') as Map);
+    final other=[for(final x in (m['items'] as List?)??const [])ShopItem.from(x as Map)].where((i)=>!i.owned&&i.price>0).toList();
+    if(other.isEmpty)return const QaResult('1.6 Mağaza koruması',QaStatus.warning,'Bütün ürünler sende, denenecek ürün yok.');
+    final i=other.last;
+    Future<bool> refused(Future<Object?> Function() f)async{try{await f();return false;}on PostgrestException{return true;}}
+    final price=await refused(()=>c.rpc('shop_buy',params:{'p_code':i.code,'p_price':i.price+1}));
+    final wear=await refused(()=>c.rpc('shop_wear',params:{'p_slot':i.slot,'p_code':i.code}));
+    final after=Map<String,dynamic>.from(await c.rpc('shop') as Map)['bp'];
+    final ok=price&&wear&&after==m['bp'];
+    return QaResult('1.6 Mağaza koruması',ok?QaStatus.pass:QaStatus.fail,'${i.name}: yanlış fiyat ${price?'reddedildi':'KABUL EDİLDİ'}, almadan takma ${wear?'reddedildi':'KABUL EDİLDİ'}, puan ${after==m['bp']?'değişmedi':'DEĞİŞTİ'}');
+  });
+
+  Future<QaResult> missionGuards()=>guard('1.6 Görev ödülleri',()async{
+    final list=[for(final x in (await c.rpc('my_missions') as List))Map<String,dynamic>.from(x as Map)];
+    final undone=list.where((x)=>(x['now'] as num)<(x['goal'] as num)).toList();
+    final given=undone.isEmpty?0:await c.rpc('claim_missions',params:{'p_ids':[for(final x in undone)x['id']]});
+    return QaResult('1.6 Görev ödülleri',list.isNotEmpty&&given==0?QaStatus.pass:QaStatus.fail,'Görev=${list.length}, bitmemiş=${undone.length}, bitmemişe verilen puan=$given, alınmayı bekleyen=${list.where((x)=>x['taken']!=true&&(x['now'] as num)>=(x['goal'] as num)).length}');
+  });
+
+  /// Yalnızca kurucunun gördüğü geçici gönderi; deneme bitince silinir.
+  Future<T> _tempPost<T>(Future<T> Function(String id) f)async{
+    final row=await c.from('posts').insert({'user_id':uid,'content':'[BASEBALL_QA_1.6]','sport':'all','topic':'QA','media_url':'','media_type':'none','visibility':'only_me'}).select('id').single();
+    final id='${row['id']}';
+    try{return await f(id);}finally{try{await c.from('posts').delete().eq('id',id).eq('user_id',uid);}catch(_){}}
+  }
+
+  Future<QaResult> postOptions()=>guard('1.6 Gönderi ayarları ve düzenleme kaydı',()=>_tempPost((id)async{
+    await PostsRepository().setPostOption(id,allowComments:false,hideLikes:true);
+    await c.from('posts').update({'content':'[BASEBALL_QA_1.6] düzenlendi','comments_locked':true}).eq('id',id);
+    final r=await c.from('posts').select('allow_comments,likes_hidden,edited_at,comments_locked').eq('id',id).single();
+    final ok=r['allow_comments']==false&&r['likes_hidden']==true&&r['edited_at']!=null&&r['comments_locked']==false;
+    return QaResult('1.6 Gönderi ayarları ve düzenleme kaydı',ok?QaStatus.pass:QaStatus.fail,'Yorum kapalı=${r['allow_comments']==false}, beğeni gizli=${r['likes_hidden']}, düzenlendi işareti=${r['edited_at']!=null}, üye kendi kilitleyemez=${r['comments_locked']==false}');
+  }));
+
+  Future<QaResult> commentLock()=>guard('1.6 Yorum kilidi',()=>_tempPost((id)async{
+    await c.rpc('staff_lock_comments',params:{'p_post':id,'p_locked':true});
+    var refused=false;
+    try{await c.from('comments').insert({'post_id':id,'user_id':uid,'content':'QA'});}on PostgrestException{refused=true;}
+    await c.rpc('staff_lock_comments',params:{'p_post':id,'p_locked':false});
+    await c.from('comments').insert({'post_id':id,'user_id':uid,'content':'QA'});
+    return QaResult('1.6 Yorum kilidi',refused?QaStatus.pass:QaStatus.fail,'Kilitliyken yorum ${refused?'reddedildi':'KABUL EDİLDİ'}, açılınca yazılabildi.');
+  }));
+
+  /// Dizini sonda olan video geç açılır. 1.6 öncesi videolarda uyarı normaldir.
+  Future<QaResult> videoFastStart()=>guard('1.6 Video hızlı açılış',()async{
+    final rows=await c.from('posts').select('media_url,media_ratio').eq('media_type','video').order('created_at',ascending:false).limit(1);
+    if(rows.isEmpty)return const QaResult('1.6 Video hızlı açılış',QaStatus.warning,'Paylaşılmış video yok.');
+    final sw=Stopwatch()..start();
+    final r=await http.get(Uri.parse('${rows.first['media_url']}'),headers:{'Range':'bytes=0-65535'}).timeout(const Duration(seconds:12));
+    final head=String.fromCharCodes(r.bodyBytes.take(65536)); final moov=head.indexOf('moov'),mdat=head.indexOf('mdat');
+    final fast=moov>0&&(mdat<0||moov<mdat); final size=int.tryParse((r.headers['content-range']??'').split('/').last)??0;
+    return QaResult('1.6 Video hızlı açılış',fast?QaStatus.pass:QaStatus.warning,'Son video: dizin ${fast?'başta':'sonda, geç açılır'}, boyut=${(size/1048576).toStringAsFixed(1)} MB, ilk parça ${sw.elapsedMilliseconds} ms',hint:fast?'':'Bu video 1.6’dan önce yüklendi. Yeniden paylaşırsan hızlı açılır.');
+  });
+
+  Future<QaResult> revenueBackend()=>guard('1.6 Reklam ve Plus',()async{
+    final m=Map<String,dynamic>.from(await c.rpc('my_monetization') as Map); final r=await c.rpc('sponsor_report') as List?;
+    return QaResult('1.6 Reklam ve Plus',QaStatus.pass,'Sana görünen reklam=${(m['sponsors'] as List?)?.length??0}, Plus sayfası=${m['plus_on']==true?'açık':'kapalı'}, sende Plus=${m['plus']==true?'var':'yok'}, raporlu reklam=${r?.length??0}');
+  });
+
+  Future<QaResult> staffTools()=>guard('1.6 Yönetim araçları',()async{
+    final posts=await c.rpc('staff_posts') as List; final shop=Map<String,dynamic>.from(await c.rpc('staff_shop') as Map);
+    final quiz=Map<String,dynamic>.from(await c.rpc('staff_quiz',params:{'p_kind':'bilgi'}) as Map); final scores=await c.rpc('staff_scores',params:{'p_game':'penalti'}) as List;
+    return QaResult('1.6 Yönetim araçları',(shop['items'] as List).isNotEmpty&&(quiz['total'] as num)>0?QaStatus.pass:QaStatus.fail,'Gönderi=${posts.length}, ürün=${(shop['items'] as List).length}, bilgi sorusu=${quiz['total']}, bu haftanın penaltı skoru=${scores.length}');
+  },hint:'Mağaza, soru ve skor araçları yalnızca yönetici ve kurucuda çalışır.');
+
+  Future<QaResult> photoPermission()=>guard('1.6 Fotoğraf izni',()async{
+    final p=await PhotoManager.getPermissionState(requestOption:const PermissionRequestOption());
+    return QaResult('1.6 Fotoğraf izni',p.hasAccess?QaStatus.pass:QaStatus.warning,p.isAuth?'Bütün fotoğraflar açık.':p.hasAccess?'Yalnızca seçtiğin fotoğraflar açık.':'İzin yok.',hint:p.hasAccess?'':'Ayarlar, Telefon izinleri, Fotoğraflar satırından aç.');
+  });
+
   Future<QaResult> songArchive()=>guard('Hazırlık: şarkı arşivi erişimi',()async{
     final r=await http.get(Uri.parse('https://api.openverse.org/v1/audio/?q=rock&license_type=commercial,modification&page_size=5')).timeout(const Duration(seconds:15));
     final j=r.statusCode==200?jsonDecode(r.body):null;
@@ -1820,7 +1886,7 @@ class _QaLabScreenState extends State<QaLabScreen>{
     return ListView(padding:const EdgeInsets.fromLTRB(14,14,14,28),children:[
       Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(borderRadius:BorderRadius.circular(24),color: Theme.of(context).colorScheme.surfaceContainerLow,border:Border.all(color:Theme.of(context).colorScheme.primary.withValues(alpha:.22))),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Row(children:[const Icon(Icons.science_rounded,size:30),const SizedBox(width:10),const Expanded(child:Text('BASEBALL QA Lab',style:TextStyle(fontSize:22,fontWeight:FontWeight.w700))),if(running)const SizedBox(width:22,height:22,child:CircularProgressIndicator(strokeWidth:2.5))]),
-        const SizedBox(height:8),Text('FINAL V24.5 • ${cases.length} test • Auth → DB → Storage → medya → sosyal akış → mağaza → güncelleme → moderasyon → API zinciri tek merkezde.'),
+        const SizedBox(height:8),Text('${cases.length} otomatik deneme. Sunucu, medya, sosyal akış, mağaza, oyunlar ve yönetim tek yerden denenir.'),
         if(results.isNotEmpty)...[const SizedBox(height:14),Wrap(spacing:8,runSpacing:8,children:[_pill(Icons.check_circle,'$pass geçti',Colors.green),_pill(Icons.warning_amber,'$warn uyarı',Colors.orange),_pill(Icons.cancel,'$fail hata',Colors.redAccent)])]
       ])),
       const SizedBox(height:12),
@@ -1831,10 +1897,12 @@ class _QaLabScreenState extends State<QaLabScreen>{
           icon:Icon(kIsWeb?Icons.language:Icons.volume_up),
           label:Text(kIsWeb?'Bildirim testi (Android)':'Sesli bildirim testi'),
         ),
-        OutlinedButton.icon(onPressed:results.isEmpty?null:_copy,icon:const Icon(Icons.copy_all),label:const Text('Raporu kopyala')),
+        OutlinedButton.icon(onPressed:_copy,icon:const Icon(Icons.copy_all),label:const Text('Raporu kopyala')),
         OutlinedButton.icon(onPressed:running?null:(){QaDiagnostics.clear();ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Runtime hata kaydı temizlendi.')));},icon:const Icon(Icons.cleaning_services_outlined),label:const Text('Runtime kaydını temizle')),
       ];return compact?Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[for(final x in b)...[SizedBox(height:48,child:x),const SizedBox(height:8)] ]):Wrap(spacing:10,runSpacing:10,children:b);}),
-      Text('Elle dene',style:Theme.of(context).textTheme.titleMedium),
+      const HandCheckList(), 
+      const SizedBox(height:18),
+      Text('Hızlı denemeler',style:Theme.of(context).textTheme.titleMedium),
       const SizedBox(height:8),
       Wrap(spacing:8,runSpacing:8,children:[
         ActionChip(avatar:const Icon(Icons.celebration_outlined,size:18),label:const Text('Gol kutlaması'),onPressed:()=>GoalCelebration.show(Overlay.of(context,rootOverlay:true),'Deneme FK gol attı: Deneme FK 1–0 Rakip SK, 90+3. dakika')),
@@ -1931,9 +1999,12 @@ class _QaLabScreenState extends State<QaLabScreen>{
     }
   }
   Future<void> _copy() async {
+    final hand = await HandCheckList.report();
     final report = [
       'BASEBALL QA Lab • ${DateTime.now().toIso8601String()}',
       'uid=${service.uid}',
+      '',
+      ...hand,
       '',
       for (final result in results)
         '[${result.status.name.toUpperCase()}] ${result.name} — ${result.detail}${result.hint.isEmpty ? '' : '\n  İpucu: ${result.hint}'} (${result.ms}ms)',

@@ -12,6 +12,7 @@ import '../support/support_screen.dart';
 import '../feed/providers/feed_providers.dart';
 import '../feed/data/posts_repository.dart';
 import '../stories/stories_providers.dart';
+import 'content_tabs.dart';
 import 'extra_matches_tab.dart';
 import 'qa_lab_screen.dart';
 import 'revenue_tab.dart';
@@ -526,7 +527,7 @@ class ModerationScreen extends ConsumerWidget {
         }
         final owner = value == 'owner', admin = owner || value == 'admin';
         return DefaultTabController(
-          length: 4 + (admin ? 2 : 0) + (owner ? 1 : 0),
+          length: 5 + (admin ? 4 : 0) + (owner ? 1 : 0),
           child: Scaffold(
             appBar: AppBar(
               title: Text('Yönetim'),
@@ -534,10 +535,13 @@ class ModerationScreen extends ConsumerWidget {
                 isScrollable: true,
                 tabs: [
                   const Tab(text: 'Şikâyetler', icon: Icon(Icons.flag_rounded)),
+                  const Tab(text: 'Gönderiler', icon: Icon(Icons.grid_view_rounded)),
                   const Tab(text: 'Kullanıcılar', icon: Icon(Icons.people_alt_rounded)),
                   const Tab(text: 'Test Merkezi', icon: Icon(Icons.science_rounded)),
                   const Tab(text: 'Destek', icon: Icon(Icons.support_agent_rounded)),
                   if (admin) const Tab(text: 'Maçlar', icon: Icon(Icons.scoreboard_rounded)),
+                  if (admin) const Tab(text: 'Mağaza', icon: Icon(Icons.storefront_rounded)),
+                  if (admin) const Tab(text: 'Oyunlar', icon: Icon(Icons.sports_esports_rounded)),
                   if (admin) const Tab(text: 'Gelir', icon: Icon(Icons.payments_outlined)),
                   if (owner) const Tab(text: 'Yetkiler', icon: Icon(Icons.admin_panel_settings_rounded)),
                 ],
@@ -546,10 +550,13 @@ class ModerationScreen extends ConsumerWidget {
             body: TabBarView(
               children: [
                 const _ReportsTab(),
+                const PostsTab(),
                 const _UsersTab(),
                 const QaLabScreen(),
                 const _TicketsTab(),
                 if (admin) const ExtraMatchesTab(),
+                if (admin) ShopTab(owner: owner),
+                if (admin) const GamesTab(),
                 if (admin) RevenueTab(owner: owner),
                 if (owner) const _RolesTab(),
               ],
