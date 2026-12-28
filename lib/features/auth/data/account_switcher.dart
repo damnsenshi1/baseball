@@ -15,9 +15,14 @@ final authScopeProvider = StreamProvider<String?>((ref) async* {
   // StreamProvider yeniden kurulduğunda ilk auth olayını beklemek zorunda kalmasın.
   // Hızlı hesap değişiminde eski hesabın e-posta/profil bilgisinin bir frame daha
   // ekranda kalmasını da bu ilk değer engeller.
-  yield auth.currentUser?.id;
+  var last = auth.currentUser?.id;
+  yield last;
   await for (final event in auth.onAuthStateChange) {
-    yield event.session?.user.id;
+    // Oturum anahtarı saatte bir yenilenir; kişi değişmediyse ekranlar baştan yüklenmez.
+    // İkinci adım geçilince ise daha önce kapalı olan bilgiler açıldığı için yenilenir.
+    final id = event.session?.user.id;
+    if (id == last && event.event != AuthChangeEvent.mfaChallengeVerified) continue;
+    yield last = id;
   }
 });
 final savedAccountsProvider=FutureProvider<List<SavedAccount>>((ref) async {ref.watch(authScopeProvider);return AccountSwitcher.load();});

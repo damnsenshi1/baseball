@@ -69,9 +69,11 @@ class _ReelsScreenState extends ConsumerState<ReelsScreen> {
     if (waiting) {
       body = const Center(child: CircularProgressIndicator(color: Colors.white70));
     } else if (items.isEmpty) {
-      body = feed.hasError
+      final Widget note = feed.hasError
           ? EmptyNote(text: 'Videolar yüklenemedi. Bağlantını kontrol et.', action: 'Tekrar dene', onAction: () => ref.invalidate(source))
           : _following ? EmptyNote(title: 'Takip ettiklerinden video yok', text: 'Yeni kişiler takip et ya da önerilen videolara dön.', action: 'Sana göre', onAction: () => _source(false)) : EmptyNote(title: 'Henüz video yok', text: 'Golünü, antrenmanını ya da en iyi hareketini paylaş.', action: 'Video paylaş', onAction: () => context.push('/reels/create'));
+      final ad = feed.hasError || _following ? null : watchSponsors(ref, 'video').firstOrNull;
+      body = ad == null ? note : PageView(scrollDirection: Axis.vertical, children: [note, SponsorReel(ad, key: ValueKey('reklam-${ad.id}'))]);
     } else {
       final pages = withSponsors(items, watchSponsors(ref, 'video'), ref.watch(monetizationProvider).valueOrNull?.every ?? 8);
       body = PageView.builder(

@@ -26,6 +26,7 @@ class _RevenueTabState extends ConsumerState<RevenueTab> {
   _Row? _settings;
   List<_Row> _rows = const [];
   Map<String, _Row> _report = const {};
+  List<_Row> _plus = const [];
   bool _failed = false, _busy = false;
 
   @override
@@ -36,12 +37,13 @@ class _RevenueTabState extends ConsumerState<RevenueTab> {
 
   Future<void> _load() async {
     try {
-      final r = await Future.wait<Object?>([_c.from('monetization').select().limit(1), _c.from('sponsors').select().order('created_at', ascending: false), _c.rpc('sponsor_report')]);
+      final r = await Future.wait<Object?>([_c.from('monetization').select().limit(1), _c.from('sponsors').select().order('created_at', ascending: false), _c.rpc('sponsor_report'), _c.rpc('staff_plus_list')]);
       if (!mounted) return;
       setState(() {
         _settings = (r[0]! as List).first as _Row;
         _rows = List<_Row>.from(r[1]! as List);
         _report = {for (final x in (r[2] as List?) ?? const []) '${x['sponsor_id']}': Map<String, dynamic>.from(x as Map)};
+        _plus = [for (final x in (r[3] as List?) ?? const []) Map<String, dynamic>.from(x as Map)];
         _failed = false;
       });
       ref.invalidate(monetizationProvider);
@@ -73,9 +75,24 @@ class _RevenueTabState extends ConsumerState<RevenueTab> {
     await _do(() => row == null ? _c.from('sponsors').insert(v) : _c.from('sponsors').update(v).eq('id', row['id']).select('id'));
   }
 
-  Future<void> _gift() async {
-    final p = await showPeoplePicker(context, ref, title: 'Kime Plus veriyorsun?');
+  Future<void> _gift({_Row? to}) async {
+    final me = _c.auth.currentUser!.id;
+    var p = to;
+    if (p == null) {
+      final who = await showModalBottomSheet<String>(
+        context: context,
+        builder: (s) => SafeArea(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            ListTile(leading: const Icon(Icons.person_rounded), title: const Text('Kendime'), subtitle: const Text('Plus’ı kendi hesabında dene.'), onTap: () => Navigator.pop(s, 'ben')),
+            ListTile(leading: const Icon(Icons.group_outlined), title: const Text('Başka birine'), onTap: () => Navigator.pop(s, 'baska')),
+          ]),
+        ),
+      );
+      if (who == null || !mounted) return;
+      p = who == 'ben' ? {'id': me} : await showPeoplePicker(context, ref, title: 'Kime Plus veriyorsun?');
+    }
     if (p == null || !mounted) return;
+    final id = p['id'];
     final days = await showModalBottomSheet<int>(
       context: context,
       builder: (s) => SafeArea(
@@ -85,7 +102,20 @@ class _RevenueTabState extends ConsumerState<RevenueTab> {
       ),
     );
     if (days == null) return;
-    await _do(() => _c.rpc('gift_plus', params: {'p_user': p['id'], 'p_days': days}), days == 0 ? 'Plus geri alındı.' : 'Plus tanımlandı.');
+    await _do(() => _c.rpc('gift_plus', params: {'p_user': id, 'p_days': days}), days == 0 ? 'Plus geri alındı.' : 'Plus tanımlandı.');
+  }
+
+  /// Yalnızca yönetimin gördüğü, her yere çıkan hazır reklam.
+  Future<void> _trial() async {
+    final n = turkeyToday();
+    String day(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+    await _do(() async {
+      await _c.from('sponsors').insert({
+        'advertiser': 'Deneme reklamı', 'body': 'Reklamlar üyelere böyle görünecek. Bunu yalnızca yönetim görür.', 'button': 'Siteyi aç', 'target': 'https://senshilabs.com.tr', //
+        'places': ['akis', 'video', 'oyun'], 'starts_on': day(n), 'ends_on': day(DateTime(n.year, n.month, n.day + 6)), 'trial': true,
+      });
+      return _settings?['sponsors_on'] == true ? null : _c.from('monetization').update({'sponsors_on': true}).eq('id', true).select('id');
+    }, 'Deneme reklamı açıldı. Ana sayfaya, videolara ve oyunlara bak.');
   }
 
   static String _day(Object? v) {
@@ -116,7 +146,7 @@ class _RevenueTabState extends ConsumerState<RevenueTab> {
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(padding: const EdgeInsets.only(bottom: 32), children: [
-        SwitchListTile(title: const Text('Reklamları göster'), subtitle: const Text('Kapalıyken hiçbir üye reklam görmez.'), value: s['sponsors_on'] == true, onChanged: _busy ? null : (v) => _setting({'sponsors_on': v})),
+        SwitchListTile(title: const Text('Reklamları göster'), subtitle: Text(s['sponsors_on'] == true && _rows.isEmpty ? 'Açık, ama henüz reklam eklenmedi. Aşağıdan ekle.' : 'Kapalıyken hiçbir üye reklam görmez.'), value: s['sponsors_on'] == true, onChanged: _busy ? null : (v) => _setting({'sponsors_on': v})),
         ListTile(
           title: const Text('Reklam sıklığı'),
           subtitle: const Text('Akışta ve videolarda'),
@@ -128,8 +158,12 @@ class _RevenueTabState extends ConsumerState<RevenueTab> {
         ),
         SwitchListTile(title: const Text('Plus sayfasını göster'), subtitle: const Text('Satın alma, uygulama Google Play’e çıkınca eklenecek.'), value: s['plus_on'] == true, onChanged: _busy ? null : (v) => _setting({'plus_on': v})),
         if (widget.owner) SettingRow('Birine Plus hediye et', onTap: _busy ? null : _gift),
+        for (final p in _plus)
+          ListTile(leading: const Icon(Icons.verified_outlined), title: Text('${p['name']}'), subtitle: Text('${_day('${p['until']}')} gününe kadar Plus'), trailing: widget.owner && p['source'] == 'hediye' ? TextButton(onPressed: _busy ? null : () => _do(() => _c.rpc('gift_plus', params: {'p_user': p['id'], 'p_days': 0}), 'Plus geri alındı.'), child: const Text('Geri al')) : null),
         const SectionTitle('Reklamlar'),
+        if (ref.watch(monetizationProvider).valueOrNull?.plus == true) const Padding(padding: EdgeInsets.fromLTRB(16, 0, 16, 12), child: Text('Şu an Plus üyesisin, bu yüzden sana reklam görünmez.')),
         Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: FilledButton.icon(onPressed: _busy ? null : _edit, icon: const Icon(Icons.add_rounded), label: const Text('Reklam ekle'))),
+        if (!_rows.any((r) => r['trial'] == true)) Padding(padding: const EdgeInsets.fromLTRB(16, 10, 16, 0), child: OutlinedButton(onPressed: _busy ? null : _trial, child: const Text('Deneme reklamı göster'))),
         if (_rows.isEmpty) const Padding(padding: EdgeInsets.only(top: 24), child: EmptyNote(text: 'Anlaştığın işletmenin reklamını buradan eklersin.')),
         for (final r in _rows) _card(r),
       ]),

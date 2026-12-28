@@ -206,6 +206,7 @@ class QaLabService {
     QaCase('1.8 Şarkı koruması',songGuard),
     QaCase('1.9 Zorluk ve yeni oyunlar',newGames),
     QaCase('1.9 3D çizim hızı',drawSpeed),
+    QaCase('1.9 Oturum yenileme döngüsü',sessionLoop),
   ];
 
   Future<QaResult> auth()=>guard('Oturum / Auth',()async{
@@ -1809,6 +1810,13 @@ class QaLabService {
       final ms=w.elapsedMicroseconds/40000; worst=max(worst,ms); out.add('${a.title} ${ms.toStringAsFixed(1)}'); g.dispose(); await Future<void>.delayed(Duration.zero);
     }
     return QaResult('1.9 3D çizim hızı',worst<9?QaStatus.pass:worst<15?QaStatus.warning:QaStatus.fail,'Kare hazırlama (ms): ${out.join(', ')}',hint:'Akıcı oyun için 9 milisaniyenin altı iyidir.');
+  });
+
+  /// Aynı kişi için gelen oturum olayları ekranları baştan yükletmemeli.
+  Future<QaResult> sessionLoop()=>guard('1.9 Oturum yenileme döngüsü',()async{
+    var n=0; final s=c.auth.onAuthStateChange.skip(1).listen((_){n++;});
+    final u=await c.auth.getUser(); await c.rpc('my_sessions'); await Future<void>.delayed(const Duration(seconds:4)); await s.cancel();
+    return QaResult('1.9 Oturum yenileme döngüsü',n<=1?QaStatus.pass:QaStatus.fail,'4 saniyede $n yenileme, iki adımlı giriş=${u.user?.factors?.any((f)=>f.status==FactorStatus.verified)==true?'açık':'kapalı'}');
   });
 
   Future<QaResult> privacyBackend()=>guard('1.5 Gizlilik işlevleri',()async{
