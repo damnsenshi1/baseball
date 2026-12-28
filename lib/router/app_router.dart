@@ -30,7 +30,7 @@ import '../features/ai_assistant/ai_assistant.dart';
 import '../core/permissions/permissions_screen.dart';
 import '../features/games/athlete_card.dart';
 import '../features/games/games_screen.dart';
-import '../features/games/store_screen.dart';
+import '../features/shop/shop.dart';
 import '../features/support/support_screen.dart';
 import '../features/moderation/moderation_screen.dart';
 import '../features/live_scores/live_scores_screen.dart';

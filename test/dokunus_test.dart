@@ -160,10 +160,27 @@ void main() {
     expect(sunucu.tables['user_restrictions']!.last['target_id'], emre);
     sunucu.tables['user_restrictions']!.clear();
   });
-  deneme('mağaza ürünü açılır', '/store', (t) async {
-    await dokun(t, find.text('Ateş Serisi'));
-    expect(find.text('100 puana al'), findsOneWidget);
+  deneme('mağaza: vitrin, üzerinde deneme, satın alma', '/store', (t) async {
     await resim(t, 'pencere-magaza');
+    expect(find.text('Haftanın vitrini'), findsOneWidget);
+    await dokun(t, find.text('Çerçeveler'));
+    await t.scrollUntilVisible(find.text('Beyzbol Dikişi'), 200, scrollable: find.byType(Scrollable).first);
+    await resim(t, 'pencere-magaza-2');
+    await t.scrollUntilVisible(find.text('Lacivert-Sarı Halka'), -200, scrollable: find.byType(Scrollable).first);
+    await dokun(t, find.text('Lacivert-Sarı Halka'), kez: 20);
+    await resim(t, 'pencere-deneme');
+    await dokun(t, find.text('200 puana al'));
+    expect(find.text('200 puan harcanacak, 185 puanın kalacak.'), findsOneWidget);
+    await dokun(t, find.text('Al'), kez: 6);
+    await resim(t, 'pencere-alindi');
+    await bekle(t, 30);
+  }, yazi: 1);
+  deneme('puan yetmeyen ürün satılmaz', '/store', (t) async {
+    await dokun(t, find.text('Çerçeveler'));
+    await t.scrollUntilVisible(find.text('Kral Tacı'), 300, scrollable: find.byType(Scrollable).first);
+    await dokun(t, find.text('Kral Tacı'), kez: 20);
+    await resim(t, 'pencere-tac');
+    expect(find.text('385 / 2400 puan. 2015 puan daha gerekiyor.'), findsOneWidget);
   });
   deneme('antrenman eklenir', '/fitness', (t) async {
     await dokun(t, find.text('Antrenman ekle'));
@@ -188,7 +205,7 @@ void main() {
     await dokun(t, find.text('Keşfet'));
     expect(find.text('Mağaza'), findsOneWidget);
     await dokun(t, find.text('Mağaza'));
-    expect(find.text('Çerçeveler'), findsOneWidget);
+    expect(find.text('Çerçeveler'), findsWidgets);
   });
   deneme('takipçi çıkarılır', '/connections/$ben/followers', (t) async {
     await dokun(t, find.byTooltip('Takipçiyi çıkar'));

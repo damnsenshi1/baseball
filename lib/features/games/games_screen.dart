@@ -11,6 +11,7 @@ import '../gamification/gamification_providers.dart';
 import '../gamification/models.dart';
 import '../monetization/monetization.dart' show SponsorStrip;
 import '../profile/data/game_repository.dart';
+import '../shop/shop.dart' show shopProvider;
 import 'arena/arena_game.dart' show Arena;
 import 'arena/arena_screen.dart';
 
@@ -62,7 +63,7 @@ class GameCenterScreen extends ConsumerWidget {
               itemBuilder: (_, i) => _ArenaCard(arena: Arena.values[i], best: bests[Arena.values[i].name] ?? 0, onTap: () => open(ArenaScreen(arena: Arena.values[i]))),
             ),
           ),
-          SettingRow('Haftanın sıralaması', icon: Icons.leaderboard_outlined, note: 'Pazartesi sıfırlanır.', onTap: () => open(const GameBoardScreen())),
+          SettingRow('Haftanın sıralaması', icon: Icons.leaderboard_outlined, note: 'İlk üç pazartesi puan kazanır.', onTap: () => open(const GameBoardScreen())),
           const SponsorStrip(),
           const SectionTitle('Bil bakalım'),
           SettingRow('Günün maçları', note: 'Son oynanan maçlardan sorular. Her gün yenilenir.', icon: Icons.today_rounded, onTap: () => open(const QuizScreen(title: 'Günün maçları', kind: 'gundem'))),
@@ -424,9 +425,6 @@ class _ReactionState extends ConsumerState<ReactionGameScreen> {
   }
 }
 
-typedef _M = ({String id, String title, int now, int goal, int bp});
-final _progressProvider = FutureProvider.autoDispose<Map<String, int>>((ref) => ref.read(gameRepositoryProvider).missionProgress());
-
 class MissionsScreen extends ConsumerStatefulWidget {
   const MissionsScreen({super.key});
   @override
@@ -439,40 +437,25 @@ class _MissionsState extends ConsumerState<MissionsScreen> {
   Future<void> _claim(Iterable<String> ids) async {
     setState(() => _busy = true);
     try {
-      await ref.read(gameRepositoryProvider).claimMissions(ids);
-      if (mounted) showMessage(context, 'Ödülün hesabına eklendi.');
+      final n = await ref.read(gameRepositoryProvider).claimMissions(ids.toList());
+      if (mounted) showMessage(context, n > 0 ? '$n puan hesabına eklendi.' : 'Bu ödülü zaten almıştın.');
     } catch (_) {
-      if (mounted) showMessage(context, 'Ödül alınamadı. Görev koşulu henüz tamamlanmamış olabilir.');
+      if (mounted) showMessage(context, 'Ödül alınamadı. Bağlantını kontrol et.');
     } finally {
-      ref.invalidate(claimedMissionsProvider);
+      ref.invalidate(missionsProvider);
       ref.invalidate(gameStatsProvider);
+      ref.invalidate(shopProvider);
       if (mounted) setState(() => _busy = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final s = ref.watch(gameStatsProvider).valueOrNull;
-    final p = ref.watch(_progressProvider).valueOrNull ?? const <String, int>{};
-    final got = ref.watch(claimedMissionsProvider).valueOrNull ?? const <String>{};
-    final today = <_M>[
-      (id: 'daily_login', title: 'Bugün uygulamaya gir', now: 1, goal: 1, bp: 10),
-      (id: 'daily_game', title: 'Bir oyun oyna', now: s?.gamesPlayed ?? 0, goal: 1, bp: 15),
-      (id: 'daily_quiz', title: 'Spor bilgisinde 3 doğru yap', now: s?.quizBest ?? 0, goal: 3, bp: 25),
-    ];
-    final week = <_M>[
-      (id: 'social_post', title: '3 gönderi paylaş', now: p['posts'] ?? 0, goal: 3, bp: 35),
-      (id: 'social_like', title: '5 gönderi beğen', now: p['likes'] ?? 0, goal: 5, bp: 20),
-      (id: 'social_comment', title: '3 yorum yap', now: p['comments'] ?? 0, goal: 3, bp: 25),
-      (id: 'social_poll', title: '2 ankete oy ver', now: p['poll_votes'] ?? 0, goal: 2, bp: 20),
-      (id: 'social_follow', title: '2 kişiyi takip et', now: p['follows'] ?? 0, goal: 2, bp: 20),
-      (id: 'social_match', title: 'Tanış bölümünde 3 kişiye bak', now: p['fan_match'] ?? 0, goal: 3, bp: 30),
-      (id: 'weekly_games', title: '10 oyun oyna', now: s?.gamesPlayed ?? 0, goal: 10, bp: 75),
-      (id: 'streak_3', title: '3 gün üst üste gel', now: s?.streak ?? 0, goal: 3, bp: 40),
-    ];
-    final ready = [for (final m in [...today, ...week]) if (m.now >= m.goal && !got.contains(m.id)) m.id];
-    Widget row(_M m) {
-      final done = m.now >= m.goal, taken = got.contains(m.id);
+    final all = ref.watch(missionsProvider);
+    final list = all.valueOrNull ?? const <Mission>[];
+    final ready = [for (final m in list) if (m.now >= m.goal && !m.taken) m.id];
+    Widget row(Mission m) {
+      final done = m.now >= m.goal, taken = m.taken;
       return Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
         child: Row(children: [
@@ -491,8 +474,8 @@ class _MissionsState extends ConsumerState<MissionsScreen> {
             child: taken
                 ? const Text('Alındı', textAlign: TextAlign.center, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600))
                 : done
-                    ? FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(0, 42), padding: EdgeInsets.zero), onPressed: _busy ? null : () => _claim([m.id]), child: Text('${m.bp} puan al', maxLines: 1))
-                    : Text('${m.bp} puan', textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyMedium),
+                    ? FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(0, 42), padding: EdgeInsets.zero), onPressed: _busy ? null : () => _claim([m.id]), child: Text('${m.reward} puan al', maxLines: 1))
+                    : Text('${m.reward} puan', textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyMedium),
           ),
         ]),
       );
@@ -502,17 +485,20 @@ class _MissionsState extends ConsumerState<MissionsScreen> {
       appBar: const PageHeader(title: 'Görevler ve ödüller'),
       body: RefreshIndicator(
         onRefresh: () async {
-          ref.invalidate(_progressProvider);
           ref.invalidate(gameStatsProvider);
-          ref.invalidate(claimedMissionsProvider);
+          ref.invalidate(missionsProvider);
         },
         child: ListView(padding: const EdgeInsets.only(bottom: 28), children: [
           const LevelPanel(),
           if (ready.length > 1) Padding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 0), child: FilledButton(onPressed: _busy ? null : () => _claim(ready), child: Text('Hazır ${ready.length} ödülü al'))),
+          if (all.isLoading && list.isEmpty) const Padding(padding: EdgeInsets.all(30), child: Center(child: CircularProgressIndicator())),
+          if (all.hasError && list.isEmpty) EmptyNote(text: 'Görevler yüklenemedi.', action: 'Tekrar dene', onAction: () => ref.invalidate(missionsProvider)),
           const SectionTitle('Bugün'),
-          for (final m in today) ...[row(m), const Divider(indent: 16, endIndent: 16)],
+          for (final m in list.where((x) => !x.weekly)) ...[row(m), const Divider(indent: 16, endIndent: 16)],
           const SectionTitle('Bu hafta'),
-          for (final m in week) ...[row(m), const Divider(indent: 16, endIndent: 16)],
+          for (final m in list.where((x) => x.weekly)) ...[row(m), const Divider(indent: 16, endIndent: 16)],
+          const SectionTitle('Nasıl puan kazanılır'),
+          for (final x in const ['Oyunlar ve sorular: günde en fazla 40 puan', 'Gönderi: 5 puan, günde en fazla 3 gönderi', 'Yorum: 2 puan, günde en fazla 5 yorum', 'Haftanın sıralamasında ilk üç: 100, 60 ve 30 puan. O oyunu en az 5 kişi oynamış olmalı.']) Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 4), child: Text(x, style: Theme.of(context).textTheme.bodyLarge)),
         ]),
       ),
     );

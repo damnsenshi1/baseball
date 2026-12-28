@@ -30,6 +30,7 @@ class FeedItem {
   final String authorUsername;
   final bool isLikedByMe;
   final String authorAvatarUrl;
+  final String authorFrame;
   final String pollQuestion;
   final List<String> pollOptions;
   final List<int> pollVotes;
@@ -76,6 +77,7 @@ class FeedItem {
     this.authorUsername = '',
     this.isLikedByMe = false,
     this.authorAvatarUrl = '',
+    this.authorFrame = '',
     this.pollQuestion = '',
     this.pollOptions = const [],
     this.pollVotes = const [],

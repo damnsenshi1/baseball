@@ -9,6 +9,7 @@ class NotificationRoute {
     final type = v('type').toLowerCase(), actor = v('actor_id'), post = v('post_id');
     if (type == 'dm') return v('peer_id').isEmpty ? '/messages' : '/messages/${v('peer_id')}';
     if (type == 'dm_request') return '/messages';
+    if (type == 'odul') return '/store';
     if (type == 'app_update') return '/settings';
     if (type == 'support_ticket') return '/moderation';
     if (const {'sanction', 'warning', 'moderation', 'moderation_reply'}.contains(type)) return '/support-center';

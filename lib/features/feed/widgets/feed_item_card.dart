@@ -11,6 +11,7 @@ import '../../live_scores/match_card.dart';
 import '../../news/news_share_bus.dart';
 import '../../shared/models/sport_category.dart';
 import '../../social/providers/follow_providers.dart';
+import '../../shop/shop_art.dart';
 import '../models/feed_item.dart';
 import '../providers/feed_providers.dart';
 import 'post_actions.dart';
@@ -48,7 +49,7 @@ class FeedItemCard extends ConsumerWidget {
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 4, 10),
           child: Row(children: [
-            Avatar(name: item.author, url: item.authorAvatarUrl, size: 44, onTap: a.openAuthor),
+            if (FramedAvatar.has(item.authorFrame)) FramedAvatar(frame: item.authorFrame, size: 38, animate: false, child: Avatar(name: item.author, url: item.authorAvatarUrl, size: 38, onTap: a.openAuthor)) else Avatar(name: item.author, url: item.authorAvatarUrl, size: 44, onTap: a.openAuthor),
             const SizedBox(width: 10),
             Expanded(
               child: GestureDetector(

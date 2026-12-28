@@ -198,7 +198,7 @@ class PostsRepository {
     final ids = [for (final p in posts) p['id'].toString()];
     final authors = {for (final p in posts) p['user_id'].toString()}.toList();
     final r = await Future.wait<List<Map<String, dynamic>>>([
-      _client.from('profiles').select('id,username,display_name,avatar_url').inFilter('id', authors),
+      _client.from('profiles').select('id,username,display_name,avatar_url,avatar_frame').inFilter('id', authors),
       _client.rpc('feed_meta', params: {'p_ids': ids}).then((v) => List<Map<String, dynamic>>.from(v as List)),
       _client.from('follows').select('following_id').eq('follower_id', user.id).inFilter('following_id', authors),
       _client.from('post_polls').select('post_id,question,options').inFilter('post_id', ids),
@@ -292,6 +292,7 @@ class PostsRepository {
       userId: s(post['user_id']),
       authorUsername: username,
       authorAvatarUrl: s(profile['avatar_url']),
+      authorFrame: s(profile['avatar_frame']),
       tags: [if (s(post['topic']).isNotEmpty) s(post['topic'])],
       pollQuestion: s(poll?['question']),
       pollOptions: [for (final o in (poll?['options'] as List?) ?? const []) o.toString()],

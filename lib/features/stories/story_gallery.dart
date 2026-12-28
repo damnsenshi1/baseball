@@ -31,7 +31,7 @@ class _Gallery extends StatefulWidget {
   State<_Gallery> createState() => _GalleryState();
 }
 
-class _GalleryState extends State<_Gallery> {
+class _GalleryState extends State<_Gallery> with WidgetsBindingObserver {
   static const _size = 80;
   List<AssetPathEntity> _albums = const [];
   AssetPathEntity? _album;
@@ -42,14 +42,24 @@ class _GalleryState extends State<_Gallery> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     widget.scroll.addListener(_more);
     _open();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     widget.scroll.removeListener(_more);
     super.dispose();
+  }
+
+  // Telefon ayarından izin verip dönünce galeri kendiliğinden açılır.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState s) async {
+    if (s != AppLifecycleState.resumed || !_denied) return;
+    // Soru penceresi yeniden açılmasın diye önce durum okunur.
+    if ((await PhotoManager.getPermissionState(requestOption: const PermissionRequestOption())).hasAccess && mounted) await _open();
   }
 
   Future<void> _open() async {

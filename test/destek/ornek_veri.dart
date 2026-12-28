@@ -1,4 +1,8 @@
+import 'dart:io';
+
 import 'sahte_sunucu.dart';
+
+const magazaVitrini = {'fire_frame', 'konfeti_theme', 'kupa_badge', 'altin_card'};
 
 const ben = '00000000-0000-4000-8000-000000000001', emre = '00000000-0000-4000-8000-000000000002', selin = '00000000-0000-4000-8000-000000000003', burak = '00000000-0000-4000-8000-000000000004';
 String post(int n) => '10000000-0000-4000-8000-${n.toString().padLeft(12, '0')}';
@@ -113,6 +117,24 @@ FakeBackend ornekSunucu(String yerel) {
     'game_finish': (_) => {'bp': 3, 'xp': 18, 'best': 12, 'record': false},
     'my_game_bests': (_) => [{'game': 'penalti', 'best': 12, 'plays': 5}],
     'game_board': (_) => [{'place': 1, 'user_id': emre, 'name': 'Emre Mutlu', 'avatar': '', 'score': 17, 'is_me': false}, {'place': 2, 'user_id': ben, 'name': 'Furkan Karakaya', 'avatar': '', 'score': 12, 'is_me': true}],
+    'shop': (_) => {
+          'bp': 385,
+          'ends_at': DateTime.now().toUtc().add(const Duration(days: 4, hours: 3)).toIso8601String(),
+          'items': [
+            for (final m in RegExp(r"^  (?:values )?\('(\w+)','(\w+)','([^']+)','([^']+)','(\w+)',(\d+),(\w+),", multiLine: true).allMatches(File('supabase/migrations/20261228110000_ekonomi_magaza.sql').readAsStringSync()))
+              if (m[7] == 'false')
+                {'code': m[1], 'slot': m[2], 'name': m[3], 'desc': m[4], 'rarity': m[5], 'price': magazaVitrini.contains(m[1]) ? int.parse(m[6]!) * 3 ~/ 4 : int.parse(m[6]!), 'full': int.parse(m[6]!), 'deal': magazaVitrini.contains(m[1]), 'plus': false, 'owned': m[6] == '0' || const {'fb_badge', 'dikis_frame', 'mac_gecesi_theme'}.contains(m[1])},
+          ],
+        },
+    'shop_buy': (_) => {'ok': true, 'already': false, 'bp': 285},
+    'shop_wear': (_) => null,
+    'claim_missions': (_) => 5,
+    'my_missions': (_) => [
+          {'id': 'daily_login', 'title': 'Bugün uygulamaya gir', 'weekly': false, 'now': 1, 'goal': 1, 'reward': 5, 'taken': false},
+          {'id': 'daily_quiz', 'title': 'Bir soru turunda 3 doğru yap', 'weekly': false, 'now': 2, 'goal': 3, 'reward': 10, 'taken': false},
+          {'id': 'weekly_games', 'title': '10 oyun oyna', 'weekly': true, 'now': 10, 'goal': 10, 'reward': 40, 'taken': true},
+          {'id': 'social_post', 'title': '3 gönderi paylaş', 'weekly': true, 'now': 1, 'goal': 3, 'reward': 30, 'taken': false},
+        ],
     'mfa_ok': (_) => true,
     'my_monetization': (_) => {'plus': false, 'plus_until': null, 'plus_on': false, 'every': 8, 'sponsors': <Object>[]},
     'is_plus': (_) => false,
