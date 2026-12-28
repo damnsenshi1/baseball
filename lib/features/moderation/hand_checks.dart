@@ -21,7 +21,7 @@ const handChecks = <HandCheck>[
   (id: 'etkinlik', title: 'Topluluk etkinliği', how: 'İki kişilik etkinlik aç; üyelere bildirim gitsin, kadro dolunca üçüncü kişi alınmasın.', route: '/communities'),
   (id: 'takim', title: 'Takım seçme ve takım sayfası', how: 'Logolardan takımını seç. Seçtiğin takıma dokununca maçları, sırası ve taraftarları gelsin.', route: '/favorites'),
   (id: 'kultur', title: 'Spor kültürü', how: 'Bir yapıma puan ver, yorum yaz, listene ekle. Yönetim, Kültür sekmesinden yeni yapım ekle.', route: '/sport-culture'),
-  (id: 'oyun', title: 'Oyunlar', how: 'Frikik, penaltı, kaleci, basket ve beyzbolu kolay ve zorda dene: takılmadan aksın, ses gelsin, skor sıralamaya yazılsın.', route: '/game'),
+  (id: 'oyun', title: 'Oyunlar', how: 'Frikik, penaltı, kaleci, basket ve beyzbolu kolay ve zorda dene: takılmadan aksın, top parmağını bıraktığın yere ve çizdiğin kavisle gitsin, ses gelsin, skor sıralamaya yazılsın.', route: '/game'),
   (id: 'reklam', title: 'Reklam', how: 'Yönetim, Gelir sekmesinden deneme reklamı ekleyip aç; ana sayfada ve videolarda çıkmalı.', route: '/home'),
   (id: 'plus', title: 'Plus sayfası', how: 'Gelir sekmesinden kendine Plus hediye et; rozet ve özel çerçeve açılmalı.', route: '/plus'),
   (id: 'kamera', title: 'Hikâye kamerası', how: 'Fotoğraf ve video çek, galeriden seç, yazı ve çizim ekle.', route: '/story/create'),

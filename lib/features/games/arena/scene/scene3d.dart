@@ -65,6 +65,10 @@ class Mesh {
 /// Tuvale gerçek perspektif, ışık ve gölgeyle çizen küçük üç boyut motoru.
 /// Her karede [begin], cisimler, sonra [flush].
 class Scene {
+  Scene() : _max = 26000;
+
+  /// Yalnızca hesap için; çizim belleği ayırmaz.
+  Scene.lens() : _max = 0;
   static const near = .12;
   late Canvas canvas;
   late Size size;
@@ -79,10 +83,10 @@ class Scene {
   /// 0 tam, 1 hafif, 2 en hafif. Telefon yetişemiyorsa oyun ekranı yükseltir.
   static int detail = 0;
 
-  static const _max = 26000;
-  final _pos = Float32List(_max * 6), _outPos = Float32List(_max * 6);
-  final _col = Int32List(_max * 3), _outCol = Int32List(_max * 3);
-  final _key = Float32List(_max);
+  final int _max;
+  late final _pos = Float32List(_max * 6), _outPos = Float32List(_max * 6);
+  late final _col = Int32List(_max * 3), _outCol = Int32List(_max * 3);
+  late final _key = Float32List(_max);
   final _bucket = Int32List(1025);
   int _n = 0;
 

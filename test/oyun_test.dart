@@ -43,7 +43,7 @@ int kaleyeVur(KickGame Function() yeni, double pay, int tohum, {bool falso = fal
     if (bekle < 25) return;
     final hedef = g.target ?? V3((g.keeperX.abs() > .1 ? -g.keeperX.sign : (r.nextBool() ? 1 : -1)) * (pay < .6 ? 3.2 : 2.75), pay < .6 ? 1.75 : 1.5, 0);
     final to = V3(hedef.x + gauss(r) * .62 * pay, max(.11, hedef.y + gauss(r) * .48 * pay), 0);
-    g.shootAt(to, ((to.y - .11) / 2.7).clamp(0, 1.2).toDouble(), falso ? hedef.x.sign * .6 : 0);
+    g.shootAt(to, .65, falso ? hedef.x.sign * 2.4 : 0);
     sonuc.update('${g.runtimeType}${g.level} ${g.path!.end.name}', (v) => v + 1, ifAbsent: () => 1);
   });
   expect(g.over, isTrue);
@@ -72,18 +72,58 @@ void main() {
     expect(orta / 3, lessThan(1));
   });
 
-  test('penaltı: parmağın gösterdiği yere gider', () {
-    final g = PenaltyGame(1, 1)..size = const Size(360, 760);
-    g.shoot(const Offset(1000, -1400), 0);
+  /// Toptan [son] noktasına, ortada [kavis] kadar yana açılarak çeker.
+  void cek(KickGame g, Offset son, double kavis, {double sure = .22}) {
+    g.scene.begin(Canvas(ui.PictureRecorder()), g.size, g.aimCamera);
+    final top = g.scene.project(g.spot + V3.up * .11)!, d = son - top, n = Offset(-d.dy, d.dx) / d.distance;
+    g.down(top);
+    for (var i = 1; i <= 14; i++) {
+      final k = i / 14;
+      g.move(top + d * k + n * (4 * k * (1 - k) * kavis), 5 + k * sure);
+    }
+    g.up(son, 5 + sure);
+  }
+
+  test('top parmağın bırakıldığı yere, çizilen kavisle gider', () {
+    for (final yeni in [() => PenaltyGame(1, 3), () => FreekickGame(4, 3)]) {
+      for (final hedef in const [V3(3.1, 1.7, 0), V3(-3, .6, 0), V3(1.2, 1.9, 0), V3(-2.2, 1.4, 0)]) {
+        for (final kavis in [-55.0, 0.0, 55.0]) {
+          final g = yeni()..size = const Size(360, 780);
+          g.scene.begin(Canvas(ui.PictureRecorder()), g.size, g.aimCamera);
+          final son = g.scene.project(hedef)!;
+          cek(g, son, kavis);
+          final p = g.path!, sebep = '$hedef kavis $kavis';
+          expect((p.to - hedef).length, lessThan(.12), reason: sebep);
+          // Yay çizerek yükselmesi dışında top ekranda parmağın yolunu izler.
+          g.scene.begin(Canvas(ui.PictureRecorder()), g.size, g.aimCamera);
+          final a = g.scene.project(p.from)!, d = son - a, n = Offset(-d.dy, d.dx) / d.distance;
+          for (var i = 1; i < 20; i++) {
+            final k = i / 20, duz = V3.lerp(p.from, p.to, k), o = g.scene.project(V3(p.flight(p.time * k).x, duz.y, duz.z))!;
+            var enAz = 999.0;
+            for (var j = 0; j <= 200; j++) {
+              final q = j / 200;
+              enAz = min(enAz, (a + d * q + n * (4 * q * (1 - q) * kavis) - o).distance);
+            }
+            expect(enAz, lessThan(6), reason: '$sebep k=$k');
+          }
+        }
+      }
+    }
+  });
+
+  test('kısa çekiş aynı doğrultuda yerden gider, geri çekiş iptal eder, hızlı çekiş serttir', () {
+    final g = PenaltyGame(1, 2)..size = const Size(360, 780);
+    g.scene.begin(Canvas(ui.PictureRecorder()), g.size, g.aimCamera);
+    final top = g.scene.project(g.spot + V3.up * .11)!;
+    cek(g, top + const Offset(40, 60), 0);
+    expect(g.phase, KickPhase.aim);
+    cek(g, top + const Offset(45, -90), 0);
     expect(g.path!.to.x, greaterThan(1));
-    g.path = null;
-    g.phase = KickPhase.aim;
-    g.shoot(const Offset(-1000, -1400), 0);
-    expect(g.path!.to.x, lessThan(-1));
-    g.path = null;
-    g.phase = KickPhase.aim;
-    g.shoot(const Offset(0, -4000), 0);
-    expect(g.path!.end, KickEnd.wide);
+    expect(g.path!.to.y, lessThan(.3));
+    final hizli = PenaltyGame(1, 2)..size = const Size(360, 780), yavas = PenaltyGame(1, 2)..size = const Size(360, 780);
+    cek(hizli, const Offset(250, 370), 0, sure: .1);
+    cek(yavas, const Offset(250, 370), 0, sure: 1.2);
+    expect(hizli.path!.time, lessThan(yavas.path!.time - .2));
   });
 
   test('frikik: sekiz vuruş, baraj düz ve alçak topu keser, falso işe yarar', () {
@@ -110,11 +150,11 @@ void main() {
     for (final (i, o) in const [Offset(140, 520), Offset(160, 440), Offset(140, 360), Offset(100, 280)].indexed) {
       f.add(o, i * .03 + .03);
     }
-    expect(f.bend(), greaterThan(.3));
+    expect(f.bend(), greaterThan(.12));
     final g = FreekickGame(1, 1)..size = const Size(360, 760);
-    g.shootAt(V3.zero.withY(1.5), .4, f.bend());
+    g.shootAt(V3.zero.withY(1.5), .4, f.bend() * 8);
     final orta = g.path!.flight(g.path!.time / 2), duz = V3.lerp(g.path!.from, g.path!.to, .5);
-    expect(orta.x, greaterThan(duz.x + .5));
+    expect(orta.x, greaterThan(duz.x + .3));
   });
 
   test('kaleci: yetişen kurtarır, üç golde biter, hızlanır', () {
