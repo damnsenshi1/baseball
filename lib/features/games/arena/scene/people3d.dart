@@ -2,7 +2,6 @@ import 'dart:math';
 
 import 'package:flutter/painting.dart';
 
-import '../arena_game.dart' show drawText;
 import 'scene3d.dart';
 
 /// Forma ve görünüş.
@@ -75,7 +74,7 @@ void drawPerson(Scene s, Pose p, Kit k, {String number = ''}) {
 void drawNumber(Scene s, Pose p, String number, Color color) {
   final back = p.pelvis + p.up * .36 - p.front * .122;
   if ((s.camera.pos - back).dot(p.front) > 0) return;
-  s.onPlane(back, p.right * .01, p.up * -.01, (c) => drawText(c, number, Offset.zero, 26, color));
+  s.label(number, color, back, p.right, p.up, .24, .26);
 }
 
 void shadowPerson(Scene s, Pose p) {

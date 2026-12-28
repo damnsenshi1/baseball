@@ -201,7 +201,7 @@ class KeeperGame extends ArenaGame {
     }
     scene.flush();
     stadium.drawConfetti(scene);
-    drawVignette(canvas, s);
+    drawVignette(scene);
     if (_shake > .55 && conceded > 0) canvas.drawRect(Offset.zero & s, fill(Palet.red.withValues(alpha: (_shake - .55) * .5)));
     if (thrown == 0 && !cover) drawText(canvas, 'Parmağını sürükle, eldivenler gelsin', Offset(s.width / 2, s.height * .84), 22, Colors.white, maxWidth: s.width * .9);
   }

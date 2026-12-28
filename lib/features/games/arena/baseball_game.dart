@@ -190,13 +190,19 @@ class BaseballGame extends ArenaGame {
     final pitcher = _pitcher();
     final out = [for (final (x, z) in const [(-26.0, -34.0), (22.0, -38.0), (-34.0, -74.0), (2.0, -84.0), (36.0, -72.0)]) standing(V3(x, 0, z), const V3(0, 0, 1), clock + x, spread: .25)];
     final flying = _phase == _B.pitch || _phase == _B.hit, ball = flying ? _ball() : V3.zero;
-    scene.openShadows();
+    scene.openShadows(const Color(0xFF875A36));
     shadowPerson(scene, pitcher);
     shadowPerson(scene, batter);
     scene.shadow(hands, hands + dir * .85, .06);
-    out.forEach(_shadow);
-    if (flying) scene.ballShadow(ball, max(.06, 1.6 / scene.scaleAt(ball)));
     scene.closeShadows();
+    scene.openShadows();
+    out.forEach(_shadow);
+    scene.closeShadows();
+    if (flying) {
+      scene.openShadows(const Color(0x57000000));
+      scene.ballShadow(ball, max(.06, 1.6 / scene.scaleAt(ball)));
+      scene.closeShadows();
+    }
 
     // Vuruş kutusu
     if (_phase != _B.hit) {
@@ -237,7 +243,7 @@ class BaseballGame extends ArenaGame {
       ..limb(hands + dir * .58, hands + dir * .88, .034, .038, 0xFFD9A066, shine: .3, bias: .02)
       ..flush();
     stadium.drawConfetti(scene);
-    drawVignette(canvas, s);
+    drawVignette(scene);
     if (_phase == _B.pitch || _phase == _B.windup) drawText(canvas, _phase == _B.windup ? 'Hazırlan' : _kind, Offset(s.width / 2, s.height * .9), 24, Colors.white, alpha: .95);
     if (_phase == _B.hit && _t > .8) drawText(canvas, '${V3(_ball().x, 0, _ball().z).length.round()} metre', Offset(s.width / 2, s.height * .8), 34, Palet.cream);
   }

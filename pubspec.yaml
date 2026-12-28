@@ -1,7 +1,7 @@
 name: sport_hub
 description: BASEBALL premium sports social network
 publish_to: 'none'
-version: 1.9.0+63
+version: 1.9.1+64
 
 environment:
   sdk: '>=3.9.0 <4.0.0'
@@ -55,6 +55,7 @@ flutter:
   assets:
     - assets/audio/
     - assets/branding/
+    - assets/games/
   # Barlow, SIL Open Font License 1.1 (assets/fonts/OFL.txt)
   fonts:
     - family: Barlow
