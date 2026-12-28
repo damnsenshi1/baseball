@@ -146,6 +146,21 @@ class PostsRepository {
     return _hydrate(List<Map<String, dynamic>>.from(raw as List));
   }
 
+  /// Takımın adı geçen ya da maçı eklenmiş gönderiler.
+  Future<List<FeedItem>> teamPosts(String name) async {
+    final q = name.replaceAll(RegExp(r'["%,()\\]'), ' ').trim();
+    if (q.length < 3) return const [];
+    final tag = q.toLowerCase().replaceAll(' ', '');
+    final raw = await _client
+        .from('posts')
+        .select(_postColumns)
+        .or('content.ilike."%$q%",content.ilike."%#$tag%",match_info->>home.eq."$q",match_info->>away.eq."$q"')
+        .eq('is_hidden', false)
+        .order('created_at', ascending: false)
+        .limit(20);
+    return _hydrate(List<Map<String, dynamic>>.from(raw as List));
+  }
+
   Future<List<FeedItem>> getMyPosts() async {
     final user = _client.auth.currentUser;
     if (user == null) return [];

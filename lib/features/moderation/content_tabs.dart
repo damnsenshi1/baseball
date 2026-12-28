@@ -8,6 +8,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/design/bb.dart';
 import '../../core/social/people_picker.dart';
+import '../communities/communities_screen.dart' show communitySports;
+import '../culture/sport_culture_screen.dart' show CultureItem, cultureCatalog;
 import '../feed/widgets/post_actions.dart' show cleanPostText;
 import '../profile/data/game_repository.dart';
 import '../shop/shop.dart';
@@ -546,4 +548,218 @@ class _QuestionFormState extends State<_QuestionForm> {
           ],
         ]),
       );
+}
+
+/// Bütün topluluklar. İçeriği görmek için topluluk açılır; özel toplulukların sohbeti burada okunmaz.
+class CommunitiesTab extends StatefulWidget {
+  const CommunitiesTab({super.key, required this.admin});
+  final bool admin;
+  @override
+  State<CommunitiesTab> createState() => _CommunitiesTabState();
+}
+
+class _CommunitiesTabState extends State<CommunitiesTab> {
+  final _q = TextEditingController();
+  List<_Row>? _list;
+  bool _failed = false;
+  Timer? _wait;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _wait?.cancel();
+    _q.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final r = _rows(await _db.rpc('staff_communities', params: {'p_query': _q.text.trim()}));
+      if (!mounted) return;
+      setState(() {
+        _list = r;
+        _failed = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _failed = true);
+    }
+  }
+
+  Future<void> _close(_Row r) async {
+    if (!await askConfirm(context, title: '${r['name']} kapatılsın mı?', text: 'Mesajları, etkinlikleri ve üyelikleri kalıcı olarak silinir. Kurucusuna haber verilir.', yes: 'Topluluğu kapat', danger: true)) return;
+    try {
+      await _db.rpc('staff_community_delete', params: {'p_id': r['id']});
+      await _load();
+      if (mounted) showMessage(context, '${r['name']} kapatıldı.');
+    } catch (e) {
+      if (mounted) showMessage(context, _why(e));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final list = _list, c = Theme.of(context).colorScheme;
+    return Column(children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+        child: TextField(
+          controller: _q,
+          decoration: const InputDecoration(hintText: 'Topluluk ara', prefixIcon: Icon(Icons.search_rounded)),
+          onChanged: (_) {
+            _wait?.cancel();
+            _wait = Timer(const Duration(milliseconds: 400), _load);
+          },
+        ),
+      ),
+      Expanded(
+        child: _failed
+            ? EmptyNote(text: 'Topluluklar yüklenemedi.', action: 'Tekrar dene', onAction: _load)
+            : list == null
+                ? const Center(child: CircularProgressIndicator())
+                : list.isEmpty
+                    ? const EmptyNote(text: 'Topluluk yok.')
+                    : RefreshIndicator(
+                        onRefresh: _load,
+                        child: ListView(padding: const EdgeInsets.only(bottom: 28), children: [
+                          for (final r in list)
+                            ListTile(
+                              leading: Avatar(name: '${r['name']}', url: '${r['avatar_url'] ?? ''}', size: 46),
+                              title: Text('${r['name']}'),
+                              subtitle: Text('Kurucu: ${r['owner'] ?? 'yok'}\n${r['is_private'] == true ? 'Özel' : 'Açık'}, ${r['members']} üye, ${r['items']} paylaşım, ${r['messages']} mesaj'),
+                              isThreeLine: true,
+                              trailing: widget.admin ? IconButton(tooltip: 'Topluluğu kapat', onPressed: () => _close(r), icon: Icon(Icons.delete_outline_rounded, color: c.error)) : null,
+                              onTap: () => context.push('/communities/${r['id']}'),
+                            ),
+                        ]),
+                      ),
+      ),
+    ]);
+  }
+}
+
+/// Spor kültürü listesi: yeni yapım ekle, var olanı düzelt ya da gizle.
+class CultureTab extends StatefulWidget {
+  const CultureTab({super.key});
+  @override
+  State<CultureTab> createState() => _CultureTabState();
+}
+
+class _CultureTabState extends State<CultureTab> {
+  Map<String, _Row>? _own;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final r = await _db.from('culture_items').select().order('created_at', ascending: false);
+      if (!mounted) return;
+      setState(() {
+        _own = {for (final x in r) '${x['key']}': x};
+        _failed = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _failed = true);
+    }
+  }
+
+  Future<void> _edit([_Row? row]) async {
+    final v = await Navigator.of(context).push<_Row>(MaterialPageRoute(builder: (_) => _CultureForm(row: row)));
+    if (v == null) return;
+    try {
+      await _db.from('culture_items').upsert(v, onConflict: 'key');
+      await _load();
+      if (mounted) showMessage(context, '${v['title']} kaydedildi.');
+    } catch (e) {
+      if (mounted) showMessage(context, _why(e));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final own = _own;
+    if (own == null) return _failed ? EmptyNote(text: 'Liste yüklenemedi.', action: 'Tekrar dene', onAction: _load) : const Center(child: CircularProgressIndicator());
+    _Row base(CultureItem x) => {'key': x.key, 'title': x.title, 'type': x.type, 'sport': x.sport, 'summary': x.summary, 'details': x.details, 'hidden': false};
+    final all = [...own.values, for (final x in cultureCatalog) if (!own.containsKey(x.key)) base(x)];
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(padding: const EdgeInsets.only(bottom: 28), children: [
+        Padding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 8), child: FilledButton.icon(onPressed: _edit, icon: const Icon(Icons.add_rounded), label: const Text('Yapım ekle'))),
+        for (final r in all)
+          ListTile(
+            title: Text('${r['title']}'),
+            subtitle: Text('${r['sport']}, ${'${r['type']}'.toLowerCase()}${r['hidden'] == true ? ', gizli' : ''}'),
+            trailing: const Icon(Icons.edit_outlined),
+            onTap: () => _edit(r),
+          ),
+      ]),
+    );
+  }
+}
+
+class _CultureForm extends StatefulWidget {
+  const _CultureForm({this.row});
+  final _Row? row;
+  @override
+  State<_CultureForm> createState() => _CultureFormState();
+}
+
+class _CultureFormState extends State<_CultureForm> {
+  static const _types = ['Film', 'Dizi', 'Belgesel', 'Anime', 'Kitap'];
+  late final _title = TextEditingController(text: '${widget.row?['title'] ?? ''}'), _summary = TextEditingController(text: '${widget.row?['summary'] ?? ''}'), _details = TextEditingController(text: '${widget.row?['details'] ?? ''}');
+  late final _type = {for (final t in _types) if ('${widget.row?['type'] ?? ''}'.contains(t)) t};
+  late String _sport = '${widget.row?['sport'] ?? 'Futbol'}';
+  late bool _hidden = widget.row?['hidden'] == true;
+  String? _error;
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _summary.dispose();
+    _details.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final title = _title.text.trim(), summary = _summary.text.trim();
+    final e = title.isEmpty ? 'Adını yaz.' : _type.isEmpty ? 'Türünü seç.' : summary.length < 5 ? 'Kısa tanıtımını yaz.' : null;
+    if (e != null) return setState(() => _error = e);
+    final extra = [for (final x in '${widget.row?['type'] ?? ''}'.split(', ')) if (x.isNotEmpty && !_types.contains(x)) x];
+    Navigator.pop(context, <String, dynamic>{
+      'key': widget.row?['key'] ?? 'ek-${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}',
+      'title': title, 'type': [..._type, ...extra].join(', '), 'sport': _sport, 'summary': summary, 'details': _details.text.trim(), 'hidden': _hidden, //
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sports = {_sport, for (final x in cultureCatalog) x.sport, ...communitySports.where((x) => x != 'Genel' && x != 'Diğer')}.toList()..sort();
+    return Scaffold(
+      appBar: PageHeader(title: widget.row == null ? 'Yapım ekle' : 'Yapımı düzenle'),
+      body: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 28), children: [
+        TextField(controller: _title, maxLength: 80, decoration: const InputDecoration(labelText: 'Adı', counterText: '')),
+        const SizedBox(height: 14),
+        Wrap(spacing: 8, runSpacing: 8, children: [for (final t in _types) FilterChip(label: Text(t), selected: _type.contains(t), onSelected: (v) => setState(() => v ? _type.add(t) : _type.remove(t)))]),
+        const SizedBox(height: 14),
+        DropdownButtonFormField<String>(initialValue: _sport, isExpanded: true, decoration: const InputDecoration(labelText: 'Spor'), items: [for (final s in sports) DropdownMenuItem(value: s, child: Text(s))], onChanged: (v) => _sport = v ?? _sport),
+        const SizedBox(height: 14),
+        TextField(controller: _summary, maxLength: 200, minLines: 2, maxLines: 4, decoration: const InputDecoration(labelText: 'Kısa tanıtım')),
+        const SizedBox(height: 8),
+        TextField(controller: _details, maxLength: 1200, minLines: 3, maxLines: 8, decoration: const InputDecoration(labelText: 'Uzun tanıtım')),
+        if (widget.row != null) SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Listede gizle'), value: _hidden, onChanged: (v) => setState(() => _hidden = v)),
+        if (_error != null) Padding(padding: const EdgeInsets.only(bottom: 10), child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 16))),
+        const SizedBox(height: 8),
+        FilledButton(onPressed: _save, child: const Text('Kaydet')),
+      ]),
+    );
+  }
 }

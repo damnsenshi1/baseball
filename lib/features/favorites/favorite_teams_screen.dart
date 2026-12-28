@@ -1,221 +1,212 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import '../../core/design/bb.dart';
 
+import '../../core/design/bb.dart';
 import '../../providers/user_provider.dart';
 import '../../services/sports_apis.dart';
-import '../shared/models/sports_catalog.dart';
+import '../live_scores/live_scores_screen.dart' show TeamLogo;
+import '../live_scores/match_data.dart' show teamKey;
+import '../teams/team_data.dart';
+import '../teams/team_screen.dart' show teamLocation;
 
+/// Takım seçme: lig lig logolar, arama ve tuttuğun takımlar.
 class FavoriteTeamsScreen extends ConsumerStatefulWidget {
   const FavoriteTeamsScreen({super.key});
-
   @override
-  ConsumerState<FavoriteTeamsScreen> createState() => _FavoriteTeamsScreenState();
+  ConsumerState<FavoriteTeamsScreen> createState() => _FavoriteTeamsState();
 }
 
-class _FavoriteTeamsScreenState extends ConsumerState<FavoriteTeamsScreen> {
-  final _search = TextEditingController();
-  Timer? _debounce;
-  List<_TeamCandidate> _remote = const [];
-  bool _remoteLoading = false;
-  String _query = '';
-  final Set<String> _pending = <String>{};
-
-  @override
-  void initState() {
-    super.initState();
-    _search.addListener(_onSearchChanged);
-  }
+class _FavoriteTeamsState extends ConsumerState<FavoriteTeamsScreen> {
+  final _search = TextEditingController(), _pending = <String>{};
+  Timer? _wait;
+  List<Team> _remote = const [];
+  bool _looking = false;
+  String _q = '';
+  League? _league = teamLeagues.first;
 
   @override
   void dispose() {
-    _debounce?.cancel();
-    _search
-      ..removeListener(_onSearchChanged)
-      ..dispose();
+    _wait?.cancel();
+    _search.dispose();
     super.dispose();
   }
 
-  void _onSearchChanged() {
-    final q = _search.text.trim();
-    if (q == _query) return;
+  void _typed(String v) {
+    final q = v.trim();
     setState(() {
-      _query = q;
-      if (q.length < 2) _remote = const [];
+      _q = q;
+      _remote = const [];
+      _looking = q.length > 2;
     });
-    _debounce?.cancel();
-    if (q.length < 2) return;
-    _debounce = Timer(const Duration(milliseconds: 450), () => _searchRemote(q));
+    _wait?.cancel();
+    if (q.length > 2) _wait = Timer(const Duration(milliseconds: 450), () => _more(q));
   }
 
-  Future<void> _searchRemote(String q) async {
-    if (!mounted || q != _query || q.length < 2) return;
-    setState(() => _remoteLoading = true);
+  /// Liglerde olmayan takımlar ikinci kaynaktan aranır.
+  Future<void> _more(String q) async {
+    var out = const <Team>[];
     try {
-      final raw = await SportsDbApi.team(q);
-      final teams = raw is Map ? raw['teams'] : null;
-      final out = <_TeamCandidate>[];
-      if (teams is List) {
-        for (final row in teams) {
-          if (row is! Map) continue;
-          final name = (row['strTeam'] ?? '').toString().trim();
-          if (name.isEmpty) continue;
-          out.add(_TeamCandidate(
-            name: name,
-            sport: (row['strSport'] ?? 'Spor').toString().trim(),
-            league: (row['strLeague'] ?? '').toString().trim(),
-            country: (row['strCountry'] ?? '').toString().trim(),
-            badge: (row['strBadge'] ?? row['strTeamBadge'] ?? '').toString().trim(),
-          ));
-        }
-      }
-      if (mounted && q == _query) {
-        setState(() => _remote = _dedupe(out));
-      }
+      final r = await SportsDbApi.team(Uri.encodeQueryComponent(q));
+      out = [
+        for (final x in (r is Map ? r['teams'] as List? : null) ?? const [])
+          if ('${x['strTeam'] ?? ''}'.isNotEmpty) Team(name: '${x['strTeam']}', logo: '${x['strBadge'] ?? x['strTeamBadge'] ?? ''}', leagueTitle: '${x['strLeague'] ?? ''}'),
+      ];
     } catch (_) {
-      if (mounted && q == _query) setState(() => _remote = const []);
-    } finally {
-      if (mounted && q == _query) setState(() => _remoteLoading = false);
+      // Liglerden gelen sonuçlar yerinde kalır.
     }
+    if (mounted && q == _q) setState(() {
+        _remote = out;
+        _looking = false;
+      });
   }
 
-  List<_TeamCandidate> get _catalogTeams {
-    final out = <_TeamCandidate>[];
-    for (final league in sportsCatalog) {
-      for (final team in league.teams) {
-        // Favori takım ekranına konu/organizasyon gibi takım olmayan katalog
-        // öğelerini karıştırmıyoruz. Spor/lig takipleri ayrı ekranda yönetilir.
-        out.add(_TeamCandidate(
-          name: team,
-          sport: league.sport,
-          league: league.league,
-        ));
-      }
-    }
-    return _dedupe(out);
-  }
-
-  List<_TeamCandidate> _dedupe(List<_TeamCandidate> values) {
-    final seen = <String>{};
-    return [
-      for (final value in values)
-        if (seen.add(_norm(value.name))) value,
-    ];
-  }
-
-  Set<String> _selectedNames() {
-    // Tek doğru kaynak user_favorite_teams -> userProfileProvider.
-    // followed_entities sadece kişiselleştirme aynasıdır; sayaç/seçili durumu
-    // için kullanılırsa DB yarışı sonrası 1/3 gibi çelişkiler oluşur.
-    return <String>{...ref.watch(userProfileProvider).favoriteTeams};
-  }
-
-  bool _isSelected(String name, Set<String> selected) {
-    final target = _norm(name);
-    return selected.any((x) => _norm(x) == target);
-  }
-
-  Future<void> _setFavorite(_TeamCandidate team, bool enabled) async {
-    final key = _norm(team.name);
-    if (_pending.contains(key)) return;
-    setState(() => _pending.add(key));
+  Future<void> _toggle(Team t, List<String> favorites) async {
+    if (!_pending.add(t.key)) return;
+    HapticFeedback.selectionClick();
+    setState(() {});
+    final saved = favorites.where((x) => teamKey(x) == t.key).firstOrNull;
     try {
-      await ref.read(userProfileProvider.notifier).setTeamFavorite(team.name, enabled);
-      if (mounted) {
-        showMessage(context, enabled ? '${team.name} favorilerinde. Maçlarını sana haber vereceğiz.' : '${team.name} favorilerinden çıktı.');
-      }
+      await ref.read(userProfileProvider.notifier).setTeamFavorite(saved ?? t.name, saved == null);
+      ref.invalidate(teamFansProvider(t.name));
     } catch (_) {
-      // İlk yazma başarılı ikinci yazma başarısız olsa bile kullanıcı profili
-      // yeniden yüklenerek ekrandaki durum DB ile aynı hale getirilir.
       await ref.read(userProfileProvider.notifier).load();
-      if (mounted) {
-        showMessage(context, 'Kaydedilemedi. Bağlantını kontrol edip tekrar dene.');
-      }
+      if (mounted) showMessage(context, 'Kaydedilemedi. Bağlantını kontrol edip tekrar dene.');
     } finally {
-      if (mounted) setState(() => _pending.remove(key));
+      if (mounted) setState(() => _pending.remove(t.key));
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final selected = _selectedNames();
-    final selectedSorted = selected.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
-    final q = _norm(_query);
-
-    final locals = _catalogTeams.where((x) {
-      if (q.isEmpty) return true;
-      return _norm('${x.name} ${x.league} ${x.sport} ${x.country}').contains(q);
-    }).toList();
-    final localNames = locals.map((e) => _norm(e.name)).toSet();
-    final remote = _remote.where((e) => !localNames.contains(_norm(e.name))).toList();
-    final visible = [...locals, ...remote];
-
+    final favorites = ref.watch(userProfileProvider.select((p) => p.favoriteTeams));
+    final mine = {for (final f in favorites) teamKey(f)};
+    final all = ref.watch(allTeamsProvider), c = Theme.of(context).colorScheme, t = Theme.of(context).textTheme;
+    final known = all.valueOrNull ?? const <Team>[];
+    final q = teamKey(_q);
+    final List<Team> list;
+    if (q.isNotEmpty) {
+      final hits = [for (final x in known) if (x.key.contains(q) || teamKey(x.leagueTitle).contains(q)) x], seen = {for (final x in hits) x.key};
+      list = [...hits, for (final x in _remote) if (seen.add(x.key)) x];
+    } else {
+      list = _league == null ? plainTeams : ref.watch(leagueTeamsProvider(_league!)).valueOrNull ?? const [];
+    }
+    final loading = q.isNotEmpty ? all.isLoading || _looking : _league != null && ref.watch(leagueTeamsProvider(_league!)).isLoading;
+    final failed = q.isEmpty && _league != null && ref.watch(leagueTeamsProvider(_league!)).hasError;
     return Scaffold(
-      appBar: PageHeader(title: 'Favori takımlarım', actions: [IconButton(tooltip: 'Maç bildirimleri', onPressed: () => context.push('/settings/notifications'), icon: const Icon(Icons.notifications_none_rounded))]),
-      body: ListView(padding: const EdgeInsets.only(bottom: 28), children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-          child: TextField(
-            controller: _search,
-            textInputAction: TextInputAction.search,
-            decoration: InputDecoration(
-              prefixIcon: const Icon(Icons.search_rounded),
-              hintText: 'Takım ara',
-              suffixIcon: _query.isEmpty ? null : IconButton(tooltip: 'Temizle', onPressed: _search.clear, icon: const Icon(Icons.close_rounded)),
+      appBar: PageHeader(title: 'Takımlarım', actions: [IconButton(tooltip: 'Maç bildirimleri', onPressed: () => context.push('/settings/notifications'), icon: const Icon(Icons.notifications_none_rounded))]),
+      body: CustomScrollView(keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag, slivers: [
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+            child: TextField(
+              controller: _search,
+              textInputAction: TextInputAction.search,
+              onChanged: _typed,
+              decoration: InputDecoration(
+                prefixIcon: const Icon(Icons.search_rounded),
+                hintText: 'Takım ara',
+                suffixIcon: _q.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: 'Temizle',
+                        onPressed: () {
+                          _search.clear();
+                          _typed('');
+                        },
+                        icon: const Icon(Icons.close_rounded)),
+              ),
             ),
           ),
         ),
-        if (_remoteLoading) const Padding(padding: EdgeInsets.only(top: 10), child: LinearProgressIndicator()),
-        if (q.isEmpty && selectedSorted.isNotEmpty) ...[
-          const SectionTitle('Seçtiklerin'),
-          for (final name in selectedSorted) _teamTile(_TeamCandidate(name: name, sport: '', league: ''), selected),
+        if (q.isEmpty && favorites.isNotEmpty) ...[
+          const SliverToBoxAdapter(child: SectionTitle('Tuttukların')),
+          SliverToBoxAdapter(
+            child: SizedBox(
+              height: 118,
+              child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 12), children: [
+                for (final f in favorites)
+                  Builder(builder: (_) {
+                    final x = findTeam(known, f) ?? Team(name: f);
+                    return InkWell(
+                      borderRadius: BorderRadius.circular(18),
+                      onTap: () => context.push(teamLocation(x.name, logo: x.logo)),
+                      child: SizedBox(
+                        width: 96,
+                        child: Column(children: [
+                          const SizedBox(height: 4),
+                          Container(width: 72, height: 72, padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: Colors.white, shape: BoxShape.circle, border: Border.all(color: c.primary, width: 2)), child: TeamLogo(name: x.name, url: x.logo, size: 44)),
+                          const SizedBox(height: 7),
+                          Text(x.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.labelMedium),
+                        ]),
+                      ),
+                    );
+                  }),
+              ]),
+            ),
+          ),
         ],
-        SectionTitle(q.isEmpty ? 'Öneriler' : 'Sonuçlar'),
-        if (visible.isEmpty && !_remoteLoading) const EmptyNote(text: 'Bu adda bir takım bulunamadı. Adını farklı yazmayı dene.'),
-        for (final team in visible)
-          if (q.isNotEmpty || !_isSelected(team.name, selected)) _teamTile(team, selected),
+        if (q.isEmpty)
+          SliverToBoxAdapter(
+            child: SizedBox(
+              height: 60,
+              child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6), children: [
+                for (final l in [...teamLeagues, null])
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: ChoiceChip(label: Text(l?.title ?? 'Diğer sporlar'), selected: l == _league, labelStyle: TextStyle(color: l == _league ? c.onPrimary : null), onSelected: (_) => setState(() => _league = l)),
+                  ),
+              ]),
+            ),
+          )
+        else
+          const SliverToBoxAdapter(child: SectionTitle('Sonuçlar')),
+        if (failed) SliverToBoxAdapter(child: EmptyNote(text: 'Bu ligin takımları yüklenemedi.', action: 'Tekrar dene', onAction: () => ref.invalidate(leagueTeamsProvider(_league!)))),
+        if (loading) const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.all(20), child: Center(child: CircularProgressIndicator()))),
+        if (!loading && !failed && list.isEmpty) const SliverToBoxAdapter(child: EmptyNote(text: 'Bu adda bir takım bulunamadı. Adını farklı yazmayı dene.')),
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 32),
+          sliver: SliverGrid.builder(
+            gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 128, mainAxisExtent: 112 + MediaQuery.textScalerOf(context).scale(40), mainAxisSpacing: 8, crossAxisSpacing: 8),
+            itemCount: list.length,
+            itemBuilder: (_, i) => _tile(list[i], mine.contains(list[i].key), favorites),
+          ),
+        ),
       ]),
     );
   }
 
-  Widget _teamTile(_TeamCandidate team, Set<String> selected) {
-    final on = _isSelected(team.name, selected);
-    final pending = _pending.contains(_norm(team.name));
-    final note = team.league.trim().isNotEmpty ? team.league : [team.sport, team.country].where((x) => x.trim().isNotEmpty).join(', ');
-    return ListTile(
-      minTileHeight: 64,
-      leading: Avatar(name: team.name, url: team.badge, size: 44),
-      title: Text(team.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: note.isEmpty ? null : Text(note, maxLines: 1, overflow: TextOverflow.ellipsis),
-      trailing: pending
-          ? const SizedBox(width: 44, height: 44, child: Padding(padding: EdgeInsets.all(11), child: CircularProgressIndicator(strokeWidth: 2)))
-          : IconButton(
-              tooltip: on ? 'Favorilerden çıkar' : 'Favorilere ekle',
-              onPressed: () => _setFavorite(team, !on),
-              icon: Icon(on ? Icons.star_rounded : Icons.star_border_rounded, size: 28, color: on ? Theme.of(context).colorScheme.primary : null),
+  Widget _tile(Team x, bool on, List<String> favorites) {
+    final c = Theme.of(context).colorScheme, t = Theme.of(context).textTheme;
+    return Semantics(
+      button: true,
+      selected: on,
+      label: '${x.name}${on ? ', tutuyorsun' : ''}',
+      onLongPressHint: 'Takımın sayfasını aç',
+      excludeSemantics: true,
+      child: Material(
+        color: on ? c.primaryContainer : c.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: on ? c.primary : c.outlineVariant, width: on ? 2 : 1)),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: _pending.contains(x.key) ? null : () => _toggle(x, favorites),
+          onLongPress: () => context.push(teamLocation(x.name, logo: x.logo)),
+          child: Stack(fit: StackFit.expand, children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 18, 8, 8),
+              child: Column(children: [
+                Opacity(opacity: _pending.contains(x.key) ? .4 : 1, child: TeamLogo(name: x.name, url: x.logo, size: 58)),
+                const SizedBox(height: 10),
+                Expanded(child: !x.name.contains(' ') ? Align(alignment: Alignment.topCenter, child: FittedBox(child: Text(x.name, style: t.labelMedium?.copyWith(height: 1.15)))) : Text(x.name, maxLines: 2, textAlign: TextAlign.center, overflow: TextOverflow.ellipsis, style: t.labelMedium?.copyWith(height: 1.15))),
+              ]),
             ),
-      onTap: pending ? null : () => _setFavorite(team, !on),
+            if (on) Positioned(right: 7, top: 7, child: Icon(Icons.check_circle_rounded, size: 22, color: c.primary)),
+          ]),
+        ),
+      ),
     );
   }
-
-  String _norm(String value) => value.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
-}
-
-class _TeamCandidate {
-  const _TeamCandidate({
-    required this.name,
-    required this.sport,
-    required this.league,
-    this.country = '',
-    this.badge = '',
-  });
-
-  final String name;
-  final String sport;
-  final String league;
-  final String country;
-  final String badge;
 }

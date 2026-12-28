@@ -55,8 +55,16 @@ String _s(Object? v) => (v ?? '').toString().trim();
 Map<String, dynamic> _m(Object? v) => v is Map ? Map<String, dynamic>.from(v) : const {};
 List<Map<String, dynamic>> _l(Object? v) => v is List ? [for (final x in v) if (x is Map) Map<String, dynamic>.from(x)] : const [];
 
-/// Büyük/küçük harf ve işaret farkını yok sayar.
-String teamKey(String v) => v.toLowerCase().replaceAll('i̇', 'i').replaceAll(RegExp(r'[^a-z0-9çğıöşü]'), '');
+/// Büyük/küçük harf, işaret ve Türkçe harf farkını yok sayar: "Beşiktaş" ile "Besiktas" aynıdır.
+String teamKey(String v) {
+  const from = 'çğıöşüâîûéèáàãñôíóúäëï', to = 'cgiosuaiueeaaanoiouaei';
+  final b = StringBuffer();
+  for (final ch in v.replaceAll('İ', 'i').toLowerCase().split('')) {
+    final i = from.indexOf(ch);
+    b.write(i < 0 ? ch : to[i]);
+  }
+  return b.toString().replaceAll(RegExp('[^a-z0-9]'), '');
+}
 
 // ---------------------------------------------------------------- İstatistik
 

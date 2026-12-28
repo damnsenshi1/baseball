@@ -196,6 +196,9 @@ class ModerationRepository {
       throw ArgumentError('Hedef içerik bulunamadı');
     }
 
+    // Topluluk ve kültür içerikleri tek işlevle kaldırılır; bildirim ve kayıt sunucuda yazılır.
+    if (staffRemovable.contains(type)) return c.rpc('staff_remove', params: {'p_type': type, 'p_id': id});
+
     bool changed = false;
     Object? last;
 
@@ -489,6 +492,8 @@ class ModerationRepository {
   }
 }
 
+const staffRemovable = {'community_item', 'community_comment', 'community_message', 'culture_review'};
+
 final moderationRepositoryProvider = Provider((ref) {
   ref.watch(authScopeProvider);
   return ModerationRepository();
@@ -527,7 +532,7 @@ class ModerationScreen extends ConsumerWidget {
         }
         final owner = value == 'owner', admin = owner || value == 'admin';
         return DefaultTabController(
-          length: 5 + (admin ? 4 : 0) + (owner ? 1 : 0),
+          length: 6 + (admin ? 5 : 0) + (owner ? 1 : 0),
           child: Scaffold(
             appBar: AppBar(
               title: Text('Yönetim'),
@@ -536,12 +541,14 @@ class ModerationScreen extends ConsumerWidget {
                 tabs: [
                   const Tab(text: 'Şikâyetler', icon: Icon(Icons.flag_rounded)),
                   const Tab(text: 'Gönderiler', icon: Icon(Icons.grid_view_rounded)),
+                  const Tab(text: 'Topluluklar', icon: Icon(Icons.groups_rounded)),
                   const Tab(text: 'Kullanıcılar', icon: Icon(Icons.people_alt_rounded)),
                   const Tab(text: 'Test Merkezi', icon: Icon(Icons.science_rounded)),
                   const Tab(text: 'Destek', icon: Icon(Icons.support_agent_rounded)),
                   if (admin) const Tab(text: 'Maçlar', icon: Icon(Icons.scoreboard_rounded)),
                   if (admin) const Tab(text: 'Mağaza', icon: Icon(Icons.storefront_rounded)),
                   if (admin) const Tab(text: 'Oyunlar', icon: Icon(Icons.sports_esports_rounded)),
+                  if (admin) const Tab(text: 'Kültür', icon: Icon(Icons.local_movies_outlined)),
                   if (admin) const Tab(text: 'Gelir', icon: Icon(Icons.payments_outlined)),
                   if (owner) const Tab(text: 'Yetkiler', icon: Icon(Icons.admin_panel_settings_rounded)),
                 ],
@@ -551,12 +558,14 @@ class ModerationScreen extends ConsumerWidget {
               children: [
                 const _ReportsTab(),
                 const PostsTab(),
+                CommunitiesTab(admin: admin),
                 const _UsersTab(),
                 const QaLabScreen(),
                 const _TicketsTab(),
                 if (admin) const ExtraMatchesTab(),
                 if (admin) ShopTab(owner: owner),
                 if (admin) const GamesTab(),
+                if (admin) const CultureTab(),
                 if (admin) RevenueTab(owner: owner),
                 if (owner) const _RolesTab(),
               ],
@@ -878,7 +887,7 @@ Future<void> _showReportDetail(BuildContext context, WidgetRef ref, Map<String, 
               ModernButton(label: 'İhlal yok', variant: ModernButtonVariant.outlined, onPressed: () => _safeAction(sheet, () => repo.status(reportId, 'dismissed'), 'Rapor ihlal yok olarak kapatıldı.', onDone: () => ref.invalidate(moderationReportsProvider))),
             ]),
           ],
-          if (['post', 'reel', 'story', 'comment', 'reply'].contains(type) && targetId.isNotEmpty) ...[
+          if (['post', 'reel', 'story', 'comment', 'reply', ...staffRemovable].contains(type) && targetId.isNotEmpty) ...[
             const SizedBox(height: 16),
             const Text('İçerik işlemleri', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
             const SizedBox(height: 8),

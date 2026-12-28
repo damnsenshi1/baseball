@@ -369,6 +369,35 @@ class FreeSportsApi {
   static Future<Map<String,dynamic>> eventSummary(String sport,String league,String eventId) =>
       _json('https://site.api.espn.com/apis/site/v2/sports/$sport/$league/summary?event=$eventId');
 
+  /// Bir ligin takımları: ad, logo, renk.
+  static Future<List<Map<String, dynamic>>> leagueTeams(String sport, String league) async {
+    final j = await _json('https://site.api.espn.com/apis/site/v2/sports/$sport/$league/teams?limit=60');
+    final rows = (j['sports'] as List?)?.firstOrNull?['leagues']?[0]?['teams'] as List? ?? const [];
+    return [for (final r in rows) if (r is Map && r['team'] is Map) Map<String, dynamic>.from(r['team'] as Map)];
+  }
+
+  /// Takımın geçen ve gelecek maçları, tarih sırasıyla.
+  static Future<List<EspnEvent>> teamSchedule(String sport, String league, String id) async {
+    _sportOf[league] = sport;
+    final base = 'https://site.api.espn.com/apis/site/v2/sports/$sport/$league/teams/$id/schedule';
+    final parts = await Future.wait([_json(base), if (sport == 'soccer') _json('$base?fixture=true').catchError((_) => const <String, dynamic>{})]);
+    final seen = <String>{}, out = <EspnEvent>[];
+    for (final p in parts) {
+      for (final raw in (p['events'] as List?) ?? const []) {
+        final e = Map<String, dynamic>.from(raw as Map), comp = Map<String, dynamic>.from(((e['competitions'] as List?)?.firstOrNull as Map?) ?? const {});
+        // Program sayfası skoru ve logoyu iç içe verir; canlı skor biçimine çevrilir.
+        comp['competitors'] = [
+          for (final c in (comp['competitors'] as List?) ?? const [])
+            {...c as Map, 'score': c['score'] is Map ? c['score']['displayValue'] : c['score'], 'team': {...(c['team'] as Map? ?? const {}), 'logo': (c['team']?['logos'] as List?)?.firstOrNull?['href'] ?? ''}},
+        ];
+        final slug = '${e['league']?['slug'] ?? league}';
+        final row = _parseScoreboard({'events': [{...e, 'status': comp['status'], 'competitions': [comp]}]}, league: slug, competitionLabel: footballCompetitions.where((c) => c.slug == slug).firstOrNull?.label ?? '').first;
+        if (row.date != null && seen.add(row.id)) out.add(row);
+      }
+    }
+    return out..sort((a, b) => a.date!.compareTo(b.date!));
+  }
+
   /// Futbol puan durumu. ESPN'in /apis/v2/ yolu tablo/form bilgisini döndürür.
   static Future<Map<String,dynamic>> soccerStandings(String league) =>
       _json('https://site.api.espn.com/apis/v2/sports/soccer/$league/standings');
