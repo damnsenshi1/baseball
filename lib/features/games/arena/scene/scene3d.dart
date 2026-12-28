@@ -1,0 +1,454 @@
+import 'dart:math';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter/painting.dart';
+
+/// Metre cinsinden nokta ya da yön. x sağ, y yukarı, z oyuncuya doğru.
+class V3 {
+  const V3(this.x, this.y, this.z);
+  final double x, y, z;
+  static const zero = V3(0, 0, 0), up = V3(0, 1, 0);
+  V3 operator +(V3 o) => V3(x + o.x, y + o.y, z + o.z);
+  V3 operator -(V3 o) => V3(x - o.x, y - o.y, z - o.z);
+  V3 operator *(double k) => V3(x * k, y * k, z * k);
+  double dot(V3 o) => x * o.x + y * o.y + z * o.z;
+  V3 cross(V3 o) => V3(y * o.z - z * o.y, z * o.x - x * o.z, x * o.y - y * o.x);
+  double get length => sqrt(x * x + y * y + z * z);
+  V3 get unit {
+    final l = length;
+    return l < 1e-9 ? up : this * (1 / l);
+  }
+
+  V3 withY(double v) => V3(x, v, z);
+  static V3 lerp(V3 a, V3 b, double k) => a + (b - a) * k;
+}
+
+/// Üst üste dönüşler (top, sopa).
+class Turn {
+  const Turn(this.x, this.y, this.z);
+  final V3 x, y, z;
+  static const none = Turn(V3(1, 0, 0), V3(0, 1, 0), V3(0, 0, 1));
+
+  /// [axis] çevresinde [a] radyan.
+  static Turn about(V3 axis, double a) {
+    final u = axis.unit;
+    V3 r(V3 v) => v * cos(a) + u.cross(v) * sin(a) + u * (u.dot(v) * (1 - cos(a)));
+    return Turn(r(none.x), r(none.y), r(none.z));
+  }
+
+  V3 call(V3 v) => x * v.x + y * v.y + z * v.z;
+}
+
+class Camera {
+  const Camera(this.pos, this.at, {this.zoom = 1.9, this.middle = .42});
+  final V3 pos, at;
+
+  /// Odak uzaklığı / ekran genişliği.
+  final double zoom;
+
+  /// Bakılan noktanın ekrandaki yüksekliği (0 üst, 1 alt).
+  final double middle;
+  static Camera lerp(Camera a, Camera b, double k) => Camera(V3.lerp(a.pos, b.pos, k), V3.lerp(a.at, b.at, k), zoom: a.zoom + (b.zoom - a.zoom) * k, middle: a.middle + (b.middle - a.middle) * k);
+}
+
+/// Üçgenlerden oluşan cisim. Renk üçgen başınadır; yoksa çizerken verilir.
+class Mesh {
+  Mesh(this.points, this.normals, this.faces, [this.colors]);
+  final List<V3> points, normals;
+  final List<int> faces;
+  final List<int>? colors;
+}
+
+/// Tuvale gerçek perspektif, ışık ve gölgeyle çizen küçük üç boyut motoru.
+/// Her karede [begin], cisimler, sonra [flush].
+class Scene {
+  static const near = .12;
+  late Canvas canvas;
+  late Size size;
+  late Camera camera;
+  late V3 _r, _u, _f, _p;
+  late double _foc, _cx, _cy;
+
+  /// Statın ışığı.
+  static final light = const V3(.42, 1, .55).unit;
+  static final _half = (light + const V3(0, .25, 1).unit).unit;
+
+  static const _max = 26000;
+  final _pos = Float32List(_max * 6), _outPos = Float32List(_max * 6);
+  final _col = Int32List(_max * 3), _outCol = Int32List(_max * 3);
+  final _key = Float32List(_max);
+  final _bucket = Int32List(1025);
+  int _n = 0;
+
+  void begin(Canvas c, Size s, Camera cam) {
+    canvas = c;
+    size = s;
+    camera = cam;
+    _p = cam.pos;
+    _f = (cam.at - cam.pos).unit;
+    _r = _f.cross(V3.up).unit;
+    _u = _r.cross(_f);
+    _foc = cam.zoom * s.width;
+    _cx = s.width / 2;
+    _cy = s.height * cam.middle;
+    _n = 0;
+  }
+
+  double depth(V3 v) => (v - _p).dot(_f);
+
+  /// Kameranın önünde değilse null.
+  Offset? project(V3 v) {
+    final d = v - _p, z = d.dot(_f);
+    return z < near ? null : Offset(_cx + _foc * d.dot(_r) / z, _cy - _foc * d.dot(_u) / z);
+  }
+
+  /// Bir metrenin o noktadaki piksel karşılığı.
+  double scaleAt(V3 v) => _foc / max(near, depth(v));
+
+  /// Ekran noktasından çıkan ışının [z] düzlemini kestiği yer.
+  V3 pick(Offset o, double z) {
+    final d = _f * _foc + _r * (o.dx - _cx) - _u * (o.dy - _cy);
+    final k = d.z.abs() < 1e-6 ? 0.0 : (z - _p.z) / d.z;
+    return _p + d * k;
+  }
+
+  // -------------------------------------------------------------- Düz yüzeyler
+
+  final _clip = <V3>[];
+
+  /// Dünyadaki çokgenin ekrandaki hâli; kameranın arkasına taşan kısmı kesilir.
+  Path? polygon(List<V3> pts) {
+    _clip.clear();
+    for (var i = 0; i < pts.length; i++) {
+      final a = pts[i], b = pts[(i + 1) % pts.length], da = depth(a), db = depth(b);
+      if (da >= near) _clip.add(a);
+      if ((da >= near) != (db >= near)) _clip.add(V3.lerp(a, b, (near * 1.01 - da) / (db - da)));
+    }
+    if (_clip.length < 3) return null;
+    final p = Path();
+    for (final (i, v) in _clip.indexed) {
+      final o = project(v);
+      if (o == null) continue;
+      i == 0 ? p.moveTo(o.dx, o.dy) : p.lineTo(o.dx, o.dy);
+    }
+    return p..close();
+  }
+
+  void face(List<V3> pts, Paint paint) {
+    final p = polygon(pts);
+    if (p != null) canvas.drawPath(p, paint);
+  }
+
+  /// Yerde (y=0) duran dikdörtgen.
+  void ground(double x0, double z0, double x1, double z1, Paint p, [double y = 0]) => face([V3(x0, y, z0), V3(x1, y, z0), V3(x1, y, z1), V3(x0, y, z1)], p);
+
+  /// Yerde kalınlığı olan çizgi.
+  void stripe(V3 a, V3 b, double w, Paint p) {
+    final s = (b - a).cross(V3.up).unit * (w / 2);
+    face([a - s, b - s, b + s, a + s], p);
+  }
+
+  void groundArc(V3 c, double r, double from, double to, double w, Paint p, {double squash = 1}) {
+    final n = ((to - from).abs() * 11).round().clamp(16, 64);
+    V3 at(double k, double rr) => V3(c.x + cos(from + (to - from) * k) * rr, c.y, c.z + sin(from + (to - from) * k) * rr * squash);
+    face([for (var i = 0; i <= n; i++) at(i / n, r + w / 2), for (var i = n; i >= 0; i--) at(i / n, r - w / 2)], p);
+  }
+
+  /// Düzleme iki boyutlu çizim (pano yazısı, forma numarası). [ux], [uy] bir birimin dünyadaki karşılığı.
+  void onPlane(V3 origin, V3 ux, V3 uy, void Function(Canvas) draw) {
+    if (depth(origin) < near) return;
+    final o = origin - _p;
+    List<double> col(V3 v) => [_cx * v.dot(_f) + _foc * v.dot(_r), _cy * v.dot(_f) - _foc * v.dot(_u), 0, v.dot(_f)];
+    canvas.save();
+    canvas.transform(Float64List.fromList([...col(ux), ...col(uy), 0, 0, 1, 0, ...col(o)]));
+    draw(canvas);
+    canvas.restore();
+  }
+
+  // ------------------------------------------------------------------ Üçgenler
+
+  static int shade(int c, V3 n, double shine, [double dim = 1]) {
+    final key = max(0.0, n.dot(light)), sky = .5 + .5 * n.y;
+    var k = (.34 + .2 * sky + .62 * key) * dim;
+    var s = 0.0;
+    if (shine > 0) {
+      final h = max(0.0, n.dot(_half));
+      s = pow(h, 26).toDouble() * shine * 255;
+    }
+    int f(int v) => (v * k + s).round().clamp(0, 255);
+    return 0xFF000000 | f((c >> 16) & 255) << 16 | f((c >> 8) & 255) << 8 | f(c & 255);
+  }
+
+  void _tri(double ax, double ay, double bx, double by, double cx, double cy, int ca, int cb, int cc, double key) {
+    if (_n >= _max) return;
+    final i = _n * 6, j = _n * 3;
+    _pos[i] = ax;
+    _pos[i + 1] = ay;
+    _pos[i + 2] = bx;
+    _pos[i + 3] = by;
+    _pos[i + 4] = cx;
+    _pos[i + 5] = cy;
+    _col[j] = ca;
+    _col[j + 1] = cb;
+    _col[j + 2] = cc;
+    _key[_n++] = key;
+  }
+
+  final _sx = Float64List(9000), _sy = Float64List(9000), _sz = Float64List(9000);
+
+  void mesh(Mesh m, V3 at, {Turn turn = Turn.none, double scale = 1, int color = 0xFFFFFFFF, double shine = 0, double bias = 0}) {
+    final n = m.points.length;
+    final lit = m.colors == null ? Int32List(n) : null;
+    final normals = List<V3>.filled(n, V3.up);
+    for (var i = 0; i < n; i++) {
+      final d = turn(m.points[i]) * scale + at - _p, z = d.dot(_f);
+      _sz[i] = z;
+      if (z < near) continue;
+      _sx[i] = _cx + _foc * d.dot(_r) / z;
+      _sy[i] = _cy - _foc * d.dot(_u) / z;
+      normals[i] = turn(m.normals[i]);
+      if (lit != null) lit[i] = shade(color, normals[i], shine);
+    }
+    for (var i = 0; i < m.faces.length; i += 3) {
+      final a = m.faces[i], b = m.faces[i + 1], c = m.faces[i + 2];
+      if (_sz[a] < near || _sz[b] < near || _sz[c] < near) continue;
+      if ((_sx[b] - _sx[a]) * (_sy[c] - _sy[a]) - (_sy[b] - _sy[a]) * (_sx[c] - _sx[a]) >= 0) continue;
+      final k = (_sz[a] + _sz[b] + _sz[c]) / 3 - bias;
+      if (lit != null) {
+        _tri(_sx[a], _sy[a], _sx[b], _sy[b], _sx[c], _sy[c], lit[a], lit[b], lit[c], k);
+      } else {
+        final base = m.colors![i ~/ 3];
+        _tri(_sx[a], _sy[a], _sx[b], _sy[b], _sx[c], _sy[c], shade(base, normals[a], shine), shade(base, normals[b], shine), shade(base, normals[c], shine), k);
+      }
+    }
+  }
+
+  static const _caps = [(-1.0, 0.0), (-.72, .7), (0.0, 1.0), (.0, 1.0), (.72, .7), (1.0, 0.0)];
+
+  /// Uçları yuvarlak, incelip kalınlaşabilen parça: kol, bacak, gövde, direk.
+  /// [side] verilirse kesit ovaldir: o yönde [ra]/[rb], dikinde [ta]/[tb].
+  void limb(V3 a, V3 b, double ra, double rb, int color, {V3? side, double? ta, double? tb, double shine = 0, double bias = 0, int? seg}) {
+    final mid = V3.lerp(a, b, .5), px = scaleAt(mid) * max(ra, rb);
+    if (depth(mid) < near) return;
+    final n = seg ?? (px > 26 ? 14 : px > 9 ? 10 : px > 4 ? 7 : 5);
+    final d = (b - a).length < 1e-6 ? V3.up : (b - a).unit;
+    var s = side ?? (d.y.abs() > .9 ? const V3(1, 0, 0) : V3.up.cross(d));
+    s = (s - d * s.dot(d)).unit;
+    final t = d.cross(s);
+    // Parça bütün olarak sıralanır; birleşim yerleri yırtık görünmez.
+    final n0 = _n, key = depth(mid) - bias, la = ta ?? ra, lb = tb ?? rb;
+    final px0 = Float64List(6 * n), py0 = Float64List(6 * n), pz0 = Float64List(6 * n);
+    final col = Int32List(6 * n);
+    for (var k = 0; k < 6; k++) {
+      final (h, w) = _caps[k];
+      final first = k < 3, o = first ? a : b, r1 = first ? ra : rb, r2 = first ? la : lb;
+      final along = d * (h * min(r1, r2));
+      for (var i = 0; i < n; i++) {
+        final q = i * 2 * pi / n, cs = cos(q), sn = sin(q);
+        final v = o + along + s * (cs * r1 * w) + t * (sn * r2 * w) - _p, z = v.dot(_f), j = k * n + i;
+        pz0[j] = z;
+        if (z < near) {
+          _n = n0;
+          return;
+        }
+        px0[j] = _cx + _foc * v.dot(_r) / z;
+        py0[j] = _cy - _foc * v.dot(_u) / z;
+        col[j] = shade(color, (d * h + s * (cs * w / r1 * min(r1, r2)) + t * (sn * w / r2 * min(r1, r2))).unit, shine);
+      }
+    }
+    for (var k = 0; k < 5; k++) {
+      for (var i = 0; i < n; i++) {
+        final i2 = (i + 1) % n, p = k * n + i, q = k * n + i2, u = p + n, v = q + n;
+        void add(int a, int b, int c) {
+          if ((px0[b] - px0[a]) * (py0[c] - py0[a]) - (py0[b] - py0[a]) * (px0[c] - px0[a]) >= 0) return;
+          _tri(px0[a], py0[a], px0[b], py0[b], px0[c], py0[c], col[a], col[b], col[c], key);
+        }
+
+        if (k > 0) add(p, q, v);
+        if (k < 4) add(p, v, u);
+      }
+    }
+  }
+
+  void ball(V3 c, double r, int color, {double shine = 0, double bias = 0}) => limb(c, c, r, r, color, shine: shine, bias: bias);
+
+  /// Kutu; [u], [v], [w] yarı kenarlar.
+  void box(V3 c, V3 u, V3 v, V3 w, int color, {double bias = 0}) {
+    void side(V3 n, V3 a, V3 b) {
+      final m = c + n, k = shade(color, n.unit, 0);
+      if ((m - _p).dot(n) >= 0) return;
+      quad(m - a - b, m + a - b, m + a + b, m - a + b, k, bias: bias);
+    }
+
+    side(u, v, w);
+    side(u * -1, v, w);
+    side(v, u, w);
+    side(v * -1, u, w);
+    side(w, u, v);
+    side(w * -1, u, v);
+  }
+
+  /// Işıksız, iki yüzü de görünen dörtgen.
+  void quad(V3 a, V3 b, V3 c, V3 d, int color, {double bias = 0}) {
+    final p = [project(a), project(b), project(c), project(d)];
+    if (p.contains(null)) return;
+    final k = (depth(a) + depth(b) + depth(c) + depth(d)) / 4 - bias;
+    _tri(p[0]!.dx, p[0]!.dy, p[1]!.dx, p[1]!.dy, p[2]!.dx, p[2]!.dy, color, color, color, k);
+    _tri(p[0]!.dx, p[0]!.dy, p[2]!.dx, p[2]!.dy, p[3]!.dx, p[3]!.dy, color, color, color, k);
+  }
+
+  /// Ekrana dönük küçük dörtgen (seyirci, konfeti). Boyutlar metre.
+  void card(V3 at, double w, double h, int color, {double tilt = 0}) {
+    final d = at - _p, z = d.dot(_f);
+    if (z < near) return;
+    final x = _cx + _foc * d.dot(_r) / z, y = _cy - _foc * d.dot(_u) / z, k = _foc / z / 2;
+    if (x < -30 || x > size.width + 30 || y < -30 || y > size.height + 30) return;
+    final c = cos(tilt), s = sin(tilt), a = w * k, b = h * k;
+    final ax = -a * c - b * s, ay = -a * s + b * c, bx = a * c - b * s, by = a * s + b * c;
+    _tri(x + ax, y + ay, x + bx, y + by, x - ax, y - ay, color, color, color, z);
+    _tri(x + ax, y + ay, x - ax, y - ay, x - bx, y - by, color, color, color, z);
+  }
+
+  /// Ekrana dönük yuvarlak (seyirci başı).
+  void dot(V3 at, double w, double h, int color) {
+    final d = at - _p, z = d.dot(_f);
+    if (z < near) return;
+    final x = _cx + _foc * d.dot(_r) / z, y = _cy - _foc * d.dot(_u) / z, a = w * _foc / z / 2, b = h * _foc / z / 2;
+    if (x < -30 || x > size.width + 30 || y < -30 || y > size.height + 30) return;
+    for (var i = 1; i < 5; i++) {
+      _tri(x + a, y, x + a * _hex[i].$1, y + b * _hex[i].$2, x + a * _hex[i + 1].$1, y + b * _hex[i + 1].$2, color, color, color, z);
+    }
+  }
+
+  static const _hex = [(1.0, 0.0), (.5, .87), (-.5, .87), (-1.0, 0.0), (-.5, -.87), (.5, -.87)];
+
+  /// Biriken üçgenleri uzaktan yakına çizer.
+  void flush({bool sort = true}) {
+    if (_n == 0) return;
+    var pos = _pos, col = _col;
+    if (sort) {
+      var lo = double.infinity, hi = -double.infinity;
+      for (var i = 0; i < _n; i++) {
+        lo = min(lo, _key[i]);
+        hi = max(hi, _key[i]);
+      }
+      // Yakındakiler daha ince ayrılsın diye derinliğin tersine göre dilimlenir.
+      final a = 1 / max(near, hi), b = 1 / max(near, lo), k = 1023 / max(1e-9, b - a);
+      _bucket.fillRange(0, 1025, 0);
+      int slot(int i) => ((1 / max(near, _key[i]) - a) * k).toInt().clamp(0, 1023);
+      for (var i = 0; i < _n; i++) {
+        _bucket[slot(i) + 1]++;
+      }
+      for (var i = 1; i < 1025; i++) {
+        _bucket[i] += _bucket[i - 1];
+      }
+      for (var i = 0; i < _n; i++) {
+        final t = _bucket[slot(i)]++;
+        for (var j = 0; j < 6; j++) {
+          _outPos[t * 6 + j] = _pos[i * 6 + j];
+        }
+        for (var j = 0; j < 3; j++) {
+          _outCol[t * 3 + j] = _col[i * 3 + j];
+        }
+      }
+      pos = _outPos;
+      col = _outCol;
+    }
+    final v = ui.Vertices.raw(ui.VertexMode.triangles, Float32List.sublistView(pos, 0, _n * 6), colors: Int32List.sublistView(col, 0, _n * 3));
+    canvas.drawVertices(v, BlendMode.dst, Paint());
+    v.dispose();
+    _n = 0;
+  }
+
+  int get pending => _n;
+
+  final _lines = <double>[];
+  void segment(V3 a, V3 b) {
+    final p = project(a), q = project(b);
+    if (p == null || q == null) return;
+    _lines.addAll([p.dx, p.dy, q.dx, q.dy]);
+  }
+
+  void drawSegments(Paint p) {
+    if (_lines.isNotEmpty) canvas.drawRawPoints(ui.PointMode.lines, Float32List.fromList(_lines), p);
+    _lines.clear();
+  }
+
+  // ------------------------------------------------------------------- Gölge
+
+  bool _shadowOpen = false;
+  final _black = Paint()
+    ..color = const Color(0xFF000000)
+    ..strokeCap = StrokeCap.round;
+  void openShadows([double alpha = .34]) {
+    canvas.saveLayer(null, Paint()..color = Color.fromRGBO(0, 0, 0, alpha));
+    _shadowOpen = true;
+  }
+
+  V3 fall(V3 v) => V3(v.x - light.x / light.y * v.y, .005, v.z - light.z / light.y * v.y);
+
+  /// Bir parçanın yere düşen gölgesi.
+  void shadow(V3 a, V3 b, double r) {
+    if (!_shadowOpen) return;
+    final p = fall(a), q = fall(b), x = project(p), y = project(q);
+    if (x == null || y == null) return;
+    canvas.drawLine(x, y, _black..strokeWidth = max(1, scaleAt(V3.lerp(p, q, .5)) * r * 1.5));
+  }
+
+  void ballShadow(V3 c, double r) {
+    final p = fall(c), o = project(p);
+    if (o == null) return;
+    final k = scaleAt(p) * r;
+    canvas.drawOval(Rect.fromCenter(center: o, width: k * 2.3, height: max(2, k * 2.3 * ((_p.y / max(1, depth(p))).clamp(.12, .8)))), _black);
+  }
+
+  void closeShadows() {
+    if (_shadowOpen) canvas.restore();
+    _shadowOpen = false;
+  }
+}
+
+// ------------------------------------------------------------------- Toplar
+
+/// Yirmi yüzlüden bölünerek elde edilen küre. [paint] üçgenin yeri (0-1 köşe payları) ve yönünden renk verir.
+Mesh sphere(int parts, int Function(double a, double b, double c, V3 at) paint) {
+  final g = (1 + sqrt(5)) / 2;
+  final v = [for (final s in [(-1.0, g), (1.0, g), (-1.0, -g), (1.0, -g)]) V3(s.$1, s.$2, 0).unit, for (final s in [(-1.0, g), (1.0, g), (-1.0, -g), (1.0, -g)]) V3(0, s.$1, s.$2).unit, for (final s in [(g, -1.0), (g, 1.0), (-g, -1.0), (-g, 1.0)]) V3(s.$1, 0, s.$2).unit];
+  const f = [0, 11, 5, 0, 5, 1, 0, 1, 7, 0, 7, 10, 0, 10, 11, 1, 5, 9, 5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8, 3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9, 4, 9, 5, 2, 4, 11, 6, 2, 10, 8, 6, 7, 9, 8, 1];
+  final points = <V3>[], faces = <int>[], colors = <int>[];
+  for (var t = 0; t < f.length; t += 3) {
+    final a = v[f[t]], b = v[f[t + 1]], c = v[f[t + 2]];
+    V3 at(int i, int j) => (a * ((parts - i - j) / parts) + b * (i / parts) + c * (j / parts)).unit;
+    void add(int i1, int j1, int i2, int j2, int i3, int j3) {
+      final p = [at(i1, j1), at(i2, j2), at(i3, j3)];
+      final i = (i1 + i2 + i3) / 3 / parts, j = (j1 + j2 + j3) / 3 / parts;
+      colors.add(paint(1 - i - j, i, j, (p[0] + p[1] + p[2]).unit));
+      // Yüz dışarı baksın.
+      final out = (p[1] - p[0]).cross(p[2] - p[0]).dot(p[0]) > 0;
+      for (final x in out ? p : [p[0], p[2], p[1]]) {
+        faces.add(points.length);
+        points.add(x);
+      }
+    }
+
+    for (var i = 0; i < parts; i++) {
+      for (var j = 0; j < parts - i; j++) {
+        add(i, j, i + 1, j, i, j + 1);
+        if (j < parts - i - 1) add(i + 1, j, i + 1, j + 1, i, j + 1);
+      }
+    }
+  }
+  return Mesh(points, points, faces, colors);
+}
+
+/// Siyah beşgenli klasik futbol topu.
+final footballMesh = sphere(9, (a, b, c, _) => max(a, max(b, c)) > .7 ? 0xFF10243C : min(a, min(b, c)) < .045 ? 0xFFC9D2DB : 0xFFFFFFFF);
+final basketballMesh = sphere(12, (_, __, ___, p) {
+  final seam = p.x.abs() < .035 || p.y.abs() < .035 || ((p - const V3(0, 0, 1.55)).length - 1.28).abs() < .035 || ((p - const V3(0, 0, -1.55)).length - 1.28).abs() < .035;
+  return seam ? 0xFF2A1408 : 0xFFE0762E;
+});
+final baseballMesh = sphere(10, (_, __, ___, p) {
+  final t = p.x * p.x - p.y * p.y + .72 * p.z;
+  return t.abs() < .085 ? 0xFFC3261D : 0xFFFAF7F0;
+});

@@ -86,7 +86,10 @@ class GameRepository {
     'award_activity',
     params: {'activity': activity, 'event_key': eventKey},
   );
-  Future<String> startGame(String game) async => '${await _c.rpc('game_start', params: {'p_game': game})}';
+  Future<String> startGame(String game, [int? level]) async => '${await _c.rpc('game_start', params: {'p_game': game, if (level != null) 'p_level': level})}';
+
+  /// Yönetimin geçici olarak kapattığı oyunlar.
+  Future<Set<String>> closedGames() async => {for (final x in await _c.from('closed_games').select('game')) '${x['game']}'};
 
   Future<GameReward> finishGame(String session, int score) async {
     final r = Map<String, dynamic>.from(await _c.rpc('game_finish', params: {'p_session': session, 'p_score': score}) as Map);

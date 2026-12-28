@@ -355,7 +355,7 @@ class _AmountDialogState extends State<_AmountDialog> {
       );
 }
 
-const gameNames = {'penalti': 'Penaltı', 'beyzbol': 'Beyzbol', 'basket': 'Basket', 'refleks': 'Refleks', 'bilgi': 'Spor bilgisi'};
+const gameNames = {'penalti': 'Penaltı', 'frikik': 'Frikik', 'kaleci': 'Kaleci', 'beyzbol': 'Beyzbol', 'basket': 'Basket', 'refleks': 'Refleks', 'bilgi': 'Spor bilgisi'};
 
 /// Sorular ve haftanın skorları.
 class GamesTab extends StatefulWidget {
@@ -372,10 +372,21 @@ class _GamesTabState extends State<GamesTab> {
   int _total = 0;
   List<_Row>? _list;
   Timer? _wait;
+  Set<String> _closed = {};
+
+  Future<void> _loadClosed() async {
+    try {
+      final r = await _db.from('closed_games').select('game');
+      if (mounted) setState(() => _closed = {for (final x in r) '${x['game']}'});
+    } catch (_) {
+      // Liste gelmezse anahtar açık görünür; skorlar yine yüklenir.
+    }
+  }
 
   @override
   void initState() {
     super.initState();
+    _loadClosed();
     _load();
   }
 
@@ -454,6 +465,17 @@ class _GamesTabState extends State<GamesTab> {
         child: SegmentedButton<bool>(showSelectedIcon: false, segments: const [ButtonSegment(value: false, label: Text('Sorular')), ButtonSegment(value: true, label: Text('Skorlar'))], selected: {_scores}, onSelectionChanged: (v) => _pick(() => _scores = v.first)),
       ),
       if (_scores) chips({for (final e in gameNames.entries) e.key: e.value}, _game, (k) => _pick(() => _game = k)) else chips(_kinds, _kind, (k) => _pick(() => _kind = k)),
+      if (_scores && !const {'refleks', 'bilgi'}.contains(_game))
+        SwitchListTile(
+          title: Text('${gameNames[_game]} oyunu açık'),
+          subtitle: const Text('Kapatınca oyunlar listesinden kalkar.'),
+          value: !_closed.contains(_game),
+          onChanged: (v) => _run(() async {
+            await _db.rpc('staff_game_open', params: {'p_game': _game, 'p_open': v});
+            await _loadClosed();
+            return null;
+          }, v ? 'Oyun açıldı.' : 'Oyun kapatıldı.'),
+        ),
       if (!_scores)
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
@@ -491,7 +513,7 @@ class _GamesTabState extends State<GamesTab> {
                               return ListTile(
                                 leading: SizedBox(width: 30, child: Text('${n + 1}', style: t.titleLarge)),
                                 title: Text('${r['name']}'),
-                                subtitle: Text('${r['seconds']} saniye sürdü, ${_dayMonth(r['finished_at'])}'),
+                                subtitle: Text('${r['level'] == null ? '' : '${const ['Kolay', 'Orta', 'Zor'][((r['level'] as num).toInt() - 1).clamp(0, 2)]}, '}${r['seconds']} saniye sürdü, ${_dayMonth(r['finished_at'])}'),
                                 trailing: Row(mainAxisSize: MainAxisSize.min, children: [Text(_game == 'refleks' ? '${r['score']} ms' : '${r['score']}', style: t.titleMedium), IconButton(tooltip: 'Skoru sil', onPressed: () => _dropScore(r), icon: Icon(Icons.delete_outline_rounded, color: c.error))]),
                               );
                             }

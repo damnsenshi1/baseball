@@ -16,6 +16,8 @@ import '../../social/data/messages_repository.dart';
 import 'arena_game.dart';
 import 'baseball_game.dart';
 import 'basket_game.dart';
+import 'freekick_game.dart';
+import 'keeper_game.dart';
 import 'penalty_game.dart';
 
 typedef BoardRow = ({int place, String id, String name, String avatar, int score, bool me});
@@ -29,7 +31,18 @@ final gameBestsProvider = FutureProvider.autoDispose<Map<String, int>>((ref) {
   return ref.read(gameRepositoryProvider).bests();
 });
 
-ArenaGame createGame(Arena a, [int? seed]) => switch (a) { Arena.penalti => PenaltyGame(seed), Arena.beyzbol => BaseballGame(seed), Arena.basket => BasketGame(seed) };
+final closedGamesProvider = FutureProvider.autoDispose<Set<String>>((ref) {
+  ref.watch(authScopeProvider);
+  return ref.read(gameRepositoryProvider).closedGames();
+});
+
+ArenaGame createGame(Arena a, [int? seed, int level = 2]) => switch (a) {
+      Arena.penalti => PenaltyGame(seed, level),
+      Arena.frikik => FreekickGame(seed, level),
+      Arena.kaleci => KeeperGame(seed, level),
+      Arena.beyzbol => BaseballGame(seed, level),
+      Arena.basket => BasketGame(seed, level),
+    };
 
 class _Sounds {
   static const _files = {'vurus', 'sopa', 'file', 'direk', 'duduk', 'tribun'};
@@ -67,6 +80,7 @@ class ArenaScreen extends ConsumerStatefulWidget {
 }
 
 class _ArenaScreenState extends ConsumerState<ArenaScreen> with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+  int _level = 2;
   late ArenaGame _game = createGame(widget.arena, widget.seed);
   late final Ticker _ticker = createTicker(_tick);
   final _sounds = _Sounds();
@@ -81,6 +95,7 @@ class _ArenaScreenState extends ConsumerState<ArenaScreen> with SingleTickerProv
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    UserPrefs.getInt('zorluk_${widget.arena.name}').then((v) => mounted && v != null && _stage == _Stage.intro ? setState(() => _level = v.clamp(1, 3)) : null, onError: (_) {});
     UserPrefs.getBool('oyun_sesi').then((v) => mounted ? setState(() => _sounds.on = v ?? true) : null, onError: (_) {});
     _ticker.start();
   }
@@ -112,12 +127,12 @@ class _ArenaScreenState extends ConsumerState<ArenaScreen> with SingleTickerProv
   void _start() {
     final old = _game;
     setState(() {
-      _game = createGame(widget.arena, widget.seed)..onEvent = _event;
+      _game = createGame(widget.arena, widget.seed, _level)..onEvent = _event;
       _stage = _Stage.playing;
       _reward = null;
       _failed = _paused = false;
       // Bağlantı yoksa da oynanır; yalnızca puan yazılmaz.
-      _session = ref.read(gameRepositoryProvider).startGame(widget.arena.name).then<String?>((v) => v, onError: (_) => null);
+      _session = ref.read(gameRepositoryProvider).startGame(widget.arena.name, _level).then<String?>((v) => v, onError: (_) => null);
     });
     WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
     _event('duduk');
@@ -162,7 +177,7 @@ class _ArenaScreenState extends ConsumerState<ArenaScreen> with SingleTickerProv
     if (p == null || !mounted) return;
     final a = widget.arena;
     try {
-      await ref.read(messagesRepositoryProvider).send('${p['id']}', '${a.title} oyununda ${_game.score} ${a.unit} yaptım. Geçebilir misin? Ana sayfa > Oyunlar > ${a.title}');
+      await ref.read(messagesRepositoryProvider).send('${p['id']}', '${a.title} oyununda ${_levels[_level - 1].$1.toLowerCase()} zorlukta ${_game.score} ${a.unit} yaptım. Geçebilir misin? Ana sayfa > Oyunlar > ${a.title}');
       if (mounted) showMessage(context, 'Meydan okuman gönderildi.');
     } catch (_) {
       if (mounted) showMessage(context, 'Gönderilemedi. Tekrar dene.');
@@ -257,6 +272,42 @@ class _ArenaScreenState extends ConsumerState<ArenaScreen> with SingleTickerProv
         ),
       );
 
+  static const _levels = [('Kolay', 'Skorun olduğu gibi yazılır.'), ('Orta', 'Skorun 2 ile çarpılır.'), ('Zor', 'Skorun 3 ile çarpılır.')];
+
+  Widget _picker() => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          for (final (i, x) in _levels.indexed) ...[
+            if (i > 0) const SizedBox(width: 8),
+            Expanded(
+              child: Semantics(
+                selected: _level == i + 1,
+                child: Material(
+                  color: _level == i + 1 ? Palet.cream : const Color(0x14FFFFFF),
+                  borderRadius: BorderRadius.circular(14),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () {
+                      setState(() => _level = i + 1);
+                      UserPrefs.setInt('zorluk_${widget.arena.name}', i + 1);
+                    },
+                    child: SizedBox(
+                      height: 58,
+                      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                        Row(mainAxisAlignment: MainAxisAlignment.center, children: [for (var k = 0; k <= i; k++) Container(width: 7, height: 7, margin: const EdgeInsets.symmetric(horizontal: 2), decoration: BoxDecoration(shape: BoxShape.circle, color: _level == i + 1 ? Palet.red : Palet.cream))]),
+                        const SizedBox(height: 4),
+                        FittedBox(child: Text(x.$1, style: display(22, color: _level == i + 1 ? Palet.navy : Colors.white, height: 1))),
+                      ]),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ]),
+        const SizedBox(height: 8),
+        Text(_levels[_level - 1].$2, textAlign: TextAlign.center, style: const TextStyle(fontSize: 15.5, color: Palet.nightText)),
+      ]);
+
   List<Widget> _intro() {
     final best = ref.watch(gameBestsProvider).valueOrNull?[widget.arena.name];
     return [
@@ -264,7 +315,9 @@ class _ArenaScreenState extends ConsumerState<ArenaScreen> with SingleTickerProv
       const SizedBox(height: 6),
       Text(widget.arena.how, style: const TextStyle(fontSize: 17, height: 1.4, color: Palet.nightText)),
       if (best != null) Padding(padding: const EdgeInsets.only(top: 10), child: Text('En iyi skorun $best ${widget.arena.unit}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: Palet.cream))),
-      const SizedBox(height: 20),
+      const SizedBox(height: 18),
+      _picker(),
+      const SizedBox(height: 18),
       FilledButton(onPressed: _start, child: const Text('Başla')),
     ];
   }
@@ -289,6 +342,8 @@ class _ArenaScreenState extends ConsumerState<ArenaScreen> with SingleTickerProv
       Text(note, textAlign: TextAlign.center, style: const TextStyle(fontSize: 17, color: Palet.nightText)),
       const SizedBox(height: 18),
       FilledButton(onPressed: _saving ? null : _start, child: const Text('Yeniden oyna')),
+      const SizedBox(height: 14),
+      _picker(),
       const SizedBox(height: 10),
       OutlinedButton(onPressed: _game.score > 0 ? _challenge : null, child: const Text('Arkadaşına meydan oku')),
       if (board.isNotEmpty && !_saving) ...[
