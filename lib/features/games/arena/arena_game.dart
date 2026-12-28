@@ -5,8 +5,8 @@ import 'package:flutter/material.dart';
 import '../../../core/design/bb.dart';
 
 enum Arena {
-  penalti('Penaltı', 'Parmağını toptan kaleye doğru savur, top o yöne gider. Hızlı savurursan yükselir, kavis çizersen falso alır. Üç kez kaçırırsan oyun biter.', 'puan', Icons.sports_soccer_rounded),
-  frikik('Frikik', 'Barajın üstünden ya da yanından geçir. Parmağını kavisli savurursan top falso alır. Yavaş vuruş barajı aşar, sert vuruş kaleciyi yener. Sekiz frikik var.', 'puan', Icons.sports_soccer_rounded),
+  penalti('Penaltı', 'Parmağını toptan kaleye çek, nerede bırakırsan top oraya gider. Kavisli çekersen aynı kavisi alır, hızlı çekersen sert gider. Üç kez kaçırırsan oyun biter.', 'puan', Icons.sports_soccer_rounded),
+  frikik('Frikik', 'Parmağını toptan kaleye çek, nerede bırakırsan top oraya gider. Barajın yanından kavisle dolan ya da yavaş çekip üstünden aşır. Sekiz frikik var.', 'puan', Icons.sports_soccer_rounded),
   kaleci('Kaleci', 'Eldivenler sende. Parmağını ekranda gezdir, gelen şutun önüne geç. Altın top iki kat sayılır. Üç gol yersen oyun biter.', 'puan', Icons.back_hand_rounded),
   beyzbol('Beyzbol vuruşu', 'Top tam önüne gelince ekrana dokun. Ne kadar iyi zamanlarsan top o kadar uzağa gider. Kutunun dışına gelen toplara vurma. 12 atış hakkın var.', 'puan', Icons.sports_baseball_rounded),
   basket('Basket atışı', 'Topu yukarı doğru savur. 45 saniyede olabildiğince çok sayı at. Çembere değmeden giren atış 3 sayıdır.', 'sayı', Icons.sports_basketball_rounded);
@@ -74,6 +74,8 @@ class Flick {
     ..clear()
     ..add((p, 0));
   void add(Offset p, double t) {
+    // Parmağın değdiği anın saati ilk hareketle öğrenilir.
+    if (_p.length == 1) _p[0] = (_p[0].$1, t - .012);
     if (_p.isNotEmpty) _p.add((p, t));
   }
 
@@ -91,13 +93,23 @@ class Flick {
     return (end.$1 - from.$1) / dt;
   }
 
-  /// Yolun ortasının düz çizgiden sapması: falso. -1 sol, 1 sağ.
+  /// Yolun başı ile sonu arasındaki yön, bırakma anındaki hızla.
+  Offset throwing() {
+    final v = velocity().distance, d = _p.length < 2 ? Offset.zero : _p.last.$1 - _p.first.$1;
+    return d.distance < 1 ? Offset.zero : d / d.distance * v;
+  }
+
+  /// Kavis: yolun düz çizgiden en çok ayrıldığı yer, boyuna oranla. Eksi sol, artı sağ.
   double bend() {
     if (_p.length < 4) return 0;
-    final a = _p.first.$1, b = _p.last.$1, m = _p[_p.length ~/ 2].$1;
-    final d = b - a;
-    if (d.distance < 20) return 0;
-    return (((m.dy - a.dy) * d.dx - (m.dx - a.dx) * d.dy) / d.distance / d.distance * 4).clamp(-1, 1).toDouble();
+    final a = _p.first.$1, d = _p.last.$1 - a, l = d.distance;
+    if (l < 20) return 0;
+    var most = 0.0;
+    for (final (p, _) in _p) {
+      final m = p - a, k = (m.dy * d.dx - m.dx * d.dy) / l / l;
+      if (k.abs() > most.abs()) most = k;
+    }
+    return most.abs() < .03 ? 0 : most.clamp(-.6, .6).toDouble();
   }
 }
 

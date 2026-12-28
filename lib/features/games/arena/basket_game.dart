@@ -48,7 +48,7 @@ class BasketGame extends ArenaGame {
   void up(Offset p, double t) {
     if (_flick.start == null) return;
     _flick.add(p, t);
-    final v = _flick.velocity();
+    final v = _flick.throwing();
     _flick.clear();
     if (_wait > 0 || _left <= 0 || v.dy > -300) return;
     shoot(v);

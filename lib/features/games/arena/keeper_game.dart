@@ -69,7 +69,7 @@ class KeeperGame extends ArenaGame {
     final to = V3((rnd.nextDouble() * 2 - 1) * .84, .28 + rnd.nextDouble() * 1.5, 0);
     final time = const [1.05, .88, .72][level - 1] - hard * .2 + rnd.nextDouble() * .1;
     final curve = level == 1 && saves < 6 ? 0.0 : (rnd.nextDouble() * 2 - 1) * (.4 + .45 * level + hard);
-    _shots.add(_Shot(who, KickPath(from: from, to: to, time: time, curve: -8 * curve / (time * time)), thrown % 6 == 0));
+    _shots.add(_Shot(who, KickPath(from: from, to: to, time: time, side: curve), thrown % 6 == 0));
     // Zorda arada iki şut peş peşe gelir.
     final pair = level == 3 && saves > 5 && rnd.nextDouble() < .22;
     _wait = pair ? .75 : time + 1.05 - hard * .2;
@@ -184,7 +184,7 @@ class KeeperGame extends ArenaGame {
       drawPerson(scene, people[i], _kits[i]);
     }
     for (final x in _shots) {
-      final turn = Turn.about(V3(1, x.path.curve * .1, 0), max(0, x.t) * 13);
+      final turn = Turn.about(V3(1, -x.path.side * .8, 0), max(0, x.t) * 13);
       if (x.gold) {
         scene.ball(at(x), .155, 0xFFF2B705, shine: .8);
       } else {

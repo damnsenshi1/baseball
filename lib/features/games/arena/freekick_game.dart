@@ -36,10 +36,7 @@ class FreekickGame extends KickGame {
 
   /// Sert vuruş çabuk gider ama barajı aşması zordur.
   @override
-  double timeFor(double power) => spot.length / (17.5 + 8 * power.clamp(0, 1.1));
-
-  @override
-  double heightFor(double power) => KickGame.ballR + max(0, power) * 2.75;
+  double timeFor(double power) => spot.length / (16.5 + 9.5 * power);
 
   @override
   void judged(bool good) {}

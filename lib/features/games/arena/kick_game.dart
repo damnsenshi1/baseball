@@ -24,11 +24,20 @@ class KeeperSkill {
 
 /// Tek vuruşun baştan belli yolu; tekrar gösterimi aynı yolu yeniden oynatır.
 class KickPath {
-  KickPath({required this.from, required this.to, required this.time, required this.curve});
+  KickPath({required this.from, required this.to, required this.time, this.side = 0, this.depth = 0, this.lean = 0});
 
-  /// Yerdeki topun ortası, kale çizgisindeki varış, uçuş süresi, yana ivme.
+  /// Yerdeki topun ortası ve kale çizgisindeki varış.
   final V3 from, to;
-  final double time, curve;
+
+  /// Uçuş süresi (sn), falsonun büyüklüğü (m, artı sağ).
+  final double time, side;
+
+  /// Kaleyle topun kameraya uzaklık farkının topun uzaklığına oranı. Falso, ekranda
+  /// parmağın çizdiği eğriyle aynı görünecek biçimde buna göre dağıtılır.
+  final double depth;
+
+  /// Çapraz çekişte kavisin ekranda yatıklığı.
+  final double lean;
   static const g = 9.81;
 
   /// Uçuşun kesildiği an ve sonrasındaki hız.
@@ -37,10 +46,19 @@ class KickPath {
   KickEnd end = KickEnd.goal;
   bool caught = false;
 
-  late final V3 speed = V3((to.x - from.x) / time - curve * time / 2, (to.y - from.y) / time + g * time / 2, (to.z - from.z) / time);
+  double _bend(double k) {
+    if (side == 0) return 0;
+    final far = 1 + depth, now = 1 + depth * k, u = k * far / now, c = lean;
+    final q = c.abs() < .01 ? u : ((1 + c) - sqrt(max(0, (1 + c) * (1 + c) - 4 * c * u))) / (2 * c);
+    return 4 * side * q * (1 - q) * now / far;
+  }
 
-  V3 flight(double t) => V3(from.x + speed.x * t + curve * t * t / 2, max(from.y, from.y + speed.y * t - g * t * t / 2), from.z + speed.z * t);
-  V3 velocity(double t) => V3(speed.x + curve * t, speed.y - g * t, speed.z);
+  V3 flight(double t) {
+    final k = t / time, p = V3.lerp(from, to, k);
+    return V3(p.x + _bend(k), max(from.y, p.y + g * time * time / 2 * k * (1 - k)), p.z);
+  }
+
+  V3 velocity(double t) => (flight(t) - flight(t - .01)) * 100;
 }
 
 /// Kaleye vuruş oyunlarının ortak sahnesi: koşu, vuruş, kaleci, file, tekrar.
@@ -110,29 +128,44 @@ abstract class KickGame extends ArenaGame {
   void up(Offset p, double time) {
     if (phase != KickPhase.aim || flick.start == null) return;
     flick.add(p, time);
-    final v = flick.velocity();
-    if (v.dy > -260 || (flick.last! - flick.start!).distance < 40) return flick.clear();
-    shoot(v, flick.bend());
+    final plan = _read();
+    if (plan == null) return flick.clear();
+    shootAt(plan.$1, plan.$2, plan.$3, plan.$4);
   }
 
-  /// [v] parmağın hızı (nokta/saniye), [bend] falso (-1..1).
-  void shoot(Offset v, double bend) {
+  /// Parmağın çizdiği yol: varış yeri, sertlik (0-1) ve falso (m).
+  (V3, double, double, double)? _read() {
+    final end = flick.last;
+    if (end == null || size.isEmpty) return null;
+    _lens.begin(_none, size, aimCamera);
+    final ball = _lens.project(spot + V3.up * ballR)!, base = _lens.project(V3.zero.withY(ballR))!.dy;
+    // Topun gerisine çekip bırakmak vuruşu iptal eder.
+    if ((end - flick.start!).distance < 40 || end.dy > ball.dy - 24) return null;
+    // Kaleye varan parmak nerede bırakıldıysa top oraya; kısa kalan aynı doğrultuda yerden.
+    final aim = end.dy <= base ? end : Offset(ball.dx + (end.dx - ball.dx) * (ball.dy - base) / (ball.dy - end.dy), base);
+    final at = _lens.pick(aim, 0), y = at.y <= 2.2 ? at.y : 2.2 + (at.y - 2.2) * .3;
+    final to = V3(at.x.clamp(-9, 9).toDouble(), max(ballR, y), 0);
+    final power = ((flick.velocity().distance / size.height - .5) / 2.3).clamp(0.0, 1.0);
+    // Kavis kale uzaklığındaki metreye çevrilir; top ekranda parmağın çizdiği eğriyi izler.
+    final most = spot.length * .3, d = aim - ball, side = flick.bend() * d.distance * d.distance / max(1, d.dy.abs()) / _lens.scaleAt(to);
+    final lean = d.dy == 0 ? 0.0 : (4 * flick.bend() * d.dx / d.dy).clamp(-.9, .9).toDouble();
+    return (to, power, side.clamp(-most, most).toDouble(), lean);
+  }
+
+  final _lens = Scene.lens();
+  double timeFor(double power) => (.95 - power * .4) * max(1, spot.length / 11);
+
+  KickPath _route(V3 to, double power, double side, [double lean = 0]) {
+    _lens.begin(_none, size.isEmpty ? const Size(360, 760) : size, aimCamera);
+    final near = _lens.depth(spot), far = _lens.depth(to);
+    return KickPath(from: spot + V3.up * ballR, to: to, time: timeFor(power), side: side, depth: (far - near) / near, lean: lean);
+  }
+
+  /// [side] falso (m), artı sağ.
+  void shootAt(V3 to, double power, double side, [double lean = 0]) {
     if (phase != KickPhase.aim) return;
-    scene.begin(_none, size, aimCamera);
-    final ball = scene.project(spot + V3.up * ballR)!, line0 = scene.project(V3.zero)!.dy;
-    // Parmağın gittiği doğru kale çizgisini nerede kesiyorsa top oraya gider.
-    final aim = scene.pick(Offset(ball.dx + v.dx / -v.dy * (ball.dy - line0), line0), 0);
-    final power = ((-v.dy / size.height) - .55) / 2.6;
-    shootAt(V3(aim.x.clamp(-9, 9).toDouble(), heightFor(power), 0), power.clamp(0, 1.4).toDouble(), bend);
-  }
-
-  double heightFor(double power) => ballR + max(0, power) * 2.62;
-  double timeFor(double power) => (.78 - power * .2).clamp(.5, .8).toDouble() * max(1, spot.length / 11);
-
-  void shootAt(V3 to, double power, double bend) {
     shots++;
-    final time = timeFor(power), dev = bend * (spot.length / 11) * 1.25;
-    final p = path = KickPath(from: spot + V3.up * ballR, to: to, time: time, curve: -8 * dev / (time * time));
+    final p = path = _route(to, power, side, lean);
     _plan(p);
     settle(p);
     hitTarget = p.end == KickEnd.goal && target != null && V3(to.x - target!.x, to.y - target!.y, 0).length < .52;
@@ -219,7 +252,7 @@ abstract class KickGame extends ArenaGame {
   bool get finished;
   void next();
 
-  bool get wantsReplay => path!.end == KickEnd.goal && (hitTarget || path!.curve.abs() > 6 || path!.to.y > 1.75 || path!.to.x.abs() > 2.9);
+  bool get wantsReplay => path!.end == KickEnd.goal && (hitTarget || path!.side.abs() > 1 || path!.to.y > 1.75 || path!.to.x.abs() > 2.9);
 
   void ready() {
     phase = KickPhase.aim;
@@ -406,7 +439,7 @@ abstract class KickGame extends ArenaGame {
       drawPerson(scene, p, k);
     }
     if (!close) drawPerson(scene, kicker, kickerKit);
-    final spin = started ? Turn.about(V3(1, (path!.curve * .12).clamp(-2, 2), 0), -min(now, path!.stop + 1) * 17) : Turn.none;
+    final spin = started ? Turn.about(V3(1, (-path!.side * .8).clamp(-2, 2), 0), -min(now, path!.stop + 1) * 17) : Turn.none;
     scene.mesh(footballMesh, ball, turn: spin, scale: drawR, shine: .45);
     scene.flush();
     if (!close) drawNumber(scene, kicker, '10', Palet.cream);
@@ -431,6 +464,21 @@ abstract class KickGame extends ArenaGame {
   void _guide(Canvas canvas) {
     final list = flick.path.toList();
     if (list.length > 1) {
+      final plan = level < 3 ? _read() : null;
+      if (plan != null) {
+        // Topun gideceği yer; kolayda yolun tamamı da görünür.
+        final to = scene.project(plan.$1), route = _route(plan.$1, plan.$2, plan.$3, plan.$4);
+        if (level == 1) {
+          for (var i = 1; i < 16; i++) {
+            final o = scene.project(route.flight(route.time * i / 16));
+            if (o != null) canvas.drawCircle(o, 5 - i * .2, fill(const Color(0xCCF2B705)));
+          }
+        }
+        if (to != null) {
+          canvas.drawCircle(to, 13, line(const Color(0xFFF2B705), 3));
+          canvas.drawCircle(to, 3.5, fill(const Color(0xFFF2B705)));
+        }
+      }
       for (var i = 1; i < list.length; i++) {
         canvas.drawLine(list[i - 1], list[i], line(Palet.cream.withValues(alpha: .12 + .75 * i / list.length), 3 + 5 * i / list.length));
       }
