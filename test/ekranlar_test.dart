@@ -44,6 +44,8 @@ void main() {
     'yakin': '/close-friends',
     'koleksiyon': '/collections',
     'takimlar': '/favorites',
+    'takim': '/team?name=Aston%20Villa',
+    'takim-diger': '/team?name=Vak%C4%B1fBank',
     'sporlar': '/sports-following',
     'istatistiklerim': '/creator-insights',
     'taslaklar': '/drafts',

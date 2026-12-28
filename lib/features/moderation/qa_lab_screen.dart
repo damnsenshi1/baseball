@@ -31,7 +31,9 @@ import '../feed/data/posts_repository.dart';
 import '../communities/communities_screen.dart';
 import '../profile/data/game_repository.dart';
 import '../v23/v23_social_repository.dart';
+import '../live_scores/match_data.dart' show teamKey;
 import '../shop/shop.dart';
+import '../teams/team_data.dart' show teamLeagues;
 import 'hand_checks.dart';
 import 'sanction_guard.dart';
 import 'report_service.dart';
@@ -189,6 +191,11 @@ class QaLabService {
     QaCase('1.6 Reklam ve Plus',revenueBackend),
     QaCase('1.6 Yönetim araçları',staffTools),
     QaCase('1.6 Fotoğraf izni',photoPermission),
+    QaCase('1.7 Topluluk akışı ve anket',communityFeedCheck),
+    QaCase('1.7 Etkinlik kontenjanı ve sabitleme',communityEventCheck),
+    QaCase('1.7 Takım logoları ve maçları',teamData),
+    QaCase('1.7 Türkçe takım adı eşleşmesi',teamNames),
+    QaCase('1.7 Kültür listesi ve yorum',cultureCheck),
     QaCase('Hazırlık: şarkı arşivi erişimi',songArchive),
   ];
 
@@ -1857,6 +1864,59 @@ class QaLabService {
   Future<QaResult> photoPermission()=>guard('1.6 Fotoğraf izni',()async{
     final p=await PhotoManager.getPermissionState(requestOption:const PermissionRequestOption());
     return QaResult('1.6 Fotoğraf izni',p.hasAccess?QaStatus.pass:QaStatus.warning,p.isAuth?'Bütün fotoğraflar açık.':p.hasAccess?'Yalnızca seçtiğin fotoğraflar açık.':'İzin yok.',hint:p.hasAccess?'':'Ayarlar, Telefon izinleri, Fotoğraflar satırından aç.');
+  });
+
+  /// Kurucunun kendi topluluğunda geçici paylaşım; deneme bitince silinir, kimseye bildirim gitmez.
+  Future<T?> _tempItem<T>(Map<String,dynamic> v,Future<T> Function(String community,String id) f)async{
+    final m=await c.from('community_members').select('community_id').eq('user_id',uid).eq('role','owner').eq('status','active').limit(1);
+    if(m.isEmpty)return null;
+    final com='${m.first['community_id']}';
+    final id='${(await c.from('community_items').insert({'community_id':com,'user_id':uid,...v}).select('id').single())['id']}';
+    try{return await f(com,id);}finally{try{await c.from('community_items').delete().eq('id',id);}catch(_){}}
+  }
+  static const _noCommunity='Kurucusu olduğun topluluk yok. Bir topluluk kurup tekrar dene.';
+
+  Future<QaResult> communityFeedCheck()=>guard('1.7 Topluluk akışı ve anket',()async{
+    final r=await _tempItem({'kind':'poll','body':'[BASEBALL_QA] deneme','options':['Bir','İki']},(com,id)async{
+      await c.rpc('community_vote',params:{'p_item':id,'p_choice':1}); await c.rpc('community_vote',params:{'p_item':id,'p_choice':0});
+      final feed=await c.rpc('community_feed',params:{'p_community':com}) as List; final x=feed.firstWhere((e)=>e['id']==id,orElse:()=>const {}) as Map;
+      return (x['votes'] as Map?)?['0']==1&&(x['votes'] as Map).length==1;
+    });
+    return r==null?const QaResult('1.7 Topluluk akışı ve anket',QaStatus.warning,_noCommunity):QaResult('1.7 Topluluk akışı ve anket',r?QaStatus.pass:QaStatus.fail,r?'Anket açıldı, oy değiştirilebildi, tek oy sayıldı.':'Oy sayısı beklenen gibi değil.');
+  });
+
+  Future<QaResult> communityEventCheck()=>guard('1.7 Etkinlik kontenjanı ve sabitleme',()async{
+    final r=await _tempItem({'kind':'post','body':'[BASEBALL_QA] sabitleme'},(com,id)async{
+      await c.rpc('community_pin',params:{'p_item':id,'p_on':true});
+      final top=(await c.rpc('community_feed',params:{'p_community':com}) as List).first['id']==id;
+      var refused=false; try{await c.rpc('community_vote',params:{'p_item':id,'p_choice':4});}on PostgrestException{refused=true;}
+      return (top,refused);
+    });
+    if(r==null)return const QaResult('1.7 Etkinlik kontenjanı ve sabitleme',QaStatus.warning,_noCommunity);
+    return QaResult('1.7 Etkinlik kontenjanı ve sabitleme',r.$1&&r.$2?QaStatus.pass:QaStatus.fail,'Sabitlenen en üstte=${r.$1}, geçersiz seçim ${r.$2?'reddedildi':'KABUL EDİLDİ'}. Kontenjanı elle dene; burada üyelere bildirim gitmesin diye etkinlik açılmaz.');
+  });
+
+  Future<QaResult> teamData()=>guard('1.7 Takım logoları ve maçları',()async{
+    final bad=<String>[]; var teams=0,logos=0; String fb='';
+    await Future.wait([for(final l in teamLeagues)FreeSportsApi.leagueTeams(l.sport,l.slug).then((r){teams+=r.length;logos+=r.where((t)=>(t['logos'] as List?)?.isNotEmpty??false).length;if(r.isEmpty)bad.add(l.title);if(l.slug=='tur.1')fb='${r.where((t)=>teamKey('${t['displayName']}')=='fenerbahce').firstOrNull?['id']??''}';},onError:(_){bad.add(l.title);})]);
+    final games=fb.isEmpty?const []:await FreeSportsApi.teamSchedule('soccer','tur.1',fb);
+    return QaResult('1.7 Takım logoları ve maçları',bad.isEmpty&&games.isNotEmpty?QaStatus.pass:QaStatus.warning,'Takım=$teams, logolu=$logos, açılmayan lig=${bad.isEmpty?'yok':bad.join(', ')}, Fenerbahçe maçı=${games.length} (oynanmış ${games.where((e)=>e.completed).length})');
+  });
+
+  Future<QaResult> teamNames()=>guard('1.7 Türkçe takım adı eşleşmesi',()async{
+    const pairs=[('Beşiktaş','Besiktas'),('Fenerbahçe','Fenerbahce'),('Göztepe','GOZTEPE'),('Kasımpaşa','Kasimpasa'),('Atlético Madrid','Atletico Madrid')];
+    final bad=[for(final (a,b) in pairs)if(teamKey(a)!=teamKey(b))a];
+    return QaResult('1.7 Türkçe takım adı eşleşmesi',bad.isEmpty?QaStatus.pass:QaStatus.fail,bad.isEmpty?'${pairs.length} yazım aynı takım sayılıyor.':'Eşleşmeyen: ${bad.join(', ')}');
+  });
+
+  Future<QaResult> cultureCheck()=>guard('1.7 Kültür listesi ve yorum',()async{
+    const key='qa-deneme';
+    await c.from('culture_reviews').delete().eq('user_id',uid).eq('item_key',key);
+    await c.from('culture_reviews').insert({'user_id':uid,'item_key':key,'body':'QA deneme'});
+    final n=(await c.from('culture_reviews').select('id').eq('item_key',key)).length;
+    await c.from('culture_reviews').delete().eq('user_id',uid).eq('item_key',key);
+    final stats=await c.rpc('culture_stats') as Map; final added=(await c.from('culture_items').select('key')).length;
+    return QaResult('1.7 Kültür listesi ve yorum',n==1?QaStatus.pass:QaStatus.fail,'Yorum yazılıp silindi=${n==1}, puanlanan yapım=${stats.length}, yönetimden eklenen=$added');
   });
 
   Future<QaResult> songArchive()=>guard('Hazırlık: şarkı arşivi erişimi',()async{

@@ -4,15 +4,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/design/bb.dart';
+import '../../core/media/xfile_upload.dart';
 import '../../core/social/people_picker.dart';
 import '../../core/social/rich_body.dart';
 import '../moderation/report_dialog.dart';
 import '../moderation/sanction_guard.dart';
 import 'communities_screen.dart';
+import 'community_feed.dart';
 
 typedef _Row = Map<String, dynamic>;
 const _roles = {'owner': 'Kurucu', 'admin': 'Yönetici', 'moderator': 'Moderatör', 'member': 'Üye'};
@@ -24,7 +27,8 @@ class CommunityDetailScreen extends ConsumerStatefulWidget {
   ConsumerState<CommunityDetailScreen> createState() => _CommunityState();
 }
 
-class _CommunityState extends ConsumerState<CommunityDetailScreen> {
+class _CommunityState extends ConsumerState<CommunityDetailScreen> with SingleTickerProviderStateMixin {
+  late final TabController _tabs;
   static const _limit = 200;
   final _c = Supabase.instance.client, _text = TextEditingController();
   final _people = <String, _Row>{};
@@ -44,6 +48,7 @@ class _CommunityState extends ConsumerState<CommunityDetailScreen> {
   @override
   void initState() {
     super.initState();
+    _tabs = TabController(length: 3, vsync: this);
     _load();
   }
 
@@ -52,13 +57,14 @@ class _CommunityState extends ConsumerState<CommunityDetailScreen> {
     _soon?.cancel();
     _live?.unsubscribe();
     _text.dispose();
+    _tabs.dispose();
     super.dispose();
   }
 
   Future<void> _load() async {
     try {
       final (info, members) = await (
-        _c.from('communities').select('id,name,slug,description,sport,created_by,is_private,is_hidden,avatar_url').eq('id', widget.id).single(),
+        _c.from('communities').select('id,name,slug,description,sport,created_by,is_private,is_hidden,avatar_url,cover_url').eq('id', widget.id).single(),
         _c.from('community_members').select('user_id,role,status,created_at').eq('community_id', widget.id).order('created_at'),
       ).wait;
       await _know([for (final m in members) '${m['user_id']}']);
@@ -172,7 +178,7 @@ class _CommunityState extends ConsumerState<CommunityDetailScreen> {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(_name, maxLines: 1, overflow: TextOverflow.ellipsis, style: display(22, color: c.onSurface, height: 1.05)),
-                Text('${_info['sport'] ?? 'Genel'}, ${_members.where((m) => m['status'] == 'active').length} üye', maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall),
+                Text(['${_info['sport'] ?? 'Genel'}', if (_members.any((m) => m['status'] == 'active')) '${_members.where((m) => m['status'] == 'active').length} üye'].join(', '), maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall),
               ]),
             ),
           ]),
@@ -185,24 +191,67 @@ class _CommunityState extends ConsumerState<CommunityDetailScreen> {
       body: !_joined
           ? _gate()
           : Column(children: [
+              TabBar(controller: _tabs, tabAlignment: TabAlignment.fill, tabs: const [Tab(text: 'Akış'), Tab(text: 'Sohbet'), Tab(text: 'Etkinlik')]),
+              Expanded(
+                child: TabBarView(controller: _tabs, children: [
+                  CommunityFeed(id: widget.id, joined: true, manager: _manager, header: _cover()),
+                  _chat(),
+                  CommunityFeed(id: widget.id, joined: true, manager: _manager, kind: 'event'),
+                ]),
+              ),
+            ]),
+    );
+  }
+
+  Widget _chat() => Column(children: [
               Expanded(
                 child: _messages.isEmpty
                     ? const EmptyNote(title: 'İlk sözü sen söyle', text: 'Bu topluluktaki herkes yazdıklarını görür.')
                     : ListView.builder(reverse: true, padding: const EdgeInsets.fromLTRB(12, 12, 12, 8), itemCount: _messages.length, itemBuilder: (_, i) => _bubble(i)),
               ),
               _composer(),
-            ]),
-    );
+            ]);
+
+  /// Kapak, tanıtım ve davet; akışın en üstünde.
+  Widget _cover() {
+    final about = '${_info['description'] ?? ''}'.trim(), cover = '${_info['cover_url'] ?? ''}', t = Theme.of(context).textTheme;
+    final active = [for (final m in _members) if (m['status'] == 'active') m];
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      CommunityCover(name: _name, sport: '${_info['sport'] ?? ''}', url: cover, height: 150),
+      if (about.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 0), child: RichBody(about, collapsedLines: 3, style: t.bodyLarge)),
+      if (active.isNotEmpty) InkWell(
+        onTap: _about,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
+          child: Row(children: [
+            FaceStack([for (final m in active.take(5)) (name: _who(m['user_id']), url: '${_people['${m['user_id']}']?['avatar_url'] ?? ''}')]),
+            const SizedBox(width: 10),
+            Expanded(child: Text('${active.length} üye', style: t.titleSmall)),
+            if (_joined) TextButton.icon(onPressed: _about, icon: const Icon(Icons.person_add_alt_rounded, size: 20), label: const Text('Davet et')),
+          ]),
+        ),
+      ),
+      const Divider(),
+    ]);
   }
 
+  /// Üye olmayanların gördüğü: açık toplulukta akış okunur, özelde yalnızca tanıtım.
   Widget _gate() {
-    final private = _info['is_private'] == true, waiting = _me?['status'] == 'pending', about = '${_info['description'] ?? ''}'.trim();
-    return EmptyNote(
-      title: _name,
-      text: [if (about.isNotEmpty) about, if (waiting) 'Katılma isteğin yöneticinin onayını bekliyor.' else if (private) 'Bu topluluk özel. Sohbeti görmek için yöneticinin onayı gerekir.' else 'Sohbeti görmek ve yazmak için katıl.'].join('\n\n'),
-      action: waiting ? 'İsteğimi geri çek' : private ? 'Katılmak iste' : 'Katıl',
-      onAction: () => _run(() => waiting ? ref.read(communityRepositoryProvider).leave(widget.id) : ref.read(communityRepositoryProvider).join(_info), reload: true),
-    );
+    final private = _info['is_private'] == true, waiting = _me?['status'] == 'pending';
+    final head = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      _cover(),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (waiting || private) Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(waiting ? 'Katılma isteğin yöneticinin onayını bekliyor.' : 'Bu topluluk özel. Paylaşımları görmek için yöneticinin onayı gerekir.', textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyLarge)),
+          FilledButton(
+            onPressed: () => _run(() => waiting ? ref.read(communityRepositoryProvider).leave(widget.id) : ref.read(communityRepositoryProvider).join(_info), reload: true),
+            child: Text(waiting ? 'İsteğimi geri çek' : private ? 'Katılmak iste' : 'Katıl'),
+          ),
+        ]),
+      ),
+    ]);
+    return private ? ListView(children: [head]) : CommunityFeed(id: widget.id, joined: false, manager: false, header: head);
   }
 
   Widget _bubble(int i) {
@@ -439,6 +488,23 @@ class _EditCommunity extends StatefulWidget {
 class _EditState extends State<_EditCommunity> {
   late final _name = TextEditingController(text: '${widget.info['name'] ?? ''}'), _about = TextEditingController(text: '${widget.info['description'] ?? ''}');
   late bool _private = widget.info['is_private'] == true;
+  late String _avatar = '${widget.info['avatar_url'] ?? ''}', _coverUrl = '${widget.info['cover_url'] ?? ''}';
+  bool _uploading = false;
+
+  Future<void> _pick(bool cover) async {
+    final f = await ImagePicker().pickImage(source: ImageSource.gallery, imageQuality: 88, maxWidth: cover ? 1600 : 640, maxHeight: cover ? 1200 : 640);
+    if (f == null || !mounted) return;
+    setState(() => _uploading = true);
+    try {
+      final ext = f.name.split('.').last.toLowerCase();
+      final url = await uploadXFileToStorage(file: f, bucket: 'post-media', folder: Supabase.instance.client.auth.currentUser!.id, extension: const {'png', 'webp'}.contains(ext) ? ext : 'jpg', maxBytes: 12 * 1024 * 1024);
+      if (mounted) setState(() => cover ? _coverUrl = url : _avatar = url);
+    } catch (_) {
+      if (mounted) showMessage(context, 'Fotoğraf yüklenemedi. Tekrar dene.');
+    } finally {
+      if (mounted) setState(() => _uploading = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -451,11 +517,23 @@ class _EditState extends State<_EditCommunity> {
   Widget build(BuildContext context) => Scaffold(
         appBar: PageHeader(title: 'Topluluğu düzenle', close: true, actions: [
           TextButton(
-            onPressed: () => _name.text.trim().length < 3 ? showMessage(context, 'Topluluk adı en az 3 harf olmalı.') : Navigator.pop(context, {'name': _name.text.trim(), 'description': _about.text.trim(), 'is_private': _private}),
+            onPressed: _uploading ? null : () => _name.text.trim().length < 3 ? showMessage(context, 'Topluluk adı en az 3 harf olmalı.') : Navigator.pop(context, {'name': _name.text.trim(), 'description': _about.text.trim(), 'is_private': _private, 'avatar_url': _avatar, 'cover_url': _coverUrl}),
             child: const Text('Kaydet'),
           ),
         ]),
         body: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 24), children: [
+          if (_uploading) const Padding(padding: EdgeInsets.only(bottom: 8), child: LinearProgressIndicator()),
+          Stack(clipBehavior: Clip.none, children: [
+            ClipRRect(borderRadius: BorderRadius.circular(18), child: CommunityCover(name: _name.text, sport: '${widget.info['sport'] ?? ''}', url: _coverUrl, height: 140)),
+            Positioned(left: 14, bottom: -26, child: Container(padding: const EdgeInsets.all(4), decoration: BoxDecoration(color: Theme.of(context).colorScheme.surface, shape: BoxShape.circle), child: Avatar(name: _name.text, url: _avatar, size: 72))),
+          ]),
+          const SizedBox(height: 34),
+          Row(children: [
+            Expanded(child: OutlinedButton(onPressed: _uploading ? null : () => _pick(true), child: const Text('Kapağı seç', maxLines: 1))),
+            const SizedBox(width: 10),
+            Expanded(child: OutlinedButton(onPressed: _uploading ? null : () => _pick(false), child: const Text('Logoyu seç', maxLines: 1))),
+          ]),
+          const SizedBox(height: 18),
           TextField(controller: _name, maxLength: 60, decoration: const InputDecoration(labelText: 'Adı', counterText: '')),
           const SizedBox(height: 14),
           TextField(controller: _about, minLines: 3, maxLines: 6, maxLength: 400, decoration: const InputDecoration(hintText: 'Kimler için, ne konuşulur?')),

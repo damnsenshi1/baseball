@@ -7,6 +7,10 @@ import '../../core/design/bb.dart';
 import '../../core/social/share_sheet.dart' show appDownloadUrl;
 import '../auth/data/account_switcher.dart';
 import '../moderation/sanction_guard.dart';
+import 'community_feed.dart' show eventTime;
+import 'community_parts.dart';
+
+export 'community_parts.dart';
 
 class CommunityRepository {
   final c = Supabase.instance.client;
@@ -17,13 +21,17 @@ class CommunityRepository {
     final out = List<Map<String,dynamic>>.from(rows);
     if (out.isEmpty) return out;
     final ids = [for (final x in out) x['id']];
-    final (counts, mine) = await (
-      c.rpc('community_counts', params: {'p_ids': ids}).then((r) => {for (final m in r as List) '${m['community_id']}': m['members']}).catchError((_) => <String, dynamic>{}),
+    final (state, mine) = await (
+      c.rpc('community_overview', params: {'p_ids': ids}).then((r) => Map<String, dynamic>.from(r as Map)).catchError((_) => <String, dynamic>{}),
       c.from('community_members').select('community_id,role,status').eq('user_id', uid).inFilter('community_id', ids),
     ).wait;
     final me = {for (final m in mine) '${m['community_id']}': m};
     for (final x in out) {
-      x['members_count'] = counts['${x['id']}'] ?? 0;
+      final s = state['${x['id']}'] as Map? ?? const {};
+      x['members_count'] = s['members'] ?? 0;
+      x['faces'] = s['faces'];
+      x['last'] = s['last'];
+      x['event'] = s['event'];
       x['my_role'] = '${me['${x['id']}']?['role'] ?? ''}';
       x['my_status'] = '${me['${x['id']}']?['status'] ?? ''}';
     }
@@ -114,7 +122,7 @@ class CommunitiesScreen extends ConsumerStatefulWidget {
 }
 
 class _CommunitiesState extends ConsumerState<CommunitiesScreen> {
-  String _q = '';
+  String _q = '', _sport = '';
   final _busy = <String>{};
 
   Future<void> _run(String id, Future<void> Function() job, [String done = '']) async {
@@ -152,7 +160,8 @@ class _CommunitiesState extends ConsumerState<CommunitiesScreen> {
             data: (all) {
               bool joined(Map<String, dynamic> x) => x['my_status'] == 'active' || x['created_by'] == repo.uid;
               final q = _q.toLowerCase();
-              final list = [for (final x in all) if (q.isEmpty || '${x['name']} ${x['slug']} ${x['sport']}'.toLowerCase().contains(q)) x];
+              final list = [for (final x in all) if (q.isEmpty || '${x['name']} ${x['slug']} ${x['sport']}'.toLowerCase().contains(q)) if (_sport.isEmpty || x['sport'] == _sport) x]
+                ..sort((a, b) => (b['members_count'] as num).compareTo(a['members_count'] as num));
               final mine = [for (final x in list) if (joined(x)) x], other = [for (final x in list) if (!joined(x)) x];
               return RefreshIndicator(
                 onRefresh: () async {
@@ -164,12 +173,20 @@ class _CommunitiesState extends ConsumerState<CommunitiesScreen> {
                     padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
                     child: TextField(textInputAction: TextInputAction.search, decoration: const InputDecoration(hintText: 'Topluluk ya da spor ara', prefixIcon: Icon(Icons.search_rounded)), onChanged: (v) => setState(() => _q = v.trim())),
                   ),
+                  if (all.length > 3)
+                    SizedBox(
+                      height: 60,
+                      child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.fromLTRB(12, 10, 12, 2), children: [
+                        for (final s in ['', ...{for (final x in all) '${x['sport'] ?? 'Genel'}'}])
+                          Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: ChoiceChip(label: Text(s.isEmpty ? 'Hepsi' : s), selected: _sport == s, labelStyle: TextStyle(color: _sport == s ? Theme.of(context).colorScheme.onPrimary : null), onSelected: (_) => setState(() => _sport = s))),
+                      ]),
+                    ),
                   if (invites.isNotEmpty) const SectionTitle('Davetlerin'),
                   for (final i in invites) _invite(i, repo),
                   if (mine.isNotEmpty) const SectionTitle('Toplulukların'),
                   for (final x in mine) _tile(x),
                   if (other.isNotEmpty) const SectionTitle('Katılabileceklerin'),
-                  for (final x in other) _tile(x, join: () => _run('${x['id']}', () => repo.join(x), x['is_private'] == true ? 'Katılma isteğin gönderildi.' : '${x['name']} topluluğuna katıldın.')),
+                  for (final x in other) _card(x, join: () => _run('${x['id']}', () => repo.join(x), x['is_private'] == true ? 'Katılma isteğin gönderildi.' : '${x['name']} topluluğuna katıldın.')),
                   if (list.isEmpty)
                     Padding(
                       padding: const EdgeInsets.only(top: 60),
@@ -182,18 +199,56 @@ class _CommunitiesState extends ConsumerState<CommunitiesScreen> {
     );
   }
 
-  Widget _tile(Map<String, dynamic> x, {VoidCallback? join}) {
-    final private = x['is_private'] == true, waiting = x['my_status'] == 'pending';
+  /// Son mesaj, yoksa yaklaşan etkinlik, o da yoksa üye sayısı.
+  static String _line(Map<String, dynamic> x) {
+    final last = x['last'] as Map?, event = x['event'] as Map?;
+    final at = DateTime.tryParse('${event?['at']}')?.toLocal();
+    if (at != null && at.difference(DateTime.now()).inHours < 72) return '${eventTime(at)}: ${event!['body']}';
+    if (last == null) return '${x['sport'] ?? 'Genel'}, ${x['members_count']} üye';
+    final raw = '${last['body']}', body = raw.startsWith('↪ ') && raw.contains('\n') ? raw.substring(raw.indexOf('\n') + 1) : raw;
+    return '${last['mine'] == true ? 'Sen' : '${last['by']}'.split(' ').first}: ${body.replaceAll('\n', ' ')}';
+  }
+
+  Widget _card(Map<String, dynamic> x, {required VoidCallback join}) {
+    final private = x['is_private'] == true, waiting = x['my_status'] == 'pending', c = Theme.of(context).colorScheme, t = Theme.of(context).textTheme, about = '${x['description'] ?? ''}'.trim();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+      child: Material(
+        color: c.surface,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: BorderSide(color: c.outlineVariant)),
+        child: InkWell(
+          onTap: () => context.push('/communities/${x['id']}').then((_) => ref.invalidate(communitiesProvider)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            CommunityCover(name: '${x['name']}', sport: '${x['sport'] ?? ''}', url: '${x['cover_url'] ?? ''}', height: 96),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [Expanded(child: Text('${x['name']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: t.titleLarge)), if (private) const Icon(Icons.lock_outline_rounded, size: 19, semanticLabel: 'Özel')]),
+                if (about.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: Text(about, maxLines: 2, overflow: TextOverflow.ellipsis, style: t.bodyMedium)),
+                const SizedBox(height: 12),
+                Row(children: [
+                  FaceStack([for (final f in (x['faces'] as List?) ?? const []) (name: '${f['name']}', url: '${f['avatar'] ?? ''}')]),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text('${x['members_count']} üye', style: t.titleSmall)),
+                  if (waiting) const Text('İstek gitti', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)) else FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(0, 42), padding: const EdgeInsets.symmetric(horizontal: 20)), onPressed: _busy.contains('${x['id']}') ? null : join, child: Text(private ? 'İste' : 'Katıl')),
+                ]),
+              ]),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _tile(Map<String, dynamic> x) {
+    final private = x['is_private'] == true;
     return ListTile(
       minTileHeight: 76,
       leading: Avatar(name: '${x['name']}', url: '${x['avatar_url'] ?? ''}', size: 52),
       title: Row(children: [Flexible(child: Text('${x['name']}', maxLines: 1, overflow: TextOverflow.ellipsis)), if (private) const Padding(padding: EdgeInsets.only(left: 6), child: Icon(Icons.lock_outline_rounded, size: 17, semanticLabel: 'Özel'))]),
-      subtitle: Text('${x['sport'] ?? 'Genel'}, ${x['members_count']} üye', maxLines: 1, overflow: TextOverflow.ellipsis),
-      trailing: join == null
-          ? const Icon(Icons.chevron_right_rounded)
-          : waiting
-              ? const Text('İstek gitti', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600))
-              : FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(0, 40), padding: const EdgeInsets.symmetric(horizontal: 18)), onPressed: _busy.contains('${x['id']}') ? null : join, child: Text(private ? 'İste' : 'Katıl')),
+      subtitle: Text(_line(x), maxLines: 1, overflow: TextOverflow.ellipsis),
+      trailing: const Icon(Icons.chevron_right_rounded),
       onTap: () => context.push('/communities/${x['id']}').then((_) => ref.invalidate(communitiesProvider)),
     );
   }

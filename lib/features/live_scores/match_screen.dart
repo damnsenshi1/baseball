@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../teams/team_screen.dart' show teamLocation;
 import '../../core/design/bb.dart';
 import '../../core/social/share_sheet.dart' show appDownloadUrl;
 import '../../providers/app_settings_provider.dart';
@@ -122,13 +123,16 @@ class _Header extends StatelessWidget {
     final title = [e.competition, round].where((x) => x.isNotEmpty).join(', ');
 
     Widget team(String name, String logo, String role) => Expanded(
-          child: Column(children: [
+          child: InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: name.isEmpty ? null : () => context.push(teamLocation(name, logo: logo)),
+            child: Column(children: [
             TeamLogo(name: name, url: logo, size: 56),
             const SizedBox(height: 8),
             Text(name.isEmpty ? 'Belli değil' : name, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: display(20, color: fg, height: 1.05)),
             const SizedBox(height: 2),
             Text(role, style: TextStyle(fontSize: 14, color: fg.withValues(alpha: .85))),
-          ]),
+          ])),
         );
 
     return ColoredBox(

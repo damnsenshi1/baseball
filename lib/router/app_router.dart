@@ -41,6 +41,7 @@ import '../features/stories/story_widgets.dart';
 import '../services/free_sports_api.dart' show EspnEvent;
 import '../features/fitness/fitness_guide_screen.dart';
 import '../features/favorites/favorite_teams_screen.dart';
+import '../features/teams/team_screen.dart';
 import '../features/culture/sport_culture_screen.dart';
 import '../features/moderation/sanction_screen.dart';
 import '../features/v23/v23_screens.dart';
@@ -138,6 +139,7 @@ final routerProvider = Provider<GoRouter>(
 
       GoRoute(path: '/close-friends', builder: (_, __) => const CloseFriendsScreen()),
       GoRoute(path: '/collections', builder: (_, __) => const CollectionsScreen()),
+      GoRoute(path: '/team', builder: (_, s) => TeamScreen(name: s.uri.queryParameters['name'] ?? '', logo: s.uri.queryParameters['logo'] ?? '')),
       GoRoute(path: '/favorites', builder: (_, __) => const FavoriteTeamsScreen()),
       GoRoute(path: '/sports-following', builder: (_, __) => const SportsFollowingScreen()),
       GoRoute(path: '/creator-insights', builder: (_, __) => const CreatorInsightsScreen()),

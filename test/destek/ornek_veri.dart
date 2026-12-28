@@ -77,7 +77,7 @@ FakeBackend ornekSunucu(String yerel) {
       {'id': 'n3', 'user_id': ben, 'actor_id': burak, 'type': 'follow', 'post_id': null, 'message': 'seni takip etmeye başladı', 'is_read': true, 'created_at': ago(const Duration(days: 1))},
     ],
     'communities': [
-      {'id': 'k1', 'name': 'Denizli Halı Saha', 'slug': 'denizli', 'description': 'Her salı ve perşembe maç yapıyoruz. Eksik oyuncu olunca buraya yazın.', 'sport': 'Futbol', 'created_by': ben, 'created_at': ago(const Duration(days: 9)), 'is_hidden': false, 'is_private': false, 'avatar_url': ''},
+      {'id': 'k1', 'name': 'Denizli Halı Saha', 'slug': 'denizli', 'description': 'Her salı ve perşembe maç yapıyoruz. Eksik oyuncu olunca buraya yazın.', 'sport': 'Futbol', 'created_by': ben, 'created_at': ago(const Duration(days: 9)), 'is_hidden': false, 'is_private': false, 'avatar_url': '', 'cover_url': ''},
       {'id': 'k2', 'name': 'Pamukkale Koşucuları', 'slug': 'kosu', 'description': '', 'sport': 'Koşu ve atletizm', 'created_by': selin, 'created_at': ago(const Duration(days: 3)), 'is_hidden': false, 'is_private': true, 'avatar_url': ''},
     ],
     'community_members': [
@@ -151,6 +151,22 @@ FakeBackend ornekSunucu(String yerel) {
     'staff_quiz_save': (_) => 'q2',
     'staff_scores': (_) => [{'id': 's1', 'score': 24, 'bp': 10, 'finished_at': ago(const Duration(hours: 3)), 'seconds': 71, 'name': 'Emre Mutlu', 'user_id': emre}],
     'staff_score_delete': (_) => null,
+    'community_overview': (_) => {
+          'k1': {'members': 2, 'faces': [{'name': 'Furkan Karakaya', 'avatar': ''}, {'name': 'Emre Mutlu', 'avatar': ''}], 'last': {'body': 'Süper. Bir kaleci eksiğiz', 'by': 'Emre Mutlu', 'at': ago(const Duration(hours: 1)), 'mine': false}, 'event': null},
+          'k2': {'members': 14, 'faces': [for (final n in ['Selin Aksoy', 'Ayşe Demir', 'Can Aksoy', 'Burak Tan']) {'name': n, 'avatar': ''}], 'last': null, 'event': null},
+        },
+    'community_feed': (a) => [
+          if (a['p_kind'] != 'event') {'id': 'i3', 'user_id': emre, 'author': 'Emre Mutlu', 'avatar': '', 'frame': '', 'kind': 'poll', 'body': 'Perşembe maçı kaçta olsun?', 'media_urls': <String>[], 'options': ['20.00', '21.00', '22.00'], 'closed': false, 'pinned': true, 'created_at': ago(const Duration(hours: 5)), 'mine': 1, 'comments': 3, 'votes': {'1': 4, '0': 1}},
+          {'id': 'i1', 'user_id': ben, 'author': 'Furkan Karakaya', 'avatar': '', 'frame': 'fb_frame', 'kind': 'event', 'body': 'Salı halı saha maçı', 'media_urls': <String>[], 'options': <String>[], 'starts_at': DateTime(DateTime.now().year + 1, 1, 5, 21).toUtc().toIso8601String(), 'place': 'Pamukkale Spor Tesisleri', 'capacity': 14, 'closed': false, 'pinned': false, 'created_at': ago(const Duration(hours: 2)), 'mine': null, 'comments': 0, 'votes': {'1': 2, '0': 1}, 'going': [{'id': emre, 'name': 'Emre Mutlu', 'avatar': ''}, {'id': selin, 'name': 'Selin Aksoy', 'avatar': ''}]},
+          if (a['p_kind'] != 'event') {'id': 'i2', 'user_id': selin, 'author': 'Selin Aksoy', 'avatar': '', 'frame': '', 'kind': 'post', 'body': 'Geçen haftaki maçtan. Herkese teşekkürler, çok güzeldi!', 'media_urls': ['$yerel/a.jpg'], 'media_ratio': 1.15, 'options': <String>[], 'closed': false, 'pinned': false, 'created_at': ago(const Duration(days: 2)), 'mine': 1, 'comments': 2, 'votes': {'1': 6}},
+        ],
+    'community_vote': (_) => 1,
+    'community_pin': (_) => null,
+    'community_event_people': (_) => [{'id': emre, 'name': 'Emre Mutlu', 'avatar': ''}, {'id': selin, 'name': 'Selin Aksoy', 'avatar': ''}],
+    'team_fans': (_) => {'count': 128, 'faces': [{'id': emre, 'name': 'Emre Mutlu', 'avatar': ''}, {'id': selin, 'name': 'Selin Aksoy', 'avatar': ''}]},
+    'culture_stats': (_) => {'creed': {'people': 9, 'rating': 4.5, 'votes': 6}, 'senna': {'people': 12, 'rating': 4.8, 'votes': 10}, 'haikyuu': {'people': 21, 'rating': 4.6, 'votes': 14}},
+    'staff_communities': (_) => [{'id': 'k1', 'name': 'Denizli Halı Saha', 'owner': 'Furkan Karakaya', 'is_private': false, 'members': 2, 'items': 3, 'messages': 3, 'avatar_url': ''}],
+    'staff_community_delete': (_) => null,
     'mfa_ok': (_) => true,
     'my_monetization': (_) => {'plus': false, 'plus_until': null, 'plus_on': false, 'every': 8, 'sponsors': <Object>[]},
     'is_plus': (_) => false,
@@ -193,9 +209,21 @@ FakeBackend ornekSunucu(String yerel) {
     'soccer/por.1/scoreboard': {'events': [_event('4', 'Santa Clara', 'Estrela', '', '', 'pre', '', const Duration(minutes: 30))]},
     '/scoreboard': {'events': <Object>[]},
     'eventsnextleague': {'events': <Object>[]},
-    'tur.1/teams': {'sports': <Object>[]},
+    'teams/362/schedule?fixture': {'events': [_program('p1', 'Aston Villa', 'Arsenal', null, null, 'pre', const Duration(days: 4)), _program('p2', 'Everton', 'Aston Villa', null, null, 'pre', const Duration(days: 9))]},
+    'teams/362/schedule': {'events': [_program('p3', 'Aston Villa', 'Fulham', '3', '1', 'post', const Duration(days: -3)), _program('p4', 'Chelsea', 'Aston Villa', '2', '2', 'post', const Duration(days: -9)), _program('p5', 'Liverpool', 'Aston Villa', '2', '0', 'post', const Duration(days: -16))]},
+    'eng.1/teams': _takimlar(const [('362', 'Aston Villa', '7a003c'), ('359', 'Arsenal', 'e20520'), ('363', 'Chelsea', '144992'), ('364', 'Liverpool', 'd11317')]),
+    'tur.1/teams': _takimlar(const [('436', 'Fenerbahce', 'ffff00'), ('432', 'Galatasaray', 'aa0031'), ('1895', 'Besiktas', 'ffffff'), ('997', 'Trabzonspor', '5699eb'), ('789', 'Goztepe', '000000'), ('7914', 'Istanbul Basaksehir', 'ff6600')]),
+    '/teams?limit': {'sports': <Object>[]},
     'eventsday': {'events': <Object>[]},
     'ergast': {'MRData': {'RaceTable': {'Races': [{'raceName': 'Avustralya Grand Prix', 'date': '2027-03-07', 'time': '04:00:00Z', 'Circuit': {'circuitName': 'Albert Park'}}]}}},
     'news-proxy': {'items': <Object>[]},
   });
 }
+
+Map<String, Object> _takimlar(List<(String, String, String)> t) => {'sports': [{'leagues': [{'teams': [for (final (id, ad, renk) in t) {'team': {'id': id, 'displayName': ad, 'color': renk, 'logos': <Object>[]}}]}]}]};
+
+/// Takım programı sayfasının biçimi: skor ve durum iç içe gelir.
+Map<String, Object?> _program(String id, String ev, String dep, String? a, String? b, String durum, Duration fark) => {
+      'id': id, 'date': DateTime.now().toUtc().add(fark).toIso8601String(), 'league': {'slug': 'eng.1'},
+      'competitions': [{'status': {'type': {'state': durum, 'completed': durum == 'post', 'shortDetail': durum == 'post' ? 'FT' : '', 'description': durum == 'post' ? 'Full Time' : 'Scheduled'}}, 'competitors': [{'homeAway': 'home', 'team': {'displayName': ev, 'logos': <Object>[]}, if (a != null) 'score': {'value': 1.0, 'displayValue': a}}, {'homeAway': 'away', 'team': {'displayName': dep, 'logos': <Object>[]}, if (b != null) 'score': {'value': 1.0, 'displayValue': b}}]}],
+    };

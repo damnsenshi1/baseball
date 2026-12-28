@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../teams/team_screen.dart' show teamLocation;
 import '../../core/design/bb.dart';
 import '../../core/social/rich_body.dart';
 import '../../core/social/share_sheet.dart' show appDownloadUrl;
@@ -251,11 +252,13 @@ class ProfileView extends ConsumerWidget {
                             child: Row(children: [
                               for (final x in card)
                                 Expanded(
-                                  child: Column(children: [
+                                  child: InkWell(
+                                    onTap: x.label == 'Takım' ? () => context.push(teamLocation(x.value)) : null,
+                                    child: Column(children: [
                                     Text(x.label, style: const TextStyle(fontSize: 14, color: Palet.cream)),
                                     const SizedBox(height: 2),
                                     FittedBox(child: Text(x.value, style: display(24, color: Palet.cream))),
-                                  ]),
+                                  ])),
                                 ),
                             ]),
                           ),
