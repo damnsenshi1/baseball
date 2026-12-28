@@ -1,12 +1,13 @@
 import 'dart:async';
 
-import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:video_player/video_player.dart';
 
+import '../../core/music/music_picker.dart';
+import '../../core/music/song_player.dart';
 import '../../core/design/bb.dart';
 import '../../core/qa/qa_diagnostics.dart';
 import '../../core/social/rich_body.dart';
@@ -136,7 +137,7 @@ class _ReelPage extends ConsumerStatefulWidget {
 
 class _ReelPageState extends ConsumerState<_ReelPage> with WidgetsBindingObserver {
   VideoPlayerController? _c;
-  AudioPlayer? _music;
+  SongPlayer? _music;
   bool _loading = false, _failed = false, _stopped = false, _allowed = false, _fast = false, _seeking = false;
   int _hearts = 0, _taps = 0;
   double? _ratio;
@@ -214,7 +215,7 @@ class _ReelPageState extends ConsumerState<_ReelPage> with WidgetsBindingObserve
   bool get _sound => ref.read(reelSoundProvider);
   void _volume() {
     _c?.setVolume(_sound && item.audioUrl.isEmpty ? 1 : 0);
-    _music?.setVolume(_sound ? 1 : 0);
+    _music?.volume(_sound ? 1 : 0);
   }
 
   void _speed(bool fast) {
@@ -227,15 +228,13 @@ class _ReelPageState extends ConsumerState<_ReelPage> with WidgetsBindingObserve
   Future<void> _playMusic() async {
     final a = item.audioUrl;
     if (a.isEmpty) return;
-    try {
-      if (_music != null) return _music!.resume();
-      final p = _music = AudioPlayer();
-      await p.setReleaseMode(ReleaseMode.loop);
-      await p.setVolume(_sound ? 1 : 0);
-      await p.play(a.startsWith('asset://') ? AssetSource(a.substring(8)) : UrlSource(a));
-    } catch (_) {
-      // Müzik açılamazsa video kendi sesiyle sürer.
+    if (_music != null) return _music!.resume();
+    final p = _music = SongPlayer()..volume(_sound ? 1 : 0);
+    // Şarkı açılamazsa video kendi sesiyle sürer.
+    if (!await p.play(a, start: item.song!.start)) {
       _c?.setVolume(_sound ? 1 : 0);
+    } else if (!mounted || !_play) {
+      p.pause();
     }
   }
 
@@ -375,11 +374,11 @@ class _ReelPageState extends ConsumerState<_ReelPage> with WidgetsBindingObserve
                       if (item.audioTitle.isNotEmpty || item.locationLabel.isNotEmpty)
                         Padding(
                           padding: const EdgeInsets.only(top: 8),
-                          child: Row(children: [
+                          child: InkWell(onTap: item.song == null ? null : () => showSong(context, item.song!), child: Row(children: [
                             Icon(item.audioTitle.isNotEmpty ? Icons.music_note_rounded : Icons.location_on_outlined, size: 17, color: Colors.white),
                             const SizedBox(width: 5),
-                            Flexible(child: Text(item.audioTitle.isNotEmpty ? item.audioTitle : item.locationLabel, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w500))),
-                          ]),
+                            Flexible(child: Text(item.song?.label ?? (item.audioTitle.isNotEmpty ? item.audioTitle : item.locationLabel), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w500))),
+                          ])),
                         ),
                       const SizedBox(height: 10),
                     ]),

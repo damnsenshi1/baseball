@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/design/bb.dart';
+import '../../core/music/music_picker.dart';
 import '../../core/social/people_picker.dart';
 import '../communities/communities_screen.dart' show communitySports;
 import '../culture/sport_culture_screen.dart' show CultureItem, cultureCatalog;
@@ -759,6 +760,85 @@ class _CultureFormState extends State<_CultureForm> {
         if (_error != null) Padding(padding: const EdgeInsets.only(bottom: 10), child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 16))),
         const SizedBox(height: 8),
         FilledButton(onPressed: _save, child: const Text('Kaydet')),
+      ]),
+    );
+  }
+}
+
+/// Paylaşımlarda kullanılan şarkılar: öne çıkar ya da kapat.
+class SongsTab extends StatefulWidget {
+  const SongsTab({super.key});
+  @override
+  State<SongsTab> createState() => _SongsTabState();
+}
+
+class _SongsTabState extends State<SongsTab> {
+  _Row? _data;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final r = Map<String, dynamic>.from(await _db.rpc('staff_music') as Map);
+      if (!mounted) return;
+      setState(() {
+        _data = r;
+        _failed = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _failed = true);
+    }
+  }
+
+  Future<void> _run(Future<Object?> Function() f, String Function(Object? r) done) async {
+    try {
+      final r = await f();
+      await _load();
+      if (mounted) showMessage(context, done(r));
+    } catch (e) {
+      if (mounted) showMessage(context, _why(e));
+    }
+  }
+
+  Future<void> _add() async {
+    final t = await showMusicPicker(context);
+    if (t == null || !mounted) return;
+    if (t.audioUrl.startsWith('asset://')) return showMessage(context, 'Bu ses zaten listede.');
+    await _run(() => _db.rpc('staff_song_feature', params: {'p_on': true, 'p_song': {'url': t.audioUrl, 'title': t.title, 'provider': t.provider, ...t.meta}}), (_) => '${t.title} öne çıkarıldı.');
+  }
+
+  Future<void> _block(_Row r) async {
+    if (!await askConfirm(context, title: '${r['title']} kapatılsın mı?', text: 'Kimse seçemez, kullanıldığı gönderi ve hikâyelerden de kaldırılır. Paylaşımların kendisi durur.', yes: 'Kapat', danger: true)) return;
+    await _run(() => _db.rpc('staff_song_block', params: {'p_url': r['url'], 'p_title': r['title'], 'p_on': true}), (n) => 'Şarkı kapatıldı, $n paylaşımdan kaldırıldı.');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final d = _data, c = Theme.of(context).colorScheme;
+    if (d == null) return _failed ? EmptyNote(text: 'Şarkılar yüklenemedi.', action: 'Tekrar dene', onAction: _load) : const Center(child: CircularProgressIndicator());
+    final featured = _rows(d['featured']), used = _rows(d['used']), blocked = _rows(d['blocked']);
+    Widget row(_Row r, List<Widget> actions, String sub) => ListTile(title: Text('${r['title']}', maxLines: 1, overflow: TextOverflow.ellipsis), subtitle: Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis), trailing: Row(mainAxisSize: MainAxisSize.min, children: actions));
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(padding: const EdgeInsets.only(bottom: 28), children: [
+        Padding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 0), child: FilledButton.icon(onPressed: _add, icon: const Icon(Icons.add_rounded), label: const Text('Şarkı öne çıkar'))),
+        const SectionTitle('Öne çıkanlar'),
+        if (featured.isEmpty) const Padding(padding: EdgeInsets.symmetric(horizontal: 16), child: Text('Seçtiğin şarkılar herkesin listesinde en üstte durur.')),
+        for (final r in featured)
+          row(r, [
+            IconButton(tooltip: 'Öne çıkarmayı bırak', onPressed: () => _run(() => _db.rpc('staff_song_feature', params: {'p_on': false, 'p_song': r}), (_) => 'Listeden çıkarıldı.'), icon: const Icon(Icons.close_rounded)),
+            IconButton(tooltip: 'Şarkıyı kapat', onPressed: () => _block(r), icon: Icon(Icons.block_rounded, color: c.error)),
+          ], '${r['artist'] ?? ''}, ${r['license'] ?? ''}'),
+        const SectionTitle('Kullanılanlar'),
+        if (used.isEmpty) const Padding(padding: EdgeInsets.symmetric(horizontal: 16), child: Text('Henüz şarkılı paylaşım yok.')),
+        for (final r in used) row(r, [if ('${r['url']}'.startsWith('https')) IconButton(tooltip: 'Şarkıyı kapat', onPressed: () => _block(r), icon: Icon(Icons.block_rounded, color: c.error))], '${r['artist'] ?? 'Sanatçı yok'}, ${r['uses']} paylaşım'),
+        if (blocked.isNotEmpty) const SectionTitle('Kapatılanlar'),
+        for (final r in blocked) row(r, [TextButton(onPressed: () => _run(() => _db.rpc('staff_song_block', params: {'p_url': r['url'], 'p_title': r['title'], 'p_on': false}), (_) => 'Şarkı yeniden seçilebilir.'), child: const Text('Aç'))], _dayMonth(r['at'])),
       ]),
     );
   }

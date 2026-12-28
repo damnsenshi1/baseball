@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sport_hub/features/monetization/monetization.dart';
 import 'package:sport_hub/core/media/upload_queue.dart';
+import 'package:sport_hub/core/music/music_picker.dart';
+import 'package:sport_hub/core/music/music_service.dart';
 import 'package:sport_hub/features/culture/sport_culture_screen.dart';
 import 'package:sport_hub/features/feed/providers/feed_providers.dart';
 import 'package:sport_hub/features/feed/widgets/post_media.dart';
@@ -10,6 +12,7 @@ import 'package:sport_hub/features/feed/widgets/video_parts.dart';
 import 'package:sport_hub/features/live_scores/goal_celebration.dart';
 
 import 'destek/ornek_veri.dart';
+import 'destek/sahte_ses.dart';
 import 'destek/sahte_video.dart';
 import 'destek/uygulama.dart';
 
@@ -150,6 +153,52 @@ void main() {
     await t.tap(find.text('Etkinliği aç'));
     await bekle(t, 24);
     expect(sunucu.tables['community_items']!.last['kind'], 'event');
+  });
+  deneme('şarkı aranır, başlangıcı seçilir, hikâyeye eklenir', '/story/create', (t) async {
+    await bekle(t, 10);
+    MusicTrack? secilen;
+    showMusicPicker(t.element(find.byType(Scaffold).last)).then((v) => secilen = v);
+    await bekle(t, 24);
+    await resim(t, 'pencere-sarki');
+    await dokun(t, find.text('Rock'), kez: 24);
+    expect(find.text('Neon Tribün'), findsOneWidget);
+    expect(find.text('Düdük'), findsNothing);
+    expect(find.text('Paylaşılmaz'), findsNothing);
+    await resim(t, 'pencere-sarki-liste');
+    await t.tap(find.text('Neon Tribün'));
+    await bekle(t, 20);
+    await t.drag(find.byType(Slider), const Offset(60, 0));
+    await bekle(t, 6);
+    await resim(t, 'pencere-sarki-basla');
+    await t.tap(find.text('Bu şarkıyı ekle'));
+    await bekle(t, 20);
+    expect(secilen!.start, greaterThan(20));
+    expect(SahteSes.adres, 'https://sarki.test/1');
+    expect(SahteSes.konum.inSeconds, secilen!.start);
+    expect(SahteSes.caliyor, isFalse);
+    expect(secilen!.licenseLabel, 'CC BY 4.0');
+    expect(MusicTrack.read(secilen!.audioUrl, secilen!.title, secilen!.meta)!.start, secilen!.start);
+  });
+  deneme('hikâyede şarkının sanatçısı görünür', '/home', (t) async {
+    await bekle(t, 10);
+    await dokun(t, find.text('Emre'), kez: 24);
+    await resim(t, 'pencere-sarki-hikaye');
+    expect(SahteSes.konum.inSeconds, 42);
+    expect(SahteSes.caliyor, isTrue);
+    await t.tap(find.text('Neon Tribün, Deniz Kaya').first);
+    await bekle(t, 16);
+    expect(find.text('Lisans: CC BY 4.0'), findsOneWidget);
+    expect(SahteSes.caliyor, isFalse);
+    await resim(t, 'pencere-sarki-bilgi');
+  });
+  deneme('yönetim: şarkılar', '/moderation', (t) async {
+    await sekme(t, 'Şarkılar');
+    await resim(t, 'pencere-y-sarki');
+    await t.tap(find.byTooltip('Şarkıyı kapat').last);
+    await bekle(t, 12);
+    await t.tap(find.text('Kapat'));
+    await bekle(t, 16);
+    expect(find.textContaining('3 paylaşımdan'), findsOneWidget);
   });
   deneme('takım seçilir, sayfası açılır', '/favorites', (t) async {
     await bekle(t, 10);

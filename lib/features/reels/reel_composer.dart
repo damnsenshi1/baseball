@@ -59,7 +59,7 @@ class _ReelComposerState extends ConsumerState<ReelComposerScreen> {
     _hideLikes = p['hide_likes'] == true;
     _place = s('location');
     _draftUrl = s('media_url');
-    if (s('music_url').isNotEmpty) _music = MusicTrack(id: s('music_url'), title: s('music_title'), artist: s('music_artist'), audioUrl: s('music_url'));
+    if (s('music_url').isNotEmpty) _music = MusicTrack.read(s('music_url'), s('music_title'), p['music_meta'], artist: s('music_artist'));
     _partners.addAll([for (final x in p['collaborators'] as List? ?? const []) Map<String, dynamic>.from(x as Map)]);
     _when = DateTime.tryParse('${widget.initialDraft?['scheduled_for'] ?? ''}')?.toLocal();
     if (_when?.isBefore(DateTime.now()) ?? false) _when = null;
@@ -166,6 +166,7 @@ class _ReelComposerState extends ConsumerState<ReelComposerScreen> {
             audioUrl: music?.audioUrl ?? '',
             audioTitle: music?.title ?? '',
             audioArtist: music?.artist ?? '',
+            audioMeta: music?.meta,
             scheduledFor: later,
             collaboratorUserIds: partners,
           );
@@ -193,7 +194,7 @@ class _ReelComposerState extends ConsumerState<ReelComposerScreen> {
             kind: 'reel',
             payload: {
               'caption': _text.text.trim(), 'sport': _sport.dbValue, 'visibility': _visibility, 'allow_comments': _comments, 'hide_likes': _hideLikes, 'location': _place,
-              'music_title': _music?.title ?? '', 'music_artist': _music?.artist ?? '', 'music_url': _music?.audioUrl ?? '', 'media_url': m.url, 'media_state': m.url.isEmpty ? 'none' : 'ready',
+              'music_title': _music?.title ?? '', 'music_artist': _music?.artist ?? '', 'music_url': _music?.audioUrl ?? '', 'music_meta': _music?.meta, 'media_url': m.url, 'media_state': m.url.isEmpty ? 'none' : 'ready',
               'collaborators': [for (final e in _partners) {'id': e['id'], 'username': e['username']}],
             },
             scheduledFor: _when,
@@ -374,7 +375,7 @@ class _ReelComposerState extends ConsumerState<ReelComposerScreen> {
                       final p = await showLocationPicker(context, initialQuery: _place);
                       if (p != null && mounted) setState(() => _place = p.label);
                     }, clear: _place.isEmpty ? null : () => setState(() => _place = '')),
-                    row(Icons.music_note_outlined, 'Müzik', _music?.title ?? '', () async {
+                    row(Icons.music_note_outlined, 'Şarkı', _music?.label ?? '', () async {
                       _video?.pause();
                       final m = await showMusicPicker(context);
                       if (m != null && mounted) setState(() => _music = m);

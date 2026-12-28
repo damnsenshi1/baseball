@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/music/music_picker.dart';
 import '../../../core/design/bb.dart';
 import '../../../core/social/rich_body.dart';
 import '../../comments/comments.dart';
@@ -83,12 +84,12 @@ class FeedItemCard extends ConsumerWidget {
         if (hasMedia) PostMedia(item: item, detail: detail, onLike: () => a.like(only: true), onOpenVideo: () => context.push('/reels?post=${item.id}')),
         if (item.audioTitle.isNotEmpty)
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-            child: Row(children: [
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+            child: InkWell(onTap: item.song == null ? null : () => showSong(context, item.song!), child: Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Row(children: [
               Icon(Icons.music_note_rounded, size: 16, color: c.onSurfaceVariant),
               const SizedBox(width: 6),
               Flexible(child: Text(item.audioArtist.isEmpty ? item.audioTitle : '${item.audioTitle}, ${item.audioArtist}', maxLines: 1, overflow: TextOverflow.ellipsis, style: t.bodySmall)),
-            ]),
+            ]))),
           ),
         if (item.pollQuestion.isNotEmpty && item.pollOptions.isNotEmpty) PollView(item: item, state: s),
         Padding(

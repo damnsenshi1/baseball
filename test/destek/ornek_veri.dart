@@ -58,7 +58,7 @@ FakeBackend ornekSunucu(String yerel) {
     'comment_likes': [{'comment_id': 'c2', 'user_id': ben}],
     'stories': [
       for (final (i, u) in [(1, emre), (2, selin), (3, selin)])
-        {'id': story(i), 'user_id': u, 'media_url': '', 'caption': i == 2 ? 'Akşam koşusu bitti' : 'Maç günü', 'visibility': 'followers', 'media_type': 'text', 'media_scale': 1, 'media_x': 0, 'media_y': 0, 'created_at': ago(Duration(hours: i + 1)), 'expires_at': DateTime.now().toUtc().add(const Duration(hours: 12)).toIso8601String(),
+        {'id': story(i), 'user_id': u, if (i == 1) ...{'audio_url': 'https://sarki.test/1', 'audio_title': 'Neon Tribün', 'audio_meta': {'start': 42, 'artist': 'Deniz Kaya', 'license': 'CC BY 4.0', 'link': 'https://sarki.test/s/1'}}, 'media_url': '', 'caption': i == 2 ? 'Akşam koşusu bitti' : 'Maç günü', 'visibility': 'followers', 'media_type': 'text', 'media_scale': 1, 'media_x': 0, 'media_y': 0, 'created_at': ago(Duration(hours: i + 1)), 'expires_at': DateTime.now().toUtc().add(const Duration(hours: 12)).toIso8601String(),
           'editor_overlays': [{'kind': 'background', 'color': i == 2 ? 2 : 0}, {'kind': 'text', 'text': i == 2 ? 'Akşam koşusu bitti' : 'Maç günü', 'x': .5, 'y': .35, 'scale': 1, 'rotation': 0, 'color': 0xFFFDECCD, 'filled': true}, if (i == 2) {'kind': 'workout', 'text': '8,4 km', 'data': {'value': '8,4 km', 'label': 'Akşam koşusu, 42 dakika'}, 'x': .35, 'y': .8, 'scale': 1, 'rotation': 0}]},
     ],
     'direct_messages': [
@@ -167,6 +167,10 @@ FakeBackend ornekSunucu(String yerel) {
     'culture_stats': (_) => {'creed': {'people': 9, 'rating': 4.5, 'votes': 6}, 'senna': {'people': 12, 'rating': 4.8, 'votes': 10}, 'haikyuu': {'people': 21, 'rating': 4.6, 'votes': 14}},
     'staff_communities': (_) => [{'id': 'k1', 'name': 'Denizli Halı Saha', 'owner': 'Furkan Karakaya', 'is_private': false, 'members': 2, 'items': 3, 'messages': 3, 'avatar_url': ''}],
     'staff_community_delete': (_) => null,
+    'blocked_songs': (_) => <String>[],
+    'staff_music': (_) => {'used': [{'url': 'https://sarki.test/1', 'title': 'Neon Tribün', 'artist': 'Deniz Kaya', 'license': 'CC BY 4.0', 'uses': 3, 'featured': false}], 'featured': [{'url': 'https://sarki.test/2', 'title': 'Son Dakika', 'artist': 'The Northern Ends', 'license': 'CC0'}], 'blocked': <Object>[]},
+    'staff_song_feature': (_) => null,
+    'staff_song_block': (_) => 3,
     'mfa_ok': (_) => true,
     'my_monetization': (_) => {'plus': false, 'plus_until': null, 'plus_on': false, 'every': 8, 'sponsors': <Object>[]},
     'is_plus': (_) => false,
@@ -212,6 +216,10 @@ FakeBackend ornekSunucu(String yerel) {
     'teams/362/schedule?fixture': {'events': [_program('p1', 'Aston Villa', 'Arsenal', null, null, 'pre', const Duration(days: 4)), _program('p2', 'Everton', 'Aston Villa', null, null, 'pre', const Duration(days: 9))]},
     'teams/362/schedule': {'events': [_program('p3', 'Aston Villa', 'Fulham', '3', '1', 'post', const Duration(days: -3)), _program('p4', 'Chelsea', 'Aston Villa', '2', '2', 'post', const Duration(days: -9)), _program('p5', 'Liverpool', 'Aston Villa', '2', '0', 'post', const Duration(days: -16))]},
     'eng.1/teams': _takimlar(const [('362', 'Aston Villa', '7a003c'), ('359', 'Arsenal', 'e20520'), ('363', 'Chelsea', '144992'), ('364', 'Liverpool', 'd11317')]),
+    'api.openverse.org': {'result_count': 2, 'page_count': 1, 'results': [
+      for (final (i, ad, kisi, lisans, tur, sure) in const [(1, 'Neon Tribün', 'Deniz Kaya', 'by', 'mp32', 184000), (2, 'Son Dakika', 'The Northern Ends', 'cc0', 'mp3', 203000), (3, 'Düdük', 'x', 'by', 'mp3', 2000), (4, 'Paylaşılmaz', 'y', 'by-nc', 'mp3', 90000)])
+        {'id': '$i', 'title': ad, 'creator': kisi, 'license': lisans, 'license_version': '4.0', 'license_url': 'https://creativecommons.org/licenses/by/4.0/', 'url': 'https://sarki.test/$i', 'duration': sure, 'filetype': tur, 'source': 'jamendo', 'foreign_landing_url': 'https://sarki.test/s/$i', 'thumbnail': ''},
+    ]},
     'tur.1/teams': _takimlar(const [('436', 'Fenerbahce', 'ffff00'), ('432', 'Galatasaray', 'aa0031'), ('1895', 'Besiktas', 'ffffff'), ('997', 'Trabzonspor', '5699eb'), ('789', 'Goztepe', '000000'), ('7914', 'Istanbul Basaksehir', 'ff6600')]),
     '/teams?limit': {'sports': <Object>[]},
     'eventsday': {'events': <Object>[]},

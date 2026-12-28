@@ -123,7 +123,7 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
       _ratio = (p['media_ratio'] as num?)?.toDouble();
       _match = p['match'] is Map ? Map<String, dynamic>.from(p['match'] as Map) : null;
       if (s('news_payload').isNotEmpty) _news = NewsShareDraft.decode(s('news_payload'));
-      if (s('music_url').isNotEmpty) _music = MusicTrack(id: s('music_url'), title: s('music_title'), artist: s('music_artist'), audioUrl: s('music_url'));
+      if (s('music_url').isNotEmpty) _music = MusicTrack.read(s('music_url'), s('music_title'), p['music_meta'], artist: s('music_artist'));
       _partners.addAll([for (final x in p['collaborators'] as List? ?? const []) Map<String, dynamic>.from(x as Map)]);
       final o = [for (final x in p['poll_options'] as List? ?? const []) x.toString()];
       if (p['poll_enabled'] == true) {
@@ -195,6 +195,7 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
             audioUrl: _music?.audioUrl ?? '',
             audioTitle: _music?.title ?? '',
             audioArtist: _music?.artist ?? '',
+            audioMeta: _music?.meta,
             scheduledFor: later ? _when : null,
             collaboratorUserIds: [for (final p in _partners) p['id'].toString()],
           );
@@ -232,7 +233,7 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
         kind: 'post',
         payload: {
           'content': _text.text.trim(), 'sport': _sport.dbValue, 'topic': _topic, 'visibility': _visibility, 'location': _place, 'allow_comments': _comments, 'hide_likes': _hideLikes,
-          'music_title': _music?.title ?? '', 'music_artist': _music?.artist ?? '', 'music_url': _music?.audioUrl ?? '',
+          'music_title': _music?.title ?? '', 'music_artist': _music?.artist ?? '', 'music_url': _music?.audioUrl ?? '', 'music_meta': _music?.meta,
           'collaborators': [for (final e in _partners) {'id': e['id'], 'username': e['username'], 'display_name': e['display_name']}],
           'media_url': media, 'media_type': media.isEmpty ? 'none' : 'image', 'media_ratio': _photos.isEmpty ? _ratio : await photoRatio(_photos.first.bytes!), 'match': _match,
           'poll_enabled': _poll, 'poll_question': _question.text.trim(), 'poll_options': [for (final o in _options) if (o.text.trim().isNotEmpty) o.text.trim()],
@@ -350,7 +351,7 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Müzik'),
-                  subtitle: Text(_music == null ? 'Eklenmedi' : _music!.title),
+                  subtitle: Text(_music == null ? 'Eklenmedi' : _music!.label, maxLines: 1, overflow: TextOverflow.ellipsis),
                   trailing: _music == null ? const Icon(Icons.chevron_right_rounded) : IconButton(tooltip: 'Kaldır', onPressed: () => both(() => _music = null), icon: const Icon(Icons.close_rounded)),
                   onTap: () async {
                     final m = await showMusicPicker(context);

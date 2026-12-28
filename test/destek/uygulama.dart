@@ -2,7 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:audioplayers_platform_interface/audioplayers_platform_interface.dart';
 import 'package:flutter/material.dart';
+import 'package:sport_hub/core/music/music_service.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -18,6 +20,7 @@ import 'package:visibility_detector/visibility_detector.dart';
 
 import 'ornek_veri.dart';
 import 'sahte_sunucu.dart';
+import 'sahte_ses.dart';
 import 'sahte_video.dart';
 
 class _Storage extends LocalStorage {
@@ -67,6 +70,8 @@ Future<int> _yerelSunucu() async {
 Future<void> uygulamayiKur({bool girisli = true}) async {
   HttpOverrides.global = null;
   VideoPlayerPlatform.instance = SahteVideo();
+  AudioplayersPlatformInterface.instance = SahteSes();
+  GlobalAudioplayersPlatformInterface.instance = SahteGenelSes();
   VisibilityDetectorController.instance.updateInterval = Duration.zero;
   final port = await _yerelSunucu();
   final gecici = Directory.systemTemp.createTempSync('ekran').path;
@@ -95,6 +100,7 @@ Future<void> uygulamayiKur({bool girisli = true}) async {
   if (girisli) sunucu.oturum = oturum;
   final istemci = sunucu.client();
   FreeSportsApi.fetch = istemci.get;
+  MusicService.fetch = istemci.get;
   await Supabase.initialize(
     url: 'http://127.0.0.1:$port',
     publishableKey: 'sb_publishable_deneme',

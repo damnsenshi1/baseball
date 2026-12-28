@@ -25,6 +25,8 @@ const handChecks = <HandCheck>[
   (id: 'reklam', title: 'Reklam', how: 'Yönetim, Gelir sekmesinden deneme reklamı ekleyip aç; ana sayfada ve videolarda çıkmalı.', route: '/home'),
   (id: 'plus', title: 'Plus sayfası', how: 'Gelir sekmesinden kendine Plus hediye et; rozet ve özel çerçeve açılmalı.', route: '/plus'),
   (id: 'kamera', title: 'Hikâye kamerası', how: 'Fotoğraf ve video çek, galeriden seç, yazı ve çizim ekle.', route: '/story/create'),
+  (id: 'sarki', title: 'Hikâyeye şarkı', how: 'Bir tür seç, şarkıyı dinle, başlangıcını ayarla, paylaş. Hikâyede oradan çalmalı, adına dokununca sanatçı görünmeli.', route: '/story/create'),
+  (id: 'sarki_gonderi', title: 'Gönderi ve videoda şarkı', how: 'Fotoğraf ve kısa video paylaşırken şarkı ekle; akışta ses açıkken çalmalı.', route: '/create'),
   (id: 'izin', title: 'Fotoğraf izni', how: 'Fotoğraflar satırına dokun; izin penceresi ya da telefon ayarı açılmalı.', route: '/settings/permissions'),
   (id: 'guvenlik', title: 'Hesap güvenliği', how: 'İki adımlı giriş, açık oturumlar ve e-posta değiştirme.', route: '/settings/security'),
 ];
