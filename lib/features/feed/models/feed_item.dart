@@ -1,3 +1,4 @@
+import '../../../core/music/music_service.dart';
 import '../../shared/models/sport_category.dart';
 
 enum FeedItemType {
@@ -42,6 +43,8 @@ class FeedItem {
   final String audioUrl;
   final String audioTitle;
   final String audioArtist;
+  final Map<String, dynamic> audioMeta;
+  MusicTrack? get song => MusicTrack.read(audioUrl, audioTitle, audioMeta, artist: audioArtist);
   final bool isPinned;
   final List<String> collaboratorNames;
   final DateTime? createdAt;
@@ -89,6 +92,7 @@ class FeedItem {
     this.audioUrl = '',
     this.audioTitle = '',
     this.audioArtist = '',
+    this.audioMeta = const {},
     this.isPinned = false,
     this.collaboratorNames = const [],
     this.createdAt,
@@ -148,6 +152,7 @@ class FeedItem {
         audioUrl: audioUrl,
         audioTitle: audioTitle,
         audioArtist: audioArtist,
+        audioMeta: audioMeta,
         isPinned: isPinned ?? this.isPinned,
         collaboratorNames: collaboratorNames,
         createdAt: createdAt,

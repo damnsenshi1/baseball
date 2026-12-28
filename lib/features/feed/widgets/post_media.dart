@@ -8,6 +8,8 @@ import 'package:visibility_detector/visibility_detector.dart';
 
 import '../../../core/design/bb.dart';
 import '../../../core/media/post_media_view.dart';
+import '../../../core/music/music_service.dart';
+import '../../../core/music/song_player.dart';
 import '../../../core/qa/qa_diagnostics.dart';
 import '../../../providers/app_settings_provider.dart';
 import '../models/feed_item.dart';
@@ -68,6 +70,7 @@ class _PostMediaState extends State<PostMedia> {
         aspectRatio: ratio,
         child: Stack(fit: StackFit.expand, children: [
           ColoredBox(color: c.surfaceContainerLow, child: body),
+          if (!video && item.song != null) Positioned(right: 4, bottom: 2, child: PhotoSong(id: item.id, song: item.song!)),
           if (_hearts > 0) HeartBurst(key: ValueKey(_hearts)),
           if (urls.length > 1)
             Positioned(
@@ -96,6 +99,62 @@ class _PostMediaState extends State<PostMedia> {
           ]),
         ),
     ]);
+  }
+}
+
+/// Şarkılı fotoğraf ekrandayken, akışın sesi açıksa şarkısı çalar.
+class PhotoSong extends ConsumerStatefulWidget {
+  const PhotoSong({super.key, required this.id, required this.song});
+  final String id;
+  final MusicTrack song;
+  @override
+  ConsumerState<PhotoSong> createState() => _PhotoSongState();
+}
+
+class _PhotoSongState extends ConsumerState<PhotoSong> with WidgetsBindingObserver {
+  final _p = SongPlayer();
+  bool _seen = false, _on = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _p.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState s) {
+    if (s == AppLifecycleState.paused) _p.pause();
+    if (s == AppLifecycleState.resumed && _on) _p.resume();
+  }
+
+  Future<void> _sync() async {
+    final want = _seen && ref.read(feedSoundProvider);
+    if (want == _on) return;
+    _on = want;
+    if (!want) return _p.stop();
+    if (!await _p.play(widget.song.audioUrl, start: widget.song.start)) _on = false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen(feedSoundProvider, (_, __) => _sync());
+    final on = ref.watch(feedSoundProvider);
+    return VisibilityDetector(
+      key: ValueKey('sarki-${widget.id}'),
+      onVisibilityChanged: (v) {
+        if (!mounted) return;
+        _seen = v.visibleFraction > .6;
+        _sync();
+      },
+      child: VideoButton(icon: on ? Icons.volume_up_rounded : Icons.volume_off_rounded, label: on ? 'Sesi kapat' : 'Sesi aç', onTap: ref.read(feedSoundProvider.notifier).toggle),
+    );
   }
 }
 

@@ -129,7 +129,7 @@ class _StoryComposerState extends ConsumerState<StoryComposerScreen> {
     final m = await showMusicPicker(context);
     if (m == null || !mounted) return;
     _page.music = m;
-    _put(StoryOverlay(kind: 'music', text: m.artist.isEmpty ? m.title : '${m.title}, ${m.artist}'));
+    _put(StoryOverlay(kind: 'music', text: m.label.length > 60 ? '${m.label.substring(0, 58)}…' : m.label));
   }
 
   Future<void> _stickers() async {
@@ -150,7 +150,7 @@ class _StoryComposerState extends ConsumerState<StoryComposerScreen> {
             tile(s, Icons.scoreboard_outlined, 'Maç skoru', 'match'),
             tile(s, Icons.alternate_email_rounded, 'Kişi', 'person'),
             tile(s, Icons.location_on_outlined, 'Konum', 'place'),
-            tile(s, Icons.music_note_outlined, 'Müzik', 'music'),
+            tile(s, Icons.music_note_outlined, 'Şarkı', 'music'),
             tile(s, Icons.tag_rounded, 'Etiket', 'tag'),
             tile(s, Icons.fitness_center_rounded, 'Antrenman', 'workout'),
           ]),
@@ -215,6 +215,7 @@ class _StoryComposerState extends ConsumerState<StoryComposerScreen> {
               musicLabel: p.music?.title ?? '',
               audioUrl: p.music?.audioUrl ?? '',
               audioTitle: p.music?.title ?? '',
+              audioMeta: p.music?.meta,
               editorOverlays: [
                 if (p.file == null) {'kind': 'background', 'color': p.background},
                 if (p.filter > 0) {'kind': 'filter', 'color': p.filter},
@@ -347,7 +348,7 @@ class _StoryComposerState extends ConsumerState<StoryComposerScreen> {
                         child: Column(children: [
                           _tool(Icons.title_rounded, 'Yazı ekle', _text, label: 'Aa'),
                           _tool(Icons.emoji_emotions_outlined, 'Çıkartma ekle', _stickers),
-                          _tool(Icons.music_note_rounded, 'Müzik ekle', _musicPick, on: p.music != null),
+                          _tool(Icons.music_note_rounded, 'Şarkı ekle', _musicPick, on: p.music != null),
                           _tool(Icons.draw_outlined, 'Çiz', () => setState(() => (_drawing = true, _filters = false))),
                           if (p.file == null)
                             IconButton(

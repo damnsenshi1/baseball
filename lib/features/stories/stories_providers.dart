@@ -7,12 +7,13 @@ import '../auth/data/account_switcher.dart';
 import '../moderation/report_service.dart';
 import '../moderation/sanction_guard.dart';
 import '../../core/media/media_name.dart';
+import '../../core/music/music_service.dart';
 
 class Story {
   const Story({
     required this.id, required this.userId, required this.authorName, required this.createdAt,
     this.imageUrl = '', this.text = '', this.closeFriendsOnly = false, this.matchTag = '', this.locationLabel = '', this.musicLabel = '',
-    this.mediaType = 'image', this.audioUrl = '', this.audioTitle = '', this.authorAvatarUrl = '', this.avatarFrame = '',
+    this.mediaType = 'image', this.audioUrl = '', this.audioTitle = '', this.audioMeta = const {}, this.authorAvatarUrl = '', this.avatarFrame = '',
     this.editorOverlays = const [], this.mediaScale = 1, this.mediaX = 0, this.mediaY = 0,
   });
   final String id, userId, authorName, imageUrl, text, matchTag, locationLabel, musicLabel, mediaType, audioUrl, audioTitle, authorAvatarUrl, avatarFrame;
@@ -20,6 +21,8 @@ class Story {
   final bool closeFriendsOnly;
   final List<Map<String, dynamic>> editorOverlays;
   final double mediaScale, mediaX, mediaY;
+  final Map<String, dynamic> audioMeta;
+  MusicTrack? get song => MusicTrack.read(audioUrl, audioTitle, audioMeta);
 
   bool get isVideo => mediaType == 'video';
   bool get expired => DateTime.now().toUtc().isAfter(createdAt.toUtc().add(const Duration(hours: 24)));
@@ -42,6 +45,7 @@ class Story {
       mediaType: s(j, 'media_type').isEmpty ? 'image' : s(j, 'media_type'),
       audioUrl: s(j, 'audio_url'),
       audioTitle: s(j, 'audio_title'),
+      audioMeta: j['audio_meta'] is Map ? Map<String, dynamic>.from(j['audio_meta'] as Map) : const {},
       authorAvatarUrl: s(p, 'avatar_url'),
       avatarFrame: s(p, 'avatar_frame'),
       editorOverlays: [for (final o in (j['editor_overlays'] as List?) ?? const []) if (o is Map) Map<String, dynamic>.from(o)],
@@ -56,7 +60,7 @@ class StoriesRepository {
   final SupabaseClient _client = Supabase.instance.client;
   String? get _uid => _client.auth.currentUser?.id;
 
-  static const columns = 'id,user_id,media_url,caption,visibility,match_external_id,location_label,music_label,media_type,audio_url,audio_title,editor_overlays,media_scale,media_x,media_y,created_at,expires_at';
+  static const columns = 'id,user_id,media_url,caption,visibility,match_external_id,location_label,music_label,media_type,audio_url,audio_title,audio_meta,editor_overlays,media_scale,media_x,media_y,created_at,expires_at';
 
   /// Kendi hikâyelerin ve takip ettiklerininki, son 24 saat.
   Future<List<Story>> fetch() async {
@@ -83,7 +87,7 @@ class StoriesRepository {
 
   Future<void> create({
     String text = '', String imageUrl = '', Uint8List? imageBytes, String imageExtension = 'jpg', bool closeFriendsOnly = false, String matchTag = '', String locationLabel = '',
-    String musicLabel = '', String mediaType = 'image', String audioUrl = '', String audioTitle = '', List<Map<String, dynamic>> editorOverlays = const [],
+    String musicLabel = '', String mediaType = 'image', String audioUrl = '', String audioTitle = '', Map<String, dynamic>? audioMeta, List<Map<String, dynamic>> editorOverlays = const [],
     double mediaScale = 1, double mediaX = 0, double mediaY = 0,
   }) async {
     final uid = _uid;
@@ -100,7 +104,7 @@ class StoriesRepository {
     String? or(String v) => v.trim().isEmpty ? null : v.trim();
     await _client.from('stories').insert({
       'user_id': uid, 'media_url': url, 'caption': text.trim(), 'visibility': closeFriendsOnly ? 'close_friends' : 'followers', 'match_external_id': or(matchTag),
-      'location_label': or(locationLabel), 'music_label': or(musicLabel), 'media_type': mediaType, 'audio_url': or(audioUrl), 'audio_title': or(audioTitle),
+      'location_label': or(locationLabel), 'music_label': or(musicLabel), 'media_type': mediaType, 'audio_url': or(audioUrl), 'audio_title': or(audioTitle), if (audioUrl.isNotEmpty) 'audio_meta': audioMeta,
       'editor_overlays': editorOverlays, 'media_scale': mediaScale.clamp(.25, 4.5), 'media_x': mediaX.clamp(-1, 1), 'media_y': mediaY.clamp(-1, 1),
     });
     final names = {for (final m in RegExp(r'@([A-Za-z0-9_.]{1,32})').allMatches(text)) m[1]!.toLowerCase()};

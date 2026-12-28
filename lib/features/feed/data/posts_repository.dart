@@ -18,7 +18,7 @@ final postsRepositoryProvider = Provider<PostsRepository>(
 );
 
 const _postColumns =
-    'id,user_id,content,sport,topic,media_url,media_urls,media_ratio,match_info,created_at,visibility,allow_comments,location_label,media_type,audio_url,audio_title,audio_artist,cover_url,scheduled_for,published_at,is_hidden,likes_hidden,comments_locked,edited_at';
+    'id,user_id,content,sport,topic,media_url,media_urls,media_ratio,match_info,created_at,visibility,allow_comments,location_label,media_type,audio_url,audio_title,audio_artist,audio_meta,cover_url,scheduled_for,published_at,is_hidden,likes_hidden,comments_locked,edited_at';
 
 /// Kayıtlı ([url]) ya da yeni seçilmiş ([bytes]) fotoğraf.
 class PostPhoto {
@@ -331,6 +331,7 @@ class PostsRepository {
       audioUrl: s(post['audio_url']),
       audioTitle: s(post['audio_title']),
       audioArtist: s(post['audio_artist']),
+      audioMeta: post['audio_meta'] is Map ? Map<String, dynamic>.from(post['audio_meta'] as Map) : const {},
       isPinned: pinned,
       collaboratorNames: partners,
     );
@@ -365,6 +366,7 @@ class PostsRepository {
     String audioUrl = '',
     String audioTitle = '',
     String audioArtist = '',
+    Map<String, dynamic>? audioMeta,
     String coverUrl = '',
     String existingMediaUrl = '',
     DateTime? scheduledFor,
@@ -412,6 +414,7 @@ class PostsRepository {
           'audio_url': audioUrl.trim().isEmpty ? null : audioUrl.trim(),
           'audio_title': audioTitle.trim().isEmpty ? null : audioTitle.trim(),
           'audio_artist': audioArtist.trim().isEmpty ? null : audioArtist.trim(),
+          if (audioUrl.trim().isNotEmpty) 'audio_meta': audioMeta,
           'cover_url': coverUrl.trim().isEmpty ? null : coverUrl.trim(),
           'scheduled_for': scheduledFor?.toUtc().toIso8601String(),
           'published_at': scheduledFor?.toUtc().toIso8601String() ?? DateTime.now().toUtc().toIso8601String(),

@@ -532,7 +532,7 @@ class ModerationScreen extends ConsumerWidget {
         }
         final owner = value == 'owner', admin = owner || value == 'admin';
         return DefaultTabController(
-          length: 6 + (admin ? 5 : 0) + (owner ? 1 : 0),
+          length: 6 + (admin ? 6 : 0) + (owner ? 1 : 0),
           child: Scaffold(
             appBar: AppBar(
               title: Text('Yönetim'),
@@ -549,6 +549,7 @@ class ModerationScreen extends ConsumerWidget {
                   if (admin) const Tab(text: 'Mağaza', icon: Icon(Icons.storefront_rounded)),
                   if (admin) const Tab(text: 'Oyunlar', icon: Icon(Icons.sports_esports_rounded)),
                   if (admin) const Tab(text: 'Kültür', icon: Icon(Icons.local_movies_outlined)),
+                  if (admin) const Tab(text: 'Şarkılar', icon: Icon(Icons.library_music_outlined)),
                   if (admin) const Tab(text: 'Gelir', icon: Icon(Icons.payments_outlined)),
                   if (owner) const Tab(text: 'Yetkiler', icon: Icon(Icons.admin_panel_settings_rounded)),
                 ],
@@ -566,6 +567,7 @@ class ModerationScreen extends ConsumerWidget {
                 if (admin) ShopTab(owner: owner),
                 if (admin) const GamesTab(),
                 if (admin) const CultureTab(),
+                if (admin) const SongsTab(),
                 if (admin) RevenueTab(owner: owner),
                 if (owner) const _RolesTab(),
               ],

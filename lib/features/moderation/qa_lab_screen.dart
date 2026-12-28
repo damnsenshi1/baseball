@@ -14,6 +14,7 @@ import 'package:photo_manager/photo_manager.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:video_player/video_player.dart';
 import 'package:uuid/uuid.dart';
+import '../../core/music/music_service.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../core/app_update/app_update_service.dart';
 import '../../core/media/upload_queue.dart';
@@ -196,7 +197,9 @@ class QaLabService {
     QaCase('1.7 Takım logoları ve maçları',teamData),
     QaCase('1.7 Türkçe takım adı eşleşmesi',teamNames),
     QaCase('1.7 Kültür listesi ve yorum',cultureCheck),
-    QaCase('Hazırlık: şarkı arşivi erişimi',songArchive),
+    QaCase('1.8 Şarkı arşivi',songArchive),
+    QaCase('1.8 Şarkı dosyaları açılıyor',songFiles),
+    QaCase('1.8 Şarkı koruması',songGuard),
   ];
 
   Future<QaResult> auth()=>guard('Oturum / Auth',()async{
@@ -1919,11 +1922,23 @@ class QaLabService {
     return QaResult('1.7 Kültür listesi ve yorum',n==1?QaStatus.pass:QaStatus.fail,'Yorum yazılıp silindi=${n==1}, puanlanan yapım=${stats.length}, yönetimden eklenen=$added');
   });
 
-  Future<QaResult> songArchive()=>guard('Hazırlık: şarkı arşivi erişimi',()async{
-    final r=await http.get(Uri.parse('https://api.openverse.org/v1/audio/?q=rock&license_type=commercial,modification&page_size=5')).timeout(const Duration(seconds:15));
-    final j=r.statusCode==200?jsonDecode(r.body):null;
-    final list=j is Map&&j['results'] is List?j['results'] as List:const [];
-    return QaResult('Hazırlık: şarkı arşivi erişimi',list.isNotEmpty?QaStatus.pass:QaStatus.warning,'HTTP ${r.statusCode}, bulunan=${j is Map?j['result_count']:0}, ilk=${list.isEmpty?'yok':'${list.first['title']} / ${list.first['creator']} / ${list.first['license']}'}');
+  Future<QaResult> songArchive()=>guard('1.8 Şarkı arşivi',()async{
+    final sw=Stopwatch()..start(); final r=await MusicService.instance.archive('rock'); final ms=sw.elapsedMilliseconds;
+    if(r.tracks.isEmpty)return const QaResult('1.8 Şarkı arşivi',QaStatus.fail,'Arama sonuç vermedi.');
+    final t=r.tracks.first;
+    return QaResult('1.8 Şarkı arşivi',r.tracks.every((x)=>x.licenseLabel.isNotEmpty)?QaStatus.pass:QaStatus.fail,'${r.tracks.length} şarkı, $ms ms, ilk=${t.label}, ${t.licenseLabel}, kapaklı=${r.tracks.where((x)=>x.coverUrl.isNotEmpty).length}');
+  });
+  Future<QaResult> songFiles()=>guard('1.8 Şarkı dosyaları açılıyor',()async{
+    final r=await MusicService.instance.archive('pop'); final list=r.tracks.take(4).toList(); final notes=<String>[]; var ok=0;
+    for(final t in list){
+      try{final x=await http.get(Uri.parse(t.audioUrl),headers:{'Range':'bytes=0-4095'}).timeout(const Duration(seconds:12)); final type='${x.headers['content-type']}'; final good=x.statusCode<300&&!type.contains('html'); if(good)ok++; notes.add('${t.provider} ${x.statusCode} ${type.split(';').first}');}catch(e){notes.add('${t.provider} açılmadı');}
+    }
+    return QaResult('1.8 Şarkı dosyaları açılıyor',ok==list.length&&ok>0?QaStatus.pass:ok>0?QaStatus.warning:QaStatus.fail,'$ok/${list.length}: ${notes.join(', ')}');
+  });
+  Future<QaResult> songGuard()=>guard('1.8 Şarkı koruması',()async{
+    var refused=false; try{await _tempPost((id)async{await c.from('posts').update({'audio_url':'http://ornek.test/a.mp3'}).eq('id',id);});}on PostgrestException{refused=true;}
+    final m=Map<String,dynamic>.from(await c.rpc('staff_music') as Map);
+    return QaResult('1.8 Şarkı koruması',refused?QaStatus.pass:QaStatus.fail,'Güvensiz adres ${refused?'reddedildi':'KABUL EDİLDİ'}, kullanılan=${(m['used'] as List).length}, öne çıkan=${(m['featured'] as List).length}, kapatılan=${(m['blocked'] as List).length}');
   });
 
   Future<void> playNotificationTest()=>LocalNotifications.showQaTest();

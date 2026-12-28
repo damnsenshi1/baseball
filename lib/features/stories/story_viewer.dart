@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:audioplayers/audioplayers.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -9,6 +8,8 @@ import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:video_player/video_player.dart';
 
+import '../../core/music/music_picker.dart';
+import '../../core/music/song_player.dart';
 import '../../core/design/bb.dart';
 import '../../core/social/people_picker.dart';
 import '../../core/social/rich_body.dart';
@@ -109,7 +110,7 @@ class _PersonStoriesState extends ConsumerState<_PersonStories> with SingleTicke
     ..addStatusListener((s) {
       if (s == AnimationStatus.completed) _next();
     });
-  final _audio = AudioPlayer();
+  final _audio = SongPlayer();
   final _reply = TextEditingController();
   final _focus = FocusNode();
   VideoPlayerController? _video;
@@ -179,12 +180,19 @@ class _PersonStoriesState extends ConsumerState<_PersonStories> with SingleTicke
     if (mounted) setState(() {});
     unawaited(ref.read(storiesRepositoryProvider).markViewed(s.id, ownerId: s.userId));
     if (s.audioUrl.isNotEmpty && !_muted) {
-      final a = s.audioUrl;
-      unawaited(_audio.setReleaseMode(ReleaseMode.loop).then((_) => _audio.play(a.startsWith('asset://') ? AssetSource(a.substring(8)) : UrlSource(a))).catchError((_) {}));
+      unawaited(_audio.play(s.audioUrl, start: s.song!.start).then((ok) {
+        if (!mounted || gen != _gen) return;
+        // Şarkı açılamazsa video kendi sesiyle sürer.
+        if (!ok) {
+          _video?.setVolume(_muted ? 0 : 1);
+        } else if (_paused) {
+          _audio.pause();
+        }
+      }));
     }
     if (!s.isVideo) {
       final words = s.text.split(RegExp(r'\s+')).length;
-      _progress.duration = Duration(milliseconds: (5000 + (words > 12 ? (words - 12) * 250 : 0)).clamp(5000, 12000));
+      _progress.duration = Duration(milliseconds: s.audioUrl.isNotEmpty ? 15000 : (5000 + (words > 12 ? (words - 12) * 250 : 0)).clamp(5000, 12000));
       if (!_paused) unawaited(_progress.forward());
       return;
     }
@@ -192,7 +200,7 @@ class _PersonStoriesState extends ConsumerState<_PersonStories> with SingleTicke
     try {
       await v.initialize().timeout(const Duration(seconds: 20));
       if (!mounted || gen != _gen) return unawaited(v.dispose());
-      await v.setVolume(_muted ? 0 : 1);
+      await v.setVolume(_muted || s.audioUrl.isNotEmpty ? 0 : 1);
       _video = v;
       _progress.duration = v.value.duration > Duration.zero ? v.value.duration : const Duration(seconds: 10);
       setState(() {});
@@ -374,6 +382,7 @@ class _PersonStoriesState extends ConsumerState<_PersonStories> with SingleTicke
   }
 
   Future<void> _tapOverlay(StoryOverlay o) => _while<void>(() async {
+        if (o.kind == 'music' && _story.song != null) await showSong(context, _story.song!);
         if (o.kind == 'mention') await openUsername(context, o.text.replaceFirst('@', ''));
         if (o.kind == 'hashtag' && mounted) await context.push('/topic/${Uri.encodeComponent(o.text.replaceFirst('#', ''))}');
         if (o.kind == 'match' && o.data['id'] != null && mounted) await context.push('/match/${o.data['sport'] ?? 'soccer'}/${Uri.encodeComponent('${o.data['league']}')}/${Uri.encodeComponent('${o.data['id']}')}');
@@ -443,7 +452,7 @@ class _PersonStoriesState extends ConsumerState<_PersonStories> with SingleTicke
           if (o.kind != 'background' && o.text.isNotEmpty || o.data.isNotEmpty)
             PlacedOverlay(
               overlay: o,
-              child: const {'mention', 'hashtag', 'match'}.contains(o.kind) ? GestureDetector(onTap: () => _tapOverlay(o), child: StoryOverlayView(overlay: o)) : IgnorePointer(child: StoryOverlayView(overlay: o)),
+              child: const {'mention', 'hashtag', 'match', 'music'}.contains(o.kind) ? GestureDetector(onTap: () => _tapOverlay(o), child: StoryOverlayView(overlay: o)) : IgnorePointer(child: StoryOverlayView(overlay: o)),
             ),
         if (s.editorOverlays.isEmpty && s.text.isNotEmpty) IgnorePointer(child: Center(child: StoryOverlayView(overlay: StoryOverlay(kind: 'text', text: s.text)))),
         Positioned(
@@ -476,7 +485,17 @@ class _PersonStoriesState extends ConsumerState<_PersonStories> with SingleTicke
                     onTap: () => _while<void>(() => context.push('/user/${s.userId}')),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(s.authorName, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700, height: 1.2)),
-                      Text([shortAgo(s.createdAt), if (s.closeFriendsOnly) 'Yakın arkadaşlar', if (s.audioTitle.isNotEmpty) s.audioTitle].join(', '), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 14, height: 1.3)),
+                      Text([shortAgo(s.createdAt), if (s.closeFriendsOnly) 'Yakın arkadaşlar'].join(', '), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 14, height: 1.3)),
+                      if (s.song case final song?)
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => _while<void>(() => showSong(context, song)),
+                          child: Row(children: [
+                            const Icon(Icons.music_note_rounded, size: 15, color: Colors.white),
+                            const SizedBox(width: 3),
+                            Flexible(child: Text(song.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 14, height: 1.4, fontWeight: FontWeight.w600))),
+                          ]),
+                        ),
                     ]),
                   ),
                 ),
@@ -485,8 +504,8 @@ class _PersonStoriesState extends ConsumerState<_PersonStories> with SingleTicke
                     tooltip: _muted ? 'Sesi aç' : 'Sesi kapat',
                     onPressed: () {
                       setState(() => _muted = !_muted);
-                      _video?.setVolume(_muted ? 0 : 1);
-                      _muted ? _audio.pause() : (s.audioUrl.isNotEmpty ? _start() : null);
+                      _video?.setVolume(_muted || s.audioUrl.isNotEmpty ? 0 : 1);
+                      if (s.audioUrl.isNotEmpty) _muted ? _audio.pause() : (_audio.ready ? _audio.resume() : _start());
                     },
                     icon: Icon(_muted ? Icons.volume_off_rounded : Icons.volume_up_rounded, color: Colors.white),
                   ),
