@@ -115,7 +115,6 @@ class ProfileView extends ConsumerWidget {
     final follow = ref.watch(followsProvider.select((m) => m[userId])) ?? data.follow;
     final canSee = _mine || p['is_private'] != true || follow == Follow.following;
     final stories = _mine ? [for (final x in ref.watch(storiesProvider).valueOrNull ?? const <Story>[]) if (x.userId == userId) x] : ref.watch(userStoriesProvider(userId)).valueOrNull ?? const <Story>[];
-    final viewed = ref.watch(viewedStoryIdsProvider).valueOrNull ?? const <String>{};
     final plus = ref.watch(_plusProvider(userId)).valueOrNull == true;
     final founder = _mine ? ref.watch(foundingFanProvider).valueOrNull : null;
 
@@ -175,7 +174,7 @@ class ProfileView extends ConsumerWidget {
                           round(Icons.qr_code_2_rounded, 'Profil kodun', () => context.push('/qr')),
                           round(Icons.tune_rounded, 'Ayarlar ve araçlar', () => context.push('/settings')),
                         ] else
-                          round(Icons.more_horiz_rounded, 'Seçenekler', () => _menu(context, ref, name, p)),
+                          round(Icons.more_horiz_rounded, 'Seçenekler', () => _menu(context, ref, name, p, stats.followsMe)),
                       ]),
                     ),
                     Positioned(
@@ -184,15 +183,17 @@ class ProfileView extends ConsumerWidget {
                       child: Stack(children: [
                         Builder(builder: (_) {
                           final framed = FramedAvatar.has(frame);
-                          final face = Avatar(
+                          final face = StoryAvatar(
+                            userId: userId,
                             name: name,
                             url: avatar,
+                            frame: frame,
+                            animate: true,
                             size: 96,
-                            ring: stories.isNotEmpty,
-                            ringSeen: stories.every((x) => viewed.contains(x.id)),
-                            onTap: () => stories.isNotEmpty ? openStories(context, ref, [stories]) : avatar.isNotEmpty ? showPhotoViewer(context, [avatar]) : _mine ? context.push('/profile-edit') : null,
+                            stories: stories,
+                            onTap: () => avatar.isNotEmpty ? showPhotoViewer(context, [avatar]) : _mine ? context.push('/profile-edit') : null,
                           );
-                          return framed ? FramedAvatar(frame: frame, size: 96, child: face) : Container(padding: const EdgeInsets.all(4), decoration: BoxDecoration(shape: BoxShape.circle, color: c.surface), child: face);
+                          return framed ? face : Container(padding: const EdgeInsets.all(4), decoration: BoxDecoration(shape: BoxShape.circle, color: c.surface), child: face);
                         }),
                         if (_mine)
                           Positioned(
@@ -273,7 +274,7 @@ class ProfileView extends ConsumerWidget {
                       _Stat(stats.following, 'Takip', canSee ? () => context.push('/connections/$userId/following') : null),
                     ]),
                     if (stats.mutualCount > 0) _Mutual(stats),
-                    if (_mine) const _Highlights(),
+                    if (canSee) _Highlights(userId: userId, mine: _mine, name: name, avatar: avatar),
                     const SizedBox(height: 6),
                   ]),
                 ),
@@ -296,7 +297,7 @@ class ProfileView extends ConsumerWidget {
     );
   }
 
-  Future<void> _menu(BuildContext context, WidgetRef ref, String name, Map<String, dynamic> p) async {
+  Future<void> _menu(BuildContext context, WidgetRef ref, String name, Map<String, dynamic> p, bool followsMe) async {
     final red = Theme.of(context).colorScheme.error;
     final n = PeopleList.of(ref);
     final hidden = await n.has(PeopleList.stories, userId), restricted = await n.has(PeopleList.restricted, userId);
@@ -307,6 +308,7 @@ class ProfileView extends ConsumerWidget {
       builder: (s) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           ListTile(leading: const Icon(Icons.ios_share_rounded), title: const Text('Profili paylaş'), onTap: () => Navigator.pop(s, 'share')),
+          if (followsMe) ListTile(leading: const Icon(Icons.person_remove_outlined), title: const Text('Takipçilerimden çıkar'), subtitle: const Text('Seni takip etmeyi bırakır, haberi olmaz.'), onTap: () => Navigator.pop(s, 'unfollow_me')),
           ListTile(leading: const Icon(Icons.volume_off_outlined), title: const Text('Gönderilerini akışımda gösterme'), onTap: () => Navigator.pop(s, 'mute')),
           ListTile(leading: const Icon(Icons.hide_source_rounded), title: Text(hidden ? 'Hikâyemi göster' : 'Hikâyemi gizle'), subtitle: hidden ? null : const Text('Hikâyelerini görmez, haberi olmaz.'), onTap: () => Navigator.pop(s, 'story')),
           ListTile(leading: const Icon(Icons.front_hand_outlined), title: Text(restricted ? 'Kısıtlamayı kaldır' : 'Kısıtla'), subtitle: restricted ? null : const Text('Yorumunu yalnızca kendisi görür, mesajı isteklere düşer.'), onTap: () => Navigator.pop(s, 'restrict')),
@@ -321,6 +323,10 @@ class ProfileView extends ConsumerWidget {
       switch (v) {
         case 'share':
           await Share.share('$name, BASEBALL\'da: @${p['username']}\nbaseball://user/$userId\nUygulamayı indir: $appDownloadUrl');
+        case 'unfollow_me':
+          if (!await removeFollower(context, ref, userId)) return;
+          ref.invalidate(_personProvider(userId));
+          if (context.mounted) showMessage(context, '$name artık seni takip etmiyor.');
         case 'mute':
           await ref.read(v23SocialRepositoryProvider).setUserMuted(userId, true);
           if (context.mounted) showMessage(context, '$name artık akışında görünmeyecek.');
@@ -534,51 +540,73 @@ class _Mutual extends StatelessWidget {
   }
 }
 
+/// Profilde kalan hikâye albümleri; kapakta hikâyenin kendisi görünür.
 class _Highlights extends ConsumerWidget {
-  const _Highlights();
+  const _Highlights({required this.userId, required this.mine, required this.name, required this.avatar});
+  final String userId, name, avatar;
+  final bool mine;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final list = ref.watch(highlightsProvider).valueOrNull ?? const <Map<String, dynamic>>[];
-    final me = ref.watch(userProfileProvider);
+    final all = ref.watch(mine ? highlightsProvider : userHighlightsProvider(userId)).valueOrNull ?? const <Map<String, dynamic>>[];
+    // Başkasının albümünde görebileceğin hikâye yoksa albüm de çıkmaz.
+    final list = [for (final h in all) if (mine || h['preview'] is Map) h];
+    if (list.isEmpty) return const SizedBox.shrink();
     final c = Theme.of(context).colorScheme;
+    final who = {'display_name': name, 'avatar_url': avatar};
     Future<void> open(Map<String, dynamic> h) async {
-      try {
-        final rows = await ref.read(v23SocialRepositoryProvider).highlightStoryRows('${h['id']}');
-        if (!context.mounted) return;
-        if (rows.isEmpty) return showMessage(context, 'Bu albümde hikâye yok.');
-        await openStories(context, ref, [
-          [for (final r in rows) Story.fromRow(r, {'display_name': me.displayName, 'username': me.username, 'avatar_url': me.avatarUrl})],
-        ]);
-      } catch (_) {
-        if (context.mounted) showMessage(context, 'Albüm açılamadı. Tekrar dene.');
-      }
+      final rows = await ref.read(v23SocialRepositoryProvider).highlightStoryRows('${h['id']}');
+      if (!context.mounted) return;
+      if (rows.isEmpty) return mine ? context.push<void>('/highlights').then((_) {}) : showMessage(context, 'Bu albüm açılamadı. Tekrar dene.');
+      await openStories(context, ref, [[for (final r in rows) Story.fromRow(r, who)]]);
     }
 
-    Widget item(String label, Widget child, VoidCallback tap) => GestureDetector(
-          onTap: tap,
-          child: SizedBox(
-            width: 76,
-            child: Column(children: [
-              Container(width: 62, height: 62, clipBehavior: Clip.antiAlias, decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: c.outlineVariant, width: 2)), child: child),
-              const SizedBox(height: 5),
-              Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.labelMedium),
-            ]),
-          ),
-        );
+    const w = 92.0, h = 138.0;
+    final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(16));
     return SizedBox(
-      height: 104,
-      child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.only(top: 12), children: [
-        item('Hikâye ekle', DecoratedBox(decoration: BoxDecoration(color: c.primary, shape: BoxShape.circle), child: SizedBox.expand(child: Icon(Icons.add_a_photo_outlined, color: c.onPrimary))), () => context.push('/story/create')),
-        for (final h in list)
-          item(
-            '${h['title']}',
-            '${h['cover_url'] ?? h['preview_url'] ?? ''}'.isEmpty || h['preview_media_type'] == 'video' && '${h['cover_url'] ?? ''}'.isEmpty
-                ? ColoredBox(color: c.surfaceContainerLow, child: const Icon(Icons.auto_awesome_outlined))
-                : CachedNetworkImage(imageUrl: '${h['cover_url'] ?? h['preview_url']}', fit: BoxFit.cover, memCacheWidth: 200, errorWidget: (_, __, ___) => const Icon(Icons.auto_awesome_outlined)),
-            () => open(h),
-          ),
-        item('Öne çıkar', const Icon(Icons.add_rounded, size: 28), () => context.push('/highlights')),
-      ]),
+      height: h + 16,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        clipBehavior: Clip.none,
+        padding: const EdgeInsets.only(top: 16),
+        itemCount: list.length + (mine ? 1 : 0),
+        separatorBuilder: (_, __) => const SizedBox(width: 10),
+        itemBuilder: (_, i) {
+          if (i == list.length) {
+            return Semantics(
+              button: true,
+              label: 'Yeni öne çıkan',
+              excludeSemantics: true,
+              child: Material(
+                color: c.surfaceContainerLow,
+                shape: shape,
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(onTap: () => context.push('/highlights'), child: SizedBox(width: w, height: h, child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(Icons.add_rounded, size: 32, color: c.primary), const SizedBox(height: 4), Text('Yeni', style: Theme.of(context).textTheme.labelLarge)]))),
+              ),
+            );
+          }
+          final x = list[i], first = x['preview'], count = (x['count'] as num?)?.toInt() ?? 0;
+          return Semantics(
+            button: true,
+            label: '${x['title']}, $count hikâye',
+            excludeSemantics: true,
+            child: Material(
+              color: Palet.navy,
+              shape: shape,
+              clipBehavior: Clip.antiAlias,
+              child: SizedBox(
+                width: w,
+                height: h,
+                child: Stack(fit: StackFit.expand, children: [
+                  if (first is Map) StoryThumb(Story.fromRow(Map<String, dynamic>.from(first), who)),
+                  const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, stops: [.42, .72], colors: [Color(0x0000264C), Color(0xF200264C)]))),
+                  Positioned(left: 10, right: 8, bottom: 9, child: Text('${x['title']}', maxLines: 2, overflow: TextOverflow.ellipsis, textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.15), style: display(18, color: Colors.white, height: 1.05))),
+                  Material(type: MaterialType.transparency, child: InkWell(onTap: () => open(x), onLongPress: mine ? () => context.push('/highlights') : null)),
+                ]),
+              ),
+            ),
+          );
+        },
+      ),
     );
   }
 }

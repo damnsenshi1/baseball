@@ -49,6 +49,18 @@ final followsProvider = StateNotifierProvider<FollowsNotifier, Map<String, Follo
   return FollowsNotifier(ref);
 });
 
+/// Seni takip eden kişiyi takipçilerinden çıkarır. Gizli hesapta yeniden istek göndermesi gerekir.
+Future<bool> removeFollower(BuildContext context, WidgetRef ref, String userId) async {
+  try {
+    await ref.read(socialRepositoryProvider).removeFollower(userId);
+    ref.invalidate(profileStatsProvider);
+    return true;
+  } catch (_) {
+    if (context.mounted) showMessage(context, 'Çıkarılamadı. Bağlantını kontrol et.');
+    return false;
+  }
+}
+
 class FollowButton extends ConsumerWidget {
   const FollowButton({super.key, required this.userId, required this.name, this.initial = Follow.none, this.onDark = false, this.hideWhenFollowing = false, this.large = false, this.followsMe = false});
   final String userId, name;
@@ -64,7 +76,10 @@ class FollowButton extends ConsumerWidget {
 
     Future<void> tap() async {
       if (s == Follow.following) {
-        final ok = await showModalBottomSheet<bool>(
+        // O da seni takip ediyorsa iki yönü birden bitirebilirsin.
+        final mutual = followsMe || await ref.read(socialRepositoryProvider).followsMe(userId).catchError((_) => false);
+        if (!context.mounted) return;
+        final v = await showModalBottomSheet<String>(
           context: context,
           builder: (sheet) => SafeArea(
             child: Padding(
@@ -74,15 +89,26 @@ class FollowButton extends ConsumerWidget {
                 const SizedBox(height: 18),
                 FilledButton(
                   style: FilledButton.styleFrom(backgroundColor: Theme.of(sheet).colorScheme.error, foregroundColor: Theme.of(sheet).colorScheme.onError),
-                  onPressed: () => Navigator.pop(sheet, true),
+                  onPressed: () => Navigator.pop(sheet, 'ben'),
                   child: const Text('Takipten çık'),
                 ),
+                if (mutual) ...[
+                  const SizedBox(height: 8),
+                  OutlinedButton(
+                    style: OutlinedButton.styleFrom(foregroundColor: Theme.of(sheet).colorScheme.error),
+                    onPressed: () => Navigator.pop(sheet, 'ikimiz'),
+                    child: const FittedBox(child: Text('Takipten çık, o da beni bıraksın')),
+                  ),
+                  const SizedBox(height: 4),
+                  Text('Kendisine haber verilmez.', textAlign: TextAlign.center, style: Theme.of(sheet).textTheme.bodySmall),
+                ],
                 TextButton(onPressed: () => Navigator.pop(sheet), child: const Text('Vazgeç')),
               ]),
             ),
           ),
         );
-        if (ok != true) return;
+        if (v == null || !context.mounted) return;
+        if (v == 'ikimiz' && !await removeFollower(context, ref, userId)) return;
       }
       final done = await ref.read(followsProvider.notifier).toggle(userId, s);
       if (!done && context.mounted) showMessage(context, 'Takip güncellenemedi. Bağlantını kontrol edip tekrar dene.');

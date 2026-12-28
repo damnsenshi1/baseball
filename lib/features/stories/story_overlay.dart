@@ -79,6 +79,12 @@ class StoryDrawing extends CustomPainter {
 
 const storyBackgrounds = [Palet.navy, Palet.cream, Color(0xFF8E1F18), Color(0xFF1F5B3A), Color(0xFF14181F), Color(0xFFE9EEF3)];
 
+/// Fotoğrafın kayması; kenarda boşluk kalmayacak kadarına izin verilir.
+Offset storyShift(double x, double y, double scale, Size size) {
+  final most = (scale - 1).abs() / 2;
+  return Offset(x.clamp(-most, most) * size.width, y.clamp(-most, most) * size.height);
+}
+
 class StoryOverlayView extends StatelessWidget {
   const StoryOverlayView({super.key, required this.overlay});
   final StoryOverlay overlay;

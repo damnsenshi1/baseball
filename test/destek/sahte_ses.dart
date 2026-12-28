@@ -6,7 +6,10 @@ import 'package:audioplayers_platform_interface/audioplayers_platform_interface.
 class SahteSes implements AudioplayersPlatformInterface {
   static String adres = '';
   static Duration konum = Duration.zero;
-  static bool caliyor = false;
+  static final _calan = <String>{};
+
+  /// Herhangi bir oynatıcı çalıyor mu (seçim ekranı ve hikâye ayrı oynatıcı kullanır).
+  static bool get caliyor => _calan.isNotEmpty;
   final _olay = <String, StreamController<AudioEvent>>{};
   StreamController<AudioEvent> _k(String id) => _olay[id] ??= StreamController.broadcast();
 
@@ -26,11 +29,15 @@ class SahteSes implements AudioplayersPlatformInterface {
   }
 
   @override
-  Future<void> resume(String playerId) async => caliyor = true;
+  Future<void> resume(String playerId) async => _calan.add(playerId);
   @override
-  Future<void> pause(String playerId) async => caliyor = false;
+  Future<void> pause(String playerId) async => _calan.remove(playerId);
   @override
-  Future<void> stop(String playerId) async => caliyor = false;
+  Future<void> stop(String playerId) async => _calan.remove(playerId);
+  @override
+  Future<void> dispose(String playerId) async => _calan.remove(playerId);
+  @override
+  Future<void> release(String playerId) async => _calan.remove(playerId);
   @override
   Future<int?> getDuration(String playerId) async => 180000;
   @override

@@ -354,8 +354,8 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen> {
                   subtitle: Text(_music == null ? 'Eklenmedi' : _music!.label, maxLines: 1, overflow: TextOverflow.ellipsis),
                   trailing: _music == null ? const Icon(Icons.chevron_right_rounded) : IconButton(tooltip: 'Kaldır', onPressed: () => both(() => _music = null), icon: const Icon(Icons.close_rounded)),
                   onTap: () async {
-                    final m = await showMusicPicker(context);
-                    if (m != null) both(() => _music = m);
+                    final m = await showMusicPicker(context, current: _music);
+                    if (m != null) both(() => _music = m.id == MusicTrack.none.id ? null : m);
                   },
                 ),
                 ListTile(

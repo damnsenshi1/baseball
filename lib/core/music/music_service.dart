@@ -20,6 +20,9 @@ class MusicTrack {
     this.start = 0,
   });
 
+  /// Seçim ekranında "şarkıyı kaldır" cevabı.
+  static const none = MusicTrack(id: 'kaldir', title: '', artist: '', audioUrl: '');
+
   final String id, title, artist, audioUrl, coverUrl, provider, licenseLabel, licenseUrl, sourceUrl;
   final int? durationSeconds;
 

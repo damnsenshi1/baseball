@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../features/stories/story_widgets.dart';
 import '../core/design/bb.dart';
 import '../core/session/user_prefs.dart';
 import '../features/auth/data/account_switcher.dart';
@@ -292,7 +293,7 @@ class _Person extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(12, 14, 12, 12),
           decoration: BoxDecoration(border: Border.all(color: Theme.of(context).colorScheme.outlineVariant), borderRadius: BorderRadius.circular(18)),
           child: Column(children: [
-            Avatar(name: user.displayName, url: user.avatarUrl, size: 64),
+            StoryAvatar(userId: user.id, name: user.displayName, url: user.avatarUrl, size: 64),
             const SizedBox(height: 8),
             Text(user.displayName, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleSmall),
             Text('@${user.username}', maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall),

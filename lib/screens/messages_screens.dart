@@ -11,6 +11,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:record/record.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../features/stories/story_widgets.dart';
 import '../core/design/bb.dart';
 import '../core/media/post_media_view.dart' show showPostMediaViewer;
 import '../core/media/video_prepare.dart';
@@ -116,7 +117,7 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
                         child: Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                           child: Row(children: [
-                            Avatar(name: m.displayName, url: m.avatarUrl, size: 56),
+                            StoryAvatar(userId: m.userId, name: m.displayName, url: m.avatarUrl, size: 56),
                             const SizedBox(width: 14),
                             Expanded(
                               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -477,7 +478,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         title: InkWell(
           onTap: () => context.push('/user/${widget.userId}'),
           child: Row(children: [
-            Avatar(name: _name, url: '${_person['avatar_url'] ?? ''}', size: 42),
+            StoryAvatar(userId: widget.userId, name: _name, url: '${_person['avatar_url'] ?? ''}', size: 42),
             const SizedBox(width: 10),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

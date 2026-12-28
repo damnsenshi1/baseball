@@ -11,7 +11,10 @@ class SongPlayer {
   bool get ready => _p != null;
 
   /// Açılamazsa false döner.
-  Future<bool> play(String url, {int start = 0}) async {
+  ///
+  /// [overVideo]: ekranda video da oynuyor. Telefon ses odağını şarkıya verirse
+  /// video durur; bu yüzden odak istenmez.
+  Future<bool> play(String url, {int start = 0, bool overVideo = false}) async {
     final gen = ++_gen;
     try {
       final p = _p ??= AudioPlayer();
@@ -21,6 +24,7 @@ class SongPlayer {
         p.seek(f).then((_) => p.resume()).catchError((_) {});
       });
       _from = from;
+      await p.setAudioContext(AudioContext(android: AudioContextAndroid(contentType: AndroidContentType.music, usageType: AndroidUsageType.media, audioFocus: overVideo ? AndroidAudioFocus.none : AndroidAudioFocus.gain)));
       await p.setReleaseMode(ReleaseMode.stop);
       await p.setVolume(_volume);
       if (gen != _gen) return true;

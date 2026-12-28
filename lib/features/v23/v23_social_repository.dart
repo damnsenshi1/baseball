@@ -200,12 +200,12 @@ class V23SocialRepository {
 
   Future<void> deleteDraft(String id) async { await c.from('content_drafts').delete().eq('id', id).eq('user_id', uid); }
 
-  Future<List<Map<String, dynamic>>> highlights() async {
+  Future<List<Map<String, dynamic>>> highlights([String? of]) async {
     try {
       final rows = await c
           .from('story_highlights')
           .select('id,title,cover_url,created_at')
-          .eq('user_id', uid)
+          .eq('user_id', of ?? uid)
           .order('created_at');
       final out = List<Map<String, dynamic>>.from(rows as List);
       for (final x in out) {
@@ -223,10 +223,11 @@ class V23SocialRepository {
             if (firstId.isNotEmpty) {
               final story = await c
                   .from('stories')
-                  .select('id,media_url,media_type,caption,created_at,expires_at')
+                  .select('id,user_id,media_url,media_type,caption,editor_overlays,media_scale,media_x,media_y,created_at,expires_at')
                   .eq('id', firstId)
                   .maybeSingle();
               if (story != null) {
+                x['preview'] = story;
                 x['preview_url'] = (story['media_url'] ?? '').toString();
                 x['preview_media_type'] = (story['media_type'] ?? 'image').toString();
                 x['preview_text'] = (story['caption'] ?? '').toString();
@@ -396,6 +397,7 @@ final collectionsProvider = FutureProvider((ref) { ref.watch(authScopeProvider);
 final followedEntitiesProvider = FutureProvider((ref) { ref.watch(authScopeProvider); return ref.read(v23SocialRepositoryProvider).followedEntities(); });
 final creatorInsightsProvider = FutureProvider((ref) { ref.watch(authScopeProvider); return ref.read(v23SocialRepositoryProvider).insights(); });
 final draftsProvider = FutureProvider((ref) { ref.watch(authScopeProvider); return ref.read(v23SocialRepositoryProvider).drafts(); });
+final userHighlightsProvider = FutureProvider.autoDispose.family<List<Map<String, dynamic>>, String>((ref, id) => ref.read(v23SocialRepositoryProvider).highlights(id));
 final highlightsProvider = FutureProvider((ref) { ref.watch(authScopeProvider); return ref.read(v23SocialRepositoryProvider).highlights(); });
 final collaborationsProvider = FutureProvider((ref) { ref.watch(authScopeProvider); return ref.read(v23SocialRepositoryProvider).incomingCollaborations(); });
 final collaborationOverviewProvider = FutureProvider((ref) { ref.watch(authScopeProvider); return ref.read(v23SocialRepositoryProvider).collaborationOverview(); });
