@@ -1,6 +1,8 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' show max;
+import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:camera/camera.dart' show availableCameras;
 import 'package:flutter/material.dart';
@@ -24,6 +26,8 @@ import '../../core/session/user_prefs.dart';
 import '../../core/social/story_action_policy.dart';
 import '../../screens/auth_screen.dart' show showGuestSupport;
 import '../../services/free_sports_api.dart';
+import '../games/arena/arena_game.dart' show Arena;
+import '../games/arena/arena_screen.dart' show createGame;
 import '../live_scores/goal_celebration.dart';
 import '../news/rss_news.dart';
 import '../social/data/messages_repository.dart';
@@ -200,6 +204,8 @@ class QaLabService {
     QaCase('1.8 Şarkı arşivi',songArchive),
     QaCase('1.8 Şarkı dosyaları açılıyor',songFiles),
     QaCase('1.8 Şarkı koruması',songGuard),
+    QaCase('1.9 Zorluk ve yeni oyunlar',newGames),
+    QaCase('1.9 3D çizim hızı',drawSpeed),
   ];
 
   Future<QaResult> auth()=>guard('Oturum / Auth',()async{
@@ -1782,6 +1788,27 @@ class QaLabService {
     try{await GameRepository().finishGame(id,150);}catch(_){refused=true;}
     final board=await GameRepository().board('penalti');
     return QaResult('1.5 Oyun kaydı ve sıralama',refused?QaStatus.pass:QaStatus.fail,'Uydurma skor ${refused?'reddedildi':'KABUL EDİLDİ'}, bu hafta sıralamada ${board.length} kişi');
+  });
+
+  Future<QaResult> newGames()=>guard('1.9 Zorluk ve yeni oyunlar',()async{
+    const repo='1.9 Zorluk ve yeni oyunlar'; final r=GameRepository(); final bad=<String>[];
+    for(final (g,score) in const [('frikik',49),('kaleci',400),('penalti',150)]){
+      final id=await r.startGame(g,3); try{await r.finishGame(id,score);bad.add(g);}catch(_){}
+    }
+    var level=false; try{await r.startGame('penalti',4);}catch(_){level=true;}
+    final closed=await r.closedGames();
+    return QaResult(repo,bad.isEmpty&&level?QaStatus.pass:QaStatus.fail,'Uydurma skor kabul eden=${bad.isEmpty?'yok':bad.join(', ')}, olmayan zorluk ${level?'reddedildi':'KABUL EDİLDİ'}, kapalı oyun=${closed.isEmpty?'yok':closed.join(', ')}');
+  });
+
+  /// Her oyunun sahnesini bu telefonda çizip süresini ölçer.
+  Future<QaResult> drawSpeed()=>guard('1.9 3D çizim hızı',()async{
+    final out=<String>[]; var worst=0.0;
+    for(final a in Arena.values){
+      final g=createGame(a,3)..size=const Size(393,830); final w=Stopwatch()..start();
+      for(var i=0;i<40;i++){g.tick(1/60);final p=ui.PictureRecorder();g.draw(Canvas(p),g.size);p.endRecording().dispose();}
+      final ms=w.elapsedMicroseconds/40000; worst=max(worst,ms); out.add('${a.title} ${ms.toStringAsFixed(1)}'); g.dispose(); await Future<void>.delayed(Duration.zero);
+    }
+    return QaResult('1.9 3D çizim hızı',worst<9?QaStatus.pass:worst<15?QaStatus.warning:QaStatus.fail,'Kare hazırlama (ms): ${out.join(', ')}',hint:'Akıcı oyun için 9 milisaniyenin altı iyidir.');
   });
 
   Future<QaResult> privacyBackend()=>guard('1.5 Gizlilik işlevleri',()async{

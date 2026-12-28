@@ -115,6 +115,7 @@ FakeBackend ornekSunucu(String yerel) {
     'quiz_start': (_) => {'round': 'r1', 'questions': [for (var i = 0; i < 3; i++) {'q': '100 metreyi 9,58 saniyede koşan atlet kim?', 'options': ['Tyson Gay', 'Usain Bolt', 'Yohan Blake', 'Carl Lewis'], 'fresh': i < 2, 'today': false}]},
     'quiz_answer': (a) => {'correct': a['p_choice'] == 'Usain Bolt', 'answer': 'Usain Bolt', 'score': (a['p_index'] as int) + 1, if (a['p_index'] == 2) ...{'done': true, 'bp': 0, 'xp': 16, 'fresh': 2}},
     'game_start': (_) => 'oturum',
+    'staff_game_open': (_) => null,
     'game_finish': (_) => {'bp': 3, 'xp': 18, 'best': 12, 'record': false},
     'my_game_bests': (_) => [{'game': 'penalti', 'best': 12, 'plays': 5}],
     'game_board': (_) => [{'place': 1, 'user_id': emre, 'name': 'Emre Mutlu', 'avatar': '', 'score': 17, 'is_me': false}, {'place': 2, 'user_id': ben, 'name': 'Furkan Karakaya', 'avatar': '', 'score': 12, 'is_me': true}],

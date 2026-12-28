@@ -44,24 +44,29 @@ class GameCenterScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(gameStatsProvider).valueOrNull ?? const GameStats();
     final bests = ref.watch(gameBestsProvider).valueOrNull ?? const <String, int>{};
+    final closed = ref.watch(closedGamesProvider).valueOrNull ?? const <String>{};
+    final games = [for (final a in const [Arena.frikik, Arena.penalti, Arena.kaleci, Arena.basket, Arena.beyzbol]) if (!closed.contains(a.name)) a];
     void open(Widget w) => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => w));
+    Widget card(Arena a, {bool wide = false}) => _ArenaCard(arena: a, wide: wide, best: bests[a.name] ?? 0, onTap: () => open(ArenaScreen(arena: a)));
     return Scaffold(
       appBar: const PageHeader(title: 'Oyunlar'),
       body: RefreshIndicator(
         onRefresh: () async {
           ref.invalidate(gameStatsProvider);
           ref.invalidate(gameBestsProvider);
+          ref.invalidate(closedGamesProvider);
         },
         child: ListView(padding: const EdgeInsets.only(bottom: 28), children: [
-          SizedBox(
-            height: 262,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-              itemCount: Arena.values.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 12),
-              itemBuilder: (_, i) => _ArenaCard(arena: Arena.values[i], best: bests[Arena.values[i].name] ?? 0, onTap: () => open(ArenaScreen(arena: Arena.values[i]))),
-            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+            child: Column(children: [
+              if (games.isNotEmpty) SizedBox(height: 210, child: card(games.first, wide: true)),
+              for (var i = 1; i < games.length; i += 2)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: SizedBox(height: 236, child: Row(children: [Expanded(child: card(games[i])), const SizedBox(width: 12), Expanded(child: i + 1 < games.length ? card(games[i + 1]) : const SizedBox.shrink())])),
+                ),
+            ]),
           ),
           SettingRow('Haftanın sıralaması', icon: Icons.leaderboard_outlined, note: 'İlk üç pazartesi puan kazanır.', onTap: () => open(const GameBoardScreen())),
           const SponsorStrip(),
@@ -86,7 +91,8 @@ class GameCenterScreen extends ConsumerWidget {
 
 /// Oyunun kendi sahnesinden kapak.
 class _ArenaCard extends StatelessWidget {
-  const _ArenaCard({required this.arena, required this.best, required this.onTap});
+  const _ArenaCard({required this.arena, required this.best, required this.onTap, this.wide = false});
+  final bool wide;
   final Arena arena;
   final int best;
   final VoidCallback onTap;
@@ -96,8 +102,7 @@ class _ArenaCard extends StatelessWidget {
         button: true,
         label: '${arena.title} oyna',
         excludeSemantics: true,
-        child: SizedBox(
-          width: 164,
+        child: SizedBox.expand(
           child: Material(
             color: Palet.navy,
             borderRadius: BorderRadius.circular(22),
@@ -105,14 +110,14 @@ class _ArenaCard extends StatelessWidget {
             child: InkWell(
               onTap: onTap,
               child: Stack(fit: StackFit.expand, children: [
-                IgnorePointer(child: RepaintBoundary(child: CustomPaint(painter: _Cover(arena)))),
+                IgnorePointer(child: RepaintBoundary(child: CustomPaint(painter: _Cover(arena, wide)))),
                 const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, stops: [.45, 1], colors: [Colors.transparent, Color(0xE604121F)]))),
                 Positioned(
                   left: 14,
                   right: 10,
                   bottom: 12,
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(arena.title, maxLines: 2, style: display(25, color: Colors.white, height: 1.02)),
+                    Text(arena.title, maxLines: 2, style: display(wide ? 34 : 26, color: Colors.white, height: 1.02)),
                     Text(best > 0 ? 'Rekorun $best' : 'Yeni', style: const TextStyle(color: Palet.cream, fontSize: 15, fontWeight: FontWeight.w600)),
                   ]),
                 ),
@@ -124,25 +129,29 @@ class _ArenaCard extends StatelessWidget {
 }
 
 class _Cover extends CustomPainter {
-  _Cover(this.arena);
+  _Cover(this.arena, this.wide);
   final Arena arena;
+  final bool wide;
   @override
   void paint(Canvas canvas, Size size) {
     // Sahne telefon oranında çizilip karta sığdırılır.
     const full = Size(360, 700);
-    final k = size.width / full.width;
+    final k = size.width / full.width * (wide ? 1.25 : 1.3);
+    final top = switch (arena) { Arena.basket => .2, Arena.beyzbol => .28, Arena.kaleci => .26, _ => wide ? .27 : .22 };
     canvas.save();
     canvas.clipRect(Offset.zero & size);
-    canvas.scale(k * 1.12);
-    canvas.translate(-full.width * .053, -full.height * .1);
-    final g = createGame(arena, 3)..size = full;
+    canvas.scale(k);
+    canvas.translate(-(full.width - size.width / k) * (arena == Arena.beyzbol ? .3 : .5), -full.height * top);
+    final g = createGame(arena, 5)
+      ..size = full
+      ..cover = true;
     g.draw(canvas, full);
     g.dispose();
     canvas.restore();
   }
 
   @override
-  bool shouldRepaint(_Cover old) => old.arena != arena;
+  bool shouldRepaint(_Cover old) => old.arena != arena || old.wide != wide;
 }
 
 /// Oyun oyun haftalık sıralama.

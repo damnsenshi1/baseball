@@ -573,6 +573,8 @@ void main() {
     await resim(t, 'pencere-arama');
   });
   deneme('spor bilgisi oynanır', '/game', (t) async {
+    await t.scrollUntilVisible(find.text('Sporcuyu bul'), 200, scrollable: find.byType(Scrollable).first);
+    await bekle(t, 8);
     await dokun(t, find.text('Sporcuyu bul'));
     await resim(t, 'pencere-soru');
     for (var i = 0; i < 3; i++) {
@@ -584,14 +586,18 @@ void main() {
   });
   for (final (ad, hamle) in [
     ('Penaltı', (WidgetTester t) => t.flingFrom(const Offset(180, 600), const Offset(50, -190), 1500)),
+    ('Frikik', (WidgetTester t) => t.flingFrom(const Offset(170, 600), const Offset(30, -190), 1300)),
+    ('Kaleci', (WidgetTester t) => t.dragFrom(const Offset(180, 500), const Offset(60, -60))),
     ('Beyzbol vuruşu', (WidgetTester t) => t.tapAt(const Offset(180, 500))),
     ('Basket atışı', (WidgetTester t) => t.flingFrom(const Offset(180, 640), const Offset(0, -180), 1500)),
   ]) {
     deneme('$ad açılır ve oynanır', '/game', (t) async {
       if (ad == 'Penaltı') await resim(t, 'pencere-oyunlar');
-      if (ad == 'Basket atışı') await t.drag(find.text('Penaltı'), const Offset(-250, 0));
+      await t.ensureVisible(find.text(ad));
       await bekle(t, 8);
       await dokun(t, find.text(ad), kez: 20);
+      await dokun(t, find.text('Zor'));
+      expect(find.text('Skorun 3 ile çarpılır.'), findsOneWidget);
       await resim(t, 'pencere-$ad-giris');
       await dokun(t, find.text('Başla'));
       await bekle(t, 20);
@@ -603,10 +609,12 @@ void main() {
       await dokun(t, find.byTooltip('Kapat'));
       expect(find.text('Oyundan çıkılsın mı?'), findsOneWidget);
       await dokun(t, find.text('Çık'), kez: 20);
-      expect(find.text('Haftanın sıralaması'), findsOneWidget);
+      expect(find.text('Oyunlar'), findsWidgets);
     }, yazi: 1);
   }
   deneme('haftanın sıralaması', '/game', (t) async {
+    await t.scrollUntilVisible(find.text('Haftanın sıralaması'), 200, scrollable: find.byType(Scrollable).first);
+    await bekle(t, 8);
     await dokun(t, find.text('Haftanın sıralaması'), kez: 20);
     expect(find.text('Sen'), findsOneWidget);
     await resim(t, 'pencere-siralama');
