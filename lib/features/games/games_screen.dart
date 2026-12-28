@@ -110,7 +110,7 @@ class _ArenaCard extends StatelessWidget {
             child: InkWell(
               onTap: onTap,
               child: Stack(fit: StackFit.expand, children: [
-                IgnorePointer(child: RepaintBoundary(child: CustomPaint(painter: _Cover(arena, wide)))),
+Image.asset('assets/games/${arena.name}.webp', fit: BoxFit.cover, excludeFromSemantics: true),
                 const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, stops: [.45, 1], colors: [Colors.transparent, Color(0xE604121F)]))),
                 Positioned(
                   left: 14,
@@ -126,32 +126,6 @@ class _ArenaCard extends StatelessWidget {
           ),
         ),
       );
-}
-
-class _Cover extends CustomPainter {
-  _Cover(this.arena, this.wide);
-  final Arena arena;
-  final bool wide;
-  @override
-  void paint(Canvas canvas, Size size) {
-    // Sahne telefon oranında çizilip karta sığdırılır.
-    const full = Size(360, 700);
-    final k = size.width / full.width * (wide ? 1.25 : 1.3);
-    final top = switch (arena) { Arena.basket => .2, Arena.beyzbol => .28, Arena.kaleci => .26, _ => wide ? .27 : .22 };
-    canvas.save();
-    canvas.clipRect(Offset.zero & size);
-    canvas.scale(k);
-    canvas.translate(-(full.width - size.width / k) * (arena == Arena.beyzbol ? .3 : .5), -full.height * top);
-    final g = createGame(arena, 5)
-      ..size = full
-      ..cover = true;
-    g.draw(canvas, full);
-    g.dispose();
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(_Cover old) => old.arena != arena || old.wide != wide;
 }
 
 /// Oyun oyun haftalık sıralama.

@@ -18,4 +18,9 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - run: flutter test
+      # Telefonun çizim motoru: dev doku ya da geçersiz çizim uygulamayı çökertir.
+      - run: |
+          set -o pipefail
+          flutter test --enable-impeller test/motor_test.dart 2>&1 | tee motor.txt
+          ! grep -q ImpellerValidation motor.txt
       - run: flutter build apk --debug

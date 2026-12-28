@@ -180,14 +180,13 @@ class BasketGame extends ArenaGame {
     _court();
     drawBoards(scene, -5.6, -20.8, 20.8, h: .8);
     final h = hoop;
-    scene.openShadows();
+    scene.face([for (final (x, y) in const [(-.9, -.17), (.9, -.17), (.9, .92), (-.9, .92)]) scene.fall(h + V3(x, y, -.36))], fill(const Color(0x42000000)));
+    scene.openShadows(const Color(0x42000000));
     for (final b in _balls) {
       scene.ballShadow(b.at, ballR);
     }
     if (_wait <= 0 && _left > 0) scene.ballShadow(spot, ballR);
     scene
-      ..shadow(h + const V3(-.9, .3, -.36), h + const V3(.9, .3, -.36), .5)
-      ..shadow(V3(h.x, 0, -1.6), V3(h.x, 3, -1.5), .1)
       ..closeShadows();
     // Taşıyıcı ve pano.
     scene
@@ -236,7 +235,7 @@ class BasketGame extends ArenaGame {
             ..segment(at(j.isOdd ? i + 1 : i, j), at(j.isOdd ? i : i - 1, j + 1));
         }
       }
-      scene.drawSegments(line(back ? const Color(0x99FFFFFF) : const Color(0xF2FFFFFF), 1.7));
+      scene.drawSegments(back ? const Color(0x99FFFFFF) : const Color(0xF2FFFFFF), 1.7);
     }
 
     rim(true);
@@ -268,7 +267,7 @@ class BasketGame extends ArenaGame {
     }
     scene.flush();
     stadium.drawConfetti(scene);
-    drawVignette(canvas, s);
+    drawVignette(scene);
     if (_left > 0 && _left <= 5) drawText(canvas, '${_left.ceil()}', Offset(s.width / 2, s.height * .66), 90, Colors.white, alpha: .5);
   }
 

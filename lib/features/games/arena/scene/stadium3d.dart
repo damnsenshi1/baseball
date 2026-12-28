@@ -4,7 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/painting.dart';
 
 import '../../../../core/design/bb.dart';
-import '../arena_game.dart' show drawText, fill, line;
+import '../arena_game.dart' show fill, line;
 import 'scene3d.dart';
 
 class _Seat {
@@ -34,6 +34,7 @@ class Stadium {
           _seats.add(_Seat(o + along * (x + (r.nextDouble() - .5) * .2) + out * ((i * .95 + .4) * seat) + V3(0, low + i * .62 * seat, 0), Scene.shade(shirt, V3.up, 0, dim * .82), Scene.shade(_skins[r.nextInt(_skins.length)], V3.up, 0, dim * .9), r.nextDouble() * 6.28, dim));
         }
       }
+      _ends.add(_seats.length);
     }
 
     stand(V3(0, 0, far), const V3(1, 0, 0), const V3(0, 0, 1), width * .5, rows - 4);
@@ -46,6 +47,7 @@ class Stadium {
   /// Uzaktaki tribünde seyirciler iri çizilir; sayı artmaz.
   final double seat;
   final _seats = <_Seat>[];
+  final _ends = <int>[];
   final _stands = <(V3, V3, V3, double, int)>[];
   final _bits = <_Bit>[];
   final _r = Random(5);
@@ -80,8 +82,33 @@ class Stadium {
 
   /// Gökyüzü, tribün ve seyirci. [cheer] 0-1.
   void draw(Scene s, double clock, double cheer) {
+    // Kamera ve seyirci durgunken tribün saniyede birkaç kez yenilenir, aradaki karelerde aynı resim kullanılır.
+    final cam = s.camera, old = _seen, beat = (clock * 5).floor();
+    if (cheer > .02) {
+      _picture?.dispose();
+      _picture = null;
+      _seen = null;
+      return _draw(s, clock, cheer);
+    }
+    final still = old != null && old.$2 == s.size && (old.$1.pos - cam.pos).length < 1e-4 && (old.$1.at - cam.at).length < 1e-4;
+    if (!still || beat != old.$3 || _picture == null) {
+      final canvas = s.canvas, r = ui.PictureRecorder();
+      s.canvas = Canvas(r);
+      _draw(s, clock, cheer);
+      s.canvas = canvas;
+      _picture?.dispose();
+      _picture = r.endRecording();
+      _seen = (cam, s.size, beat);
+    }
+    s.canvas.drawPicture(_picture!);
+  }
+
+  ui.Picture? _picture;
+  (Camera, Size, int)? _seen;
+
+  void _draw(Scene s, double clock, double cheer) {
     final c = s.canvas, size = s.size;
-    c.drawRect(Offset.zero & size, Paint()..shader = ui.Gradient.linear(Offset.zero, Offset(0, size.height * .5), const [Color(0xFF020B16), Color(0xFF0C2C4E)]));
+s.fade(Offset.zero & Size(size.width, size.height * .5), const Color(0xFF020B16), const Color(0xFF0C2C4E));
     for (final (o, a, out, half, rows) in _stands) {
       if ((s.camera.pos - o).dot(out) > 0) continue;
       final top = V3(0, low + (rows * .62 + .4) * seat, 0), b = out * ((rows * .95 + .8) * seat);
@@ -92,7 +119,11 @@ class Stadium {
       s.face([o - a * half + b + top, o + a * half + b + top, o + a * half + b + roof, o - a * half + b + roof], fill(const Color(0xFF081A2C)));
       s.face([o - a * half, o + a * half, o + a * half + V3(0, low - .2, 0), o - a * half + V3(0, low - .2, 0)], fill(const Color(0xFF122E4B)));
     }
-    for (final x in _seats) {
+    final skip = const [1, 2, 3][Scene.detail];
+    for (final (k, (o, _, out, _, _)) in _stands.indexed) {
+     if ((s.camera.pos - o).dot(out) > 0) continue;
+     for (var i = k == 0 ? 0 : _ends[k - 1]; i < _ends[k]; i += skip) {
+      final x = _seats[i];
       final d = s.depth(x.at);
       if (d < 2) continue;
       final jump = cheer * max(0.0, sin(clock * 9 + x.phase)) * .34 * seat + sin(clock * 1.4 + x.phase) * .02;
@@ -103,6 +134,7 @@ class Stadium {
         s.card(at + V3(.24 * seat, .82 * seat, 0), .1 * seat, .46 * seat, x.shirt, tilt: -.2);
       }
       s.dot(at + V3(0, .76 * seat, 0), .25 * seat, .3 * seat, x.skin);
+     }
     }
     s.flush(sort: false);
     // Projektörler ve telefon ışıkları.
@@ -112,7 +144,7 @@ class Stadium {
         final at = o + a * (half * .5 * k) + out * (rows * .55 * seat) + V3(0, low + (rows * .62 + 4.6) * seat, 0), p = s.project(at);
         if (p == null || p.dx < -80 || p.dx > size.width + 80) continue;
         final r = s.scaleAt(at) * 5.2 * seat;
-        c.drawCircle(p, r, Paint()..shader = ui.Gradient.radial(p, r, const [Color(0x66FFF6DD), Color(0x22FFF6DD), Color(0x00FFF6DD)], const [0, .35, 1]));
+        s.glow(p, r, const Color(0x66FFF6DD));
         for (var i = 0; i < 8; i++) {
           c.drawCircle(p + Offset((i % 4 - 1.5) * r * .11, (i ~/ 4 - .5) * r * .11), r * .045, fill(const Color(0xFFFFFBEF)));
         }
@@ -134,7 +166,7 @@ void drawBoards(Scene s, double z, double x0, double x1, {double h = .95, double
   for (var i = 0, x = x0; x < x1; i++, x += w) {
     final on = colors[i % 3];
     s.face([V3(x, 0, z), V3(x + w - .04, 0, z), V3(x + w - .04, h, z), V3(x, h, z)], fill(on));
-    s.onPlane(V3(x + w / 2, h / 2, z), V3(w / 520 * facing, 0, 0), V3(0, -w / 520, 0), (c) => drawText(c, i % 3 == 2 ? 'SPORSEVERLER' : 'BASEBALL', Offset.zero, 66, i % 3 == 1 ? Palet.navy : Palet.cream, maxWidth: 440));
+s.label(i % 3 == 2 ? 'SPORSEVERLER' : 'BASEBALL', i % 3 == 1 ? Palet.navy : Palet.cream, V3(x + w / 2, h / 2, z), V3(facing, 0, 0), V3.up, w * .84, h * .8);
   }
   s.stripe(V3(x0, h, z), V3(x1, h, z), .05, fill(const Color(0xFFDDE5EC)));
 }
@@ -163,13 +195,13 @@ void drawPitch(Scene s, {bool box = true, V3? near}) {
     s.groundArc(const V3(0, 0, 11), 9.15, .925, pi - .925, .12, white);
     s.face([for (var i = 0; i < 20; i++) V3(cos(i * pi / 10) * .11, 0, 11 + sin(i * pi / 10) * .11)], white);
   }
-  if (near != null) {
+  if (near != null && Scene.detail == 0) {
     // Topun çevresinde seçilen çim yaprakları.
     for (final (x, z, h) in _blades) {
       final a = near + V3(x * 3.2, 0, 1.6 - z * 5);
       s.segment(a, a + V3(x * .02, .02 + h * .035, 0));
     }
-    s.drawSegments(line(const Color(0x3A0A3A1A), 1.4));
+    s.drawSegments(const Color(0x3A0A3A1A), 1.4);
   }
 }
 
@@ -198,7 +230,7 @@ class Goal {
 
   void drawNet(Scene s) {
     final z = -deep, top = height, zt = -deep * .45;
-    const nx = 26, ny = 9;
+    final nx = const [26, 18, 13][Scene.detail], ny = const [9, 7, 5][Scene.detail];
     void grid(V3 Function(double u, double v) at, int nu, int nv) {
       for (var i = 0; i <= nu; i++) {
         for (var j = 0; j < nv; j++) {
@@ -218,7 +250,7 @@ class Goal {
     for (final k in [-half, half]) {
       grid((u, v) => V3(k, top * (1 - v), (zt + (z - zt) * v) * u), 5, ny);
     }
-    s.drawSegments(line(const Color(0x66FFFFFF), 1));
+    s.drawSegments(const Color(0x66FFFFFF), 1);
   }
 
   void drawPosts(Scene s) {
@@ -252,5 +284,12 @@ void drawTrail(Scene s, List<V3> path, double r, Color color) {
   }
 }
 
-/// Kenarlara doğru koyulaşma.
-void drawVignette(Canvas c, Size s) => c.drawRect(Offset.zero & s, Paint()..shader = ui.Gradient.radial(Offset(s.width / 2, s.height * .5), s.height * .66, const [Color(0x00000000), Color(0x00000000), Color(0x8C020B16)], const [0, .6, 1]));
+/// Üstte ve altta koyulaşma; yazılar okunur kalır.
+void drawVignette(Scene s) {
+  if (Scene.detail > 0) return;
+  final w = s.size.width, h = s.size.height;
+  const dark = Color(0x80020B16), none = Color(0x00020B16);
+  s
+    ..fade(Rect.fromLTRB(0, 0, w, h * .2), dark, none)
+    ..fade(Rect.fromLTRB(0, h * .78, w, h), none, dark);
+}

@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:math';
+import 'dart:ui' show FrameTiming;
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
@@ -19,6 +21,7 @@ import 'basket_game.dart';
 import 'freekick_game.dart';
 import 'keeper_game.dart';
 import 'penalty_game.dart';
+import 'scene/scene3d.dart';
 
 typedef BoardRow = ({int place, String id, String name, String avatar, int score, bool me});
 
@@ -95,6 +98,8 @@ class _ArenaScreenState extends ConsumerState<ArenaScreen> with SingleTickerProv
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    SchedulerBinding.instance.addTimingsCallback(_timings);
+    UserPrefs.getInt('oyun_ayrinti').then((v) => Scene.detail = max(Scene.detail, (v ?? 0).clamp(0, 2)), onError: (_) => 0);
     UserPrefs.getInt('zorluk_${widget.arena.name}').then((v) => mounted && v != null && _stage == _Stage.intro ? setState(() => _level = v.clamp(1, 3)) : null, onError: (_) {});
     UserPrefs.getBool('oyun_sesi').then((v) => mounted ? setState(() => _sounds.on = v ?? true) : null, onError: (_) {});
     _ticker.start();
@@ -103,10 +108,28 @@ class _ArenaScreenState extends ConsumerState<ArenaScreen> with SingleTickerProv
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    SchedulerBinding.instance.removeTimingsCallback(_timings);
     _ticker.dispose();
     _sounds.dispose();
     _game.dispose();
     super.dispose();
+  }
+
+  final _slow = <int>[];
+
+  /// Telefon kareleri yetiştiremiyorsa seyirci, gölge ve çim ayrıntısı azaltılır.
+  void _timings(List<FrameTiming> list) {
+    if (_stage != _Stage.playing || _paused) return _slow.clear();
+    for (final f in list) {
+      _slow.add(max(f.rasterDuration.inMicroseconds, f.buildDuration.inMicroseconds));
+    }
+    if (_slow.length < 45) return;
+    final sorted = _slow.toList()..sort();
+    _slow.clear();
+    if (sorted[sorted.length ~/ 2] > 13500 && Scene.detail < 2) {
+      Scene.detail++;
+      UserPrefs.setInt('oyun_ayrinti', Scene.detail);
+    }
   }
 
   @override

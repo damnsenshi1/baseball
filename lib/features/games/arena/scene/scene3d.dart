@@ -4,6 +4,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/painting.dart';
 
+import '../../../../core/design/bb.dart' show display;
+
 /// Metre cinsinden nokta ya da yön. x sağ, y yukarı, z oyuncuya doğru.
 class V3 {
   const V3(this.x, this.y, this.z);
@@ -73,6 +75,9 @@ class Scene {
   /// Statın ışığı.
   static final light = const V3(.42, 1, .55).unit;
   static final _half = (light + const V3(0, .25, 1).unit).unit;
+
+  /// 0 tam, 1 hafif, 2 en hafif. Telefon yetişemiyorsa oyun ekranı yükseltir.
+  static int detail = 0;
 
   static const _max = 26000;
   final _pos = Float32List(_max * 6), _outPos = Float32List(_max * 6);
@@ -155,14 +160,30 @@ class Scene {
     face([for (var i = 0; i <= n; i++) at(i / n, r + w / 2), for (var i = n; i >= 0; i--) at(i / n, r - w / 2)], p);
   }
 
-  /// Düzleme iki boyutlu çizim (pano yazısı, forma numarası). [ux], [uy] bir birimin dünyadaki karşılığı.
-  void onPlane(V3 origin, V3 ux, V3 uy, void Function(Canvas) draw) {
-    if (depth(origin) < near) return;
-    final o = origin - _p;
+  static final _labels = <String, ui.Image>{};
+
+  /// Yazı bir kez resme çevrilir. Yazıyı doğrudan perspektifle çizmek telefonun
+  /// çizim motorunda dev dokular üretir ve uygulamayı çökertir.
+  static ui.Image _label(String text, Color color) => _labels['$text${color.toARGB32()}'] ??= () {
+        final p = TextPainter(text: TextSpan(text: text, style: display(56, color: color, height: 1)), textDirection: TextDirection.ltr)..layout();
+        final r = ui.PictureRecorder();
+        p.paint(Canvas(r), const Offset(2, 2));
+        final pic = r.endRecording(), im = pic.toImageSync(p.width.ceil() + 4, p.height.ceil() + 4);
+        pic.dispose();
+        return im;
+      }();
+
+  /// Dünyadaki bir düzleme yazı. [ux] ve [uy] sağa ve yukarı bir metrenin yönü; en çok [w] x [h] metre yer kaplar.
+  void label(String text, Color color, V3 center, V3 ux, V3 uy, double w, double h) {
+    final im = _label(text, color), k = min(w / im.width, h / im.height), a = ux * (im.width * k / 2), b = uy * (im.height * k / 2);
+    final p = [project(center - a + b), project(center + a + b), project(center + a - b), project(center - a - b)];
+    if (p.contains(null)) return;
+    final d = depth(center), x = ux * (k / d), y = uy * (-k / d), o = center - _p;
+    // Derinliğe bölünür; ölçek gerçek ekran ölçeğinde kalır.
     List<double> col(V3 v) => [_cx * v.dot(_f) + _foc * v.dot(_r), _cy * v.dot(_f) - _foc * v.dot(_u), 0, v.dot(_f)];
     canvas.save();
-    canvas.transform(Float64List.fromList([...col(ux), ...col(uy), 0, 0, 1, 0, ...col(o)]));
-    draw(canvas);
+    canvas.transform(Float64List.fromList([...col(x), ...col(y), 0, 0, 1, 0, ...col(o * (1 / d))]));
+    canvas.drawImage(im, Offset(-im.width / 2, -im.height / 2), Paint()..filterQuality = FilterQuality.medium);
     canvas.restore();
   }
 
@@ -363,27 +384,97 @@ class Scene {
 
   int get pending => _n;
 
-  final _lines = <double>[];
+  var _lines = Float32List(1 << 14);
+  int _ln = 0;
   void segment(V3 a, V3 b) {
     final p = project(a), q = project(b);
-    if (p == null || q == null) return;
-    _lines.addAll([p.dx, p.dy, q.dx, q.dy]);
+    if (p != null && q != null) _push(p, q);
   }
 
-  void drawSegments(Paint p) {
-    if (_lines.isNotEmpty) canvas.drawRawPoints(ui.PointMode.lines, Float32List.fromList(_lines), p);
-    _lines.clear();
+  void _push(Offset p, Offset q) {
+    if (_ln + 4 > _lines.length) _lines = Float32List(_lines.length * 2)..setAll(0, _lines);
+    _lines[_ln++] = p.dx;
+    _lines[_ln++] = p.dy;
+    _lines[_ln++] = q.dx;
+    _lines[_ln++] = q.dy;
+  }
+
+  /// Biriken çizgilerin hepsini tek seferde çizer; tek tek çizmek telefonu yorar.
+  void drawSegments(Color color, double width) {
+    if (_ln == 0) return;
+    final n = _ln ~/ 4, out = Float32List(n * 12);
+    for (var i = 0; i < n; i++) {
+      final ax = _lines[i * 4], ay = _lines[i * 4 + 1], bx = _lines[i * 4 + 2], by = _lines[i * 4 + 3];
+      final dx = bx - ax, dy = by - ay, l = max(1e-3, sqrt(dx * dx + dy * dy)), nx = -dy / l * width / 2, ny = dx / l * width / 2, j = i * 12;
+      out[j] = out[j + 6] = ax + nx;
+      out[j + 1] = out[j + 7] = ay + ny;
+      out[j + 2] = bx + nx;
+      out[j + 3] = by + ny;
+      out[j + 4] = out[j + 8] = bx - nx;
+      out[j + 5] = out[j + 9] = by - ny;
+      out[j + 10] = ax - nx;
+      out[j + 11] = ay - ny;
+    }
+    _raw(out, color);
+    _ln = 0;
+  }
+
+  void _raw(Float32List pts, Color color) {
+    final v = ui.Vertices.raw(ui.VertexMode.triangles, pts);
+    canvas.drawVertices(v, BlendMode.src, Paint()..color = color);
+    v.dispose();
   }
 
   // ------------------------------------------------------------------- Gölge
 
+  // ------------------------------------------------------- Renk geçişleri
+  // Geçişler köşe renkleriyle verilir; tam ekran degrade dolgusu telefona pahalıdır.
+
+  void _tinted(List<double> pts, List<int> colors) {
+    final v = ui.Vertices.raw(ui.VertexMode.triangles, Float32List.fromList(pts), colors: Int32List.fromList(colors));
+    canvas.drawVertices(v, BlendMode.dst, Paint());
+    v.dispose();
+  }
+
+  /// Yukarıdan aşağı geçiş.
+  void fade(Rect r, Color a, Color b) {
+    final x = a.toARGB32(), y = b.toARGB32();
+    _tinted([r.left, r.top, r.right, r.top, r.right, r.bottom, r.left, r.top, r.right, r.bottom, r.left, r.bottom], [x, x, y, x, y, y]);
+  }
+
+  /// Ortası parlak, kenarı sönük ışık.
+  void glow(Offset c, double r, Color color) {
+    final pts = <double>[], cs = <int>[], full = color.toARGB32(), mid = color.withValues(alpha: color.a * .32).toARGB32(), none = color.withValues(alpha: 0).toARGB32();
+    const n = 14;
+    for (var i = 0; i < n; i++) {
+      final p = i * 2 * pi / n, q = (i + 1) * 2 * pi / n, a = Offset(cos(p), sin(p)), b = Offset(cos(q), sin(q)), h = r * .38;
+      pts.addAll([c.dx, c.dy, c.dx + a.dx * h, c.dy + a.dy * h, c.dx + b.dx * h, c.dy + b.dy * h]);
+      cs.addAll([full, mid, mid]);
+      pts.addAll([c.dx + a.dx * h, c.dy + a.dy * h, c.dx + a.dx * r, c.dy + a.dy * r, c.dx + b.dx * r, c.dy + b.dy * r]);
+      cs.addAll([mid, none, none]);
+      pts.addAll([c.dx + a.dx * h, c.dy + a.dy * h, c.dx + b.dx * r, c.dy + b.dy * r, c.dx + b.dx * h, c.dy + b.dy * h]);
+      cs.addAll([mid, none, mid]);
+    }
+    _tinted(pts, cs);
+  }
+
   bool _shadowOpen = false;
-  final _black = Paint()
-    ..color = const Color(0xFF000000)
-    ..strokeCap = StrokeCap.round;
-  void openShadows([double alpha = .34]) {
-    canvas.saveLayer(null, Paint()..color = Color.fromRGBO(0, 0, 0, alpha));
+  final _shade = <double>[];
+  Color _shadeColor = grassShadow;
+
+  /// Gölge rengi zemine göre opak verilir: üst üste binse de koyulaşmaz, ayrı katman gerekmez.
+  static const grassShadow = Color(0xFF165C2E);
+  void openShadows([Color color = grassShadow]) {
+    _shadeColor = color;
     _shadowOpen = true;
+    _shade.clear();
+  }
+
+  void _blob(double x, double y, double a, double b) {
+    for (var i = 1; i < 7; i++) {
+      final p = i * pi / 4, q = (i + 1) * pi / 4;
+      _shade.addAll([x + a, y, x + a * cos(p), y + b * sin(p), x + a * cos(q), y + b * sin(q)]);
+    }
   }
 
   V3 fall(V3 v) => V3(v.x - light.x / light.y * v.y, .005, v.z - light.z / light.y * v.y);
@@ -393,18 +484,22 @@ class Scene {
     if (!_shadowOpen) return;
     final p = fall(a), q = fall(b), x = project(p), y = project(q);
     if (x == null || y == null) return;
-    canvas.drawLine(x, y, _black..strokeWidth = max(1, scaleAt(V3.lerp(p, q, .5)) * r * 1.5));
+    final w = max(.5, scaleAt(V3.lerp(p, q, .5)) * r * .75), d = y - x, l = max(1e-3, d.distance), nx = -d.dy / l * w, ny = d.dx / l * w;
+    _shade.addAll([x.dx + nx, x.dy + ny, y.dx + nx, y.dy + ny, y.dx - nx, y.dy - ny, x.dx + nx, x.dy + ny, y.dx - nx, y.dy - ny, x.dx - nx, x.dy - ny]);
+    _blob(x.dx, x.dy, w, w);
+    _blob(y.dx, y.dy, w, w);
   }
 
   void ballShadow(V3 c, double r) {
     final p = fall(c), o = project(p);
     if (o == null) return;
     final k = scaleAt(p) * r;
-    canvas.drawOval(Rect.fromCenter(center: o, width: k * 2.3, height: max(2, k * 2.3 * ((_p.y / max(1, depth(p))).clamp(.12, .8)))), _black);
+_blob(o.dx, o.dy, k * 1.15, max(1, k * 1.15 * ((_p.y / max(1, depth(p))).clamp(.12, .8))));
   }
 
   void closeShadows() {
-    if (_shadowOpen) canvas.restore();
+    if (_shade.isNotEmpty) _raw(Float32List.fromList(_shade), _shadeColor);
+    _shade.clear();
     _shadowOpen = false;
   }
 }

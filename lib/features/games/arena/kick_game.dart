@@ -411,7 +411,7 @@ abstract class KickGame extends ArenaGame {
     scene.flush();
     if (!close) drawNumber(scene, kicker, '10', Palet.cream);
     stadium.drawConfetti(scene);
-    drawVignette(canvas, s);
+    drawVignette(scene);
     if (close) {
       drawText(canvas, 'TEKRAR', Offset(s.width / 2, s.height * .84), 24, Palet.cream);
       drawText(canvas, 'Geçmek için dokun', Offset(s.width / 2, s.height * .88), 17, Colors.white70);
